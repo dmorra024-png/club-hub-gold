@@ -33,7 +33,7 @@ export async function awaitVoicePatchApplied(
       const observed=currentValues[key];
       if (observed === value) return true;
       if (fields?.[key]?.type === "number") {
-        const numeric = (v:string) => /^\\d+(?:[.,]\\d+)?$/.test(v)
+        const numeric = (v:string) => /^\d+(?:[.,]\d+)?$/.test(v)
           ? Number(v.replace(",", ".")) : NaN;
         return Number.isFinite(numeric(observed)) &&
           numeric(observed) === numeric(value);
