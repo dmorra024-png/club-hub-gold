@@ -12,7 +12,15 @@ export function gervisTaskFeedback(
   if (!outcome.ok || outcome.status === "rejected") {
     return {
       ...outcome,
-      next_step: outcome.code === "STOCK_DRAFT_UNAVAILABLE"
+      next_step: outcome.code === "FIELD_UNSUPPORTED"
+        ? "The currently mounted form has NO compatible voice-editing field of this type. Do NOT say the club disabled it. Explain that this operation is unsupported, preserve other data and offer the manual form."
+        : outcome.code === "FIELD_READ_ONLY"
+        ? "The real form reports this field as read-only RIGHT NOW, not club-disabled. Preserve the draft, explain the editing restriction and offer manual review."
+        : outcome.code === "FIELD_DISABLED"
+        ? "The actual club configuration marks this field hidden or disabled. Report the specific configuration restriction without guessing about other fields; preserve previous draft values."
+        : outcome.code === "FORM_NOT_APPLIED"
+        ? "The form did not confirm the requested value. Do NOT claim it was applied. Keep the conversation active and ask the operator to check the visible field."
+        : outcome.code === "STOCK_DRAFT_UNAVAILABLE"
         ? "The stock movement was NOT prepared and inventory did NOT change. Ask the operator to check the exact existing product and signed quantity, or open the stock list to choose. Do not claim permission denied."
         : outcome.code === "MEMBER_NOT_FOUND"
         ? "No matching existing member was found in the authorized club. Keep the member search open; ask for surname, member number or corrected spelling. Do not open the new member form."
