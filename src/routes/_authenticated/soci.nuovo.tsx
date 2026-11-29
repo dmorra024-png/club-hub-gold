@@ -585,11 +585,13 @@ function NewSocio() {
   useVoiceToolPort("member.form", {
     ready: () => plansReady.current && fieldConfigReady.current,
     fieldCapabilities: () => Object.fromEntries(memberCreationKeys.map(key => {
-      const field = key === "plan_name" ? "plan" : key;
-      const visible = key === "first_name" || key === "last_name" || fieldCfg[field].visible;
+      const configuration = key === "first_name" || key === "last_name"
+        ? { visible: true, required: true }
+        : fieldCfg[key === "plan_name" ? "plan" : key];
+      const visible = configuration.visible;
       return [key,{
         visible, editable:visible,
-        required:key === "first_name" || key === "last_name" || fieldCfg[field].required,
+        required:configuration.required,
         type:key === "email" ? "email" : key === "phone" ? "phone" :
           key === "birth_date" ? "date" : key === "dni_number" ? "identifier" :
           key === "plan_name" ? "choice" : "text",
