@@ -9,8 +9,9 @@ export function assertWritableVoiceFields(
 ) {
   for (const key of Object.keys(patch)) {
     const field=fields[key];
-    if (!field || !field.visible || !field.editable)
-      throw Error("SNOOP_MEMBER_FIELD_DISABLED");
+    if (!field) throw Error("SNOOP_FORM_FIELD_UNSUPPORTED");
+    if (!field.visible) throw Error("SNOOP_MEMBER_FIELD_DISABLED");
+    if (!field.editable) throw Error("SNOOP_FORM_FIELD_READ_ONLY");
   }
 }
 
