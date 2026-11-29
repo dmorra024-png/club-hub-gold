@@ -55,6 +55,16 @@ test("Actual UI acknowledgement succeeds only after the form contains the value"
   await awaitVoicePatchApplied(()=>state,{last_name:"Mechad"},()=>true,150);
 });
 
+test("Numeric and choice field acknowledgements respect the rendered UI normalization",async()=>{
+  const number={stock:{visible:true,editable:true,required:false,type:"number" as const}};
+  const choice={category:{visible:true,editable:true,required:true,type:"choice" as const}};
+  await awaitVoicePatchApplied(()=>({stock:"1.50"}),{stock:"1,5"},()=>true,100,number);
+  await awaitVoicePatchApplied(()=>({category:"Flores"}),{category:"flores"},()=>true,100,choice);
+  await assert.rejects(awaitVoicePatchApplied(()=>({stock:"15"}),{stock:"1,5"},()=>true,40,number),
+    /SNOOP_FORM_NOT_APPLIED/);
+  await assert.rejects(awaitVoicePatchApplied(()=>({category:"Aceites"}),{category:"Flores"},()=>true,40,choice),
+    /SNOOP_FORM_NOT_APPLIED/);
+});
 test("Gervis validates live capabilities and actual form writes, not model permissions",async()=>{
   const values:Record<string,string>={first_name:"Ana",last_name:"Mechat",phone:"",dni_number:"",email:""};
   const last:Record<string,Record<string,string>>={};
