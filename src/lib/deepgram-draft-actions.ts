@@ -187,7 +187,7 @@ export async function applyDeepgramDraft(
       if (!form.patch) throw Error("SNOOP_FORM_UNAVAILABLE");
       form.patch(next.applied);
       if (options.verifyNavigation)
-        await awaitVoicePatchApplied(form.snapshot, next.applied, valid);
+        await awaitVoicePatchApplied(form.snapshot, next.applied, valid, 1500, form.fieldCapabilities?.());
       applied = Object.keys(next.applied);
       options.last[kind] = { ...options.last[kind], ...next.applied };
     }
