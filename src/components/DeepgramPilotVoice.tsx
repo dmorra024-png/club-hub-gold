@@ -677,7 +677,11 @@ export function DeepgramPilotVoice({
             } catch (error) {
               const reason = error instanceof Error ? error.message : "";
               const reference =
-                reason === "SNOOP_FORM_NOT_APPLIED" && message.gervis === true
+                reason === "SNOOP_FORM_FIELD_UNSUPPORTED" && message.gervis === true
+                  ? "FIELD_UNSUPPORTED"
+                  : reason === "SNOOP_FORM_FIELD_READ_ONLY" && message.gervis === true
+                  ? "FIELD_READ_ONLY"
+                  : reason === "SNOOP_FORM_NOT_APPLIED" && message.gervis === true
                   ? "FORM_NOT_APPLIED"
                   : reason === "SNOOP_STOCK_DRAFT_UNAVAILABLE" && message.gervis === true
                   ? "STOCK_DRAFT_UNAVAILABLE"
@@ -713,7 +717,11 @@ export function DeepgramPilotVoice({
                   code: reference,
                 });
               setStatus(
-                reference === "FORM_NOT_APPLIED"
+                reference === "FIELD_UNSUPPORTED"
+                  ? "Ese campo no tiene una acción de dictado compatible. Los otros datos se conservan."
+                  : reference === "FIELD_READ_ONLY"
+                  ? "Ese campo está bloqueado para edición ahora. No he modificado los demás."
+                  : reference === "FORM_NOT_APPLIED"
                   ? "El formulario no confirmó el cambio. Comprueba el campo antes de seguir; no se ha guardado nada."
                   : reference === "STOCK_DRAFT_UNAVAILABLE"
                   ? "No se pudo preparar el movimiento: comprueba el producto, la cantidad y el stock disponible. No se ha modificado nada."
