@@ -26,7 +26,9 @@ const proposal=(member:Record<string,string>)=>ConversationProposal.parse({
 test("Generic form contract distinguishes required visible from truly hidden fields",()=>{
   assert.doesNotThrow(()=>assertWritableVoiceFields({phone:"+34612345678",dni_number:"12345678Z"},fields));
   assert.throws(()=>assertWritableVoiceFields({email:"test@example.invalid"},fields),/SNOOP_MEMBER_FIELD_DISABLED/);
-  assert.throws(()=>assertWritableVoiceFields({unknown:"value"},fields),/SNOOP_MEMBER_FIELD_DISABLED/);
+  assert.throws(()=>assertWritableVoiceFields({unknown:"value"},fields),/SNOOP_FORM_FIELD_UNSUPPORTED/);
+  assert.throws(()=>assertWritableVoiceFields({phone:"+34612345678"},
+    {...fields,phone:{...fields.phone,editable:false}}),/SNOOP_FORM_FIELD_READ_ONLY/);
 });
 
 test("Actual UI acknowledgement succeeds only after the form contains the value",async()=>{
