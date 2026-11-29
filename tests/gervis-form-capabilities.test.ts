@@ -5,6 +5,7 @@ import { applyDeepgramDraft } from "../src/lib/deepgram-draft-actions.ts";
 import { applicationPorts, voiceOwner, type VoiceFieldCapability } from "../src/lib/voice/application-ports.ts";
 import { ConversationProposal } from "../src/lib/snoop-conversation.ts";
 import type { AccountAccess } from "../src/lib/access-context.ts";
+import { gervisTaskFeedback } from "../src/lib/gervis-snoop/task-feedback.ts";
 
 const clubId="00000000-0000-4000-8000-000000000001";
 const owner=voiceOwner("00000000-0000-4000-8000-000000000002",clubId);
@@ -31,6 +32,19 @@ test("Generic form contract distinguishes required visible from truly hidden fie
     {...fields,phone:{...fields.phone,editable:false}}),/SNOOP_FORM_FIELD_READ_ONLY/);
 });
 
+test("Different tool errors never masquerade as club-wide disabling",()=>{
+  const member=proposal({phone:"+34612345678"});
+  for(const [code,expected] of [
+    ["FIELD_UNSUPPORTED",/NO compatible voice-editing field/],
+    ["FIELD_READ_ONLY",/read-only RIGHT NOW/],
+    ["FIELD_DISABLED",/actual club configuration/],
+    ["FORM_NOT_APPLIED",/did not confirm/],
+  ] as const){
+    const response=gervisTaskFeedback(member,{ok:false,status:"rejected",persisted:false,code});
+    assert.match(response.next_step??"",expected);
+    assert.equal(response.persisted,false);
+  }
+});
 test("Actual UI acknowledgement succeeds only after the form contains the value",async()=>{
   let state={last_name:"Mechat"};
   let checked=0;
