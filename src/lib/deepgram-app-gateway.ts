@@ -28,7 +28,8 @@ import { gervisToolFeedback } from "./gervis-snoop/tool-feedback.ts";
 import { createGervisSupabaseLearningStore } from "./gervis-snoop/supabase-learning-store.server.ts";
 import { gervisApprovedPronunciations } from "./gervis-snoop/approved-context.ts";
 import { gervisTaskFeedback } from "./gervis-snoop/task-feedback.ts";
-import { normalizeGervisProposal } from "./gervis-snoop/proposal-envelope.ts";
+import { normalizeGervisProposal, gervisProposalProblems } from "./gervis-snoop/proposal-envelope.ts";
+import { resolveGervisCashPeriod, resolveGervisCashOpenerDay } from "./gervis-snoop/read-arguments.ts";
 import { normalizeNavigationProposal } from "./voice/navigation-proposal.ts";
 import { normalizeVoiceFormProposal } from "./voice/form-proposal.ts";
 import { VoiceUsageLease, settleVoiceUsageClose } from "./voice/usage.server.ts";
@@ -295,6 +296,7 @@ export async function deepgramAppSocket(
     maintenanceBusy = false,
     checkpointSequence = 0;
   const history: VoiceSnapshot["history"] = [];
+  let currentUtterance = "";
   let memory = emptyConversation();
   const checkpoint = async () => {
     if (!checkpointOwner || ended) return;
@@ -834,7 +836,8 @@ export async function deepgramAppSocket(
                   seen.add(f.id);
                   try {
                     if (!newTurn || ++calls > 8) throw Error("DENIED");
-                    z.object({}).strict().parse(JSON.parse(f.arguments));
+                    const openerArgs = JSON.parse(f.arguments);
+                    const day = gervisMode ? resolveGervisCashOpenerDay(openerArgs) : (z.object({}).strict().parse(openerArgs),undefined);
                     const checked = await verifySession(verifiedToken, env, authController.signal);
                     if (
                       !verifiedSession ||
@@ -847,7 +850,7 @@ export async function deepgramAppSocket(
                       jwt: verifiedToken,
                       actor: checked.user,
                       access: checked.access,
-                    });
+                    },day ? new Date(day+"T12:00:00Z") : undefined);
                     upstream?.send(
                       JSON.stringify({
                         type: "FunctionCallResponse",
@@ -1014,7 +1017,7 @@ export async function deepgramAppSocket(
                     "snoop_catalog_search",
                     "snoop_cash_period",
                     "snoop_genetics_information",
-                  ].includes(f.name)
+                  ].includes(f.name) || (gervisMode && ["snoop_cash_day","snoop_cash_today"].includes(f.name))
                 ) {
                   const id = f.id;
                   if (typeof id !== "string" || !id.length || id.length > 120) {
@@ -1039,7 +1042,7 @@ export async function deepgramAppSocket(
                   seen.add(id);
                   void (async () => {
                     const unavailable =
-                      f.name === "snoop_cash_period"
+                      ["snoop_cash_period","snoop_cash_day","snoop_cash_today"].includes(f.name)
                         ? "CASH_UNAVAILABLE"
                         : f.name === "snoop_genetics_information"
                           ? "GENETICS_SOURCES_UNAVAILABLE"
@@ -1080,8 +1083,15 @@ export async function deepgramAppSocket(
                           ].slice(0, 35),
                         };
                         outcome = { ok: true, ...result };
+                      } else if (gervisMode && ["snoop_cash_day","snoop_cash_today"].includes(f.name)) {
+                        if (!current.access.permissions.includes("view_reports") || !current.access.clubId) throw Error("AUTH_FORBIDDEN");
+                        const day = f.name === "snoop_cash_day" ? VoiceCashDay.parse(args).day : (z.object({}).strict().parse(args), undefined);
+                        const summary = day ? await voiceCashDay(setting(env,"SUPABASE_URL"),setting(env,"SUPABASE_PUBLISHABLE_KEY"),verifiedToken,current.user,current.access.clubId,day) : await voiceCashToday(setting(env,"SUPABASE_URL"),setting(env,"SUPABASE_PUBLISHABLE_KEY"),verifiedToken,current.user,current.access.clubId);
+                        if (ended) return;
+                        outcome = {ok:true,status:"read",persisted:false,summary};
+                        send({type:"AppCashResult",summary});
                       } else if (f.name === "snoop_cash_period") {
-                        const period = z
+                        const period = gervisMode ? resolveGervisCashPeriod(args) : z
                           .object({
                             from: z.string(),
                             to: z.string(),
@@ -1191,14 +1201,10 @@ export async function deepgramAppSocket(
                             }
                           : null
                         : args;
-                    result = authorizeProposal(
-                      f.name === "snoop_propose"
-                        ? gervisMode ? normalizeGervisProposal(proposal) : normalizeVoiceFormProposal(proposal)
-                        : proposal,
-                      verified.access,
-                      verified.catalog,
-                      memory.declined,
-                    );
+                    const normalized = f.name === "snoop_propose"
+                      ? gervisMode ? normalizeGervisProposal(proposal) : normalizeVoiceFormProposal(proposal) : proposal;
+                    const problems = gervisMode && f.name === "snoop_propose" ? gervisProposalProblems(normalized,currentUtterance) : [];
+                    result = problems.length ? {ok:false,code:"SNOOP_PROPOSAL_REJECTED",reason:"format",fields:problems} : authorizeProposal(normalized,verified.access,verified.catalog,memory.declined);
                   } catch {}
                 }
                 if ((result as { ok: boolean }).ok) {
@@ -1288,6 +1294,7 @@ export async function deepgramAppSocket(
               if (m.role === "user") audioHealth.providerUserMessages++;
               else audioHealth.providerAssistantMessages++;
               if (m.role === "user") {
+                if (gervisMode) currentUtterance = String(m.content || "").slice(0,1200);
                 if (!newTurn) {
                   turn++;
                   calls = 0;
@@ -1346,6 +1353,7 @@ export async function deepgramAppSocket(
             ) {
               lastInteraction = Date.now();
               if (m.type === "UserStartedSpeaking") {
+                if (gervisMode && !speech) currentUtterance = "";
                 if (!speech) {
                   turn++;
                   calls = 0;

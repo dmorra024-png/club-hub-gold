@@ -245,7 +245,7 @@ export function agentSettings(
           {
             name: "snoop_member_requirements",
             description:
-              "Before preparing a new member registration, read the actual club's required, optional and disabled fields. Ask only for missing required data, remember declined optional data and never ask for disabled fields. Human documents/signatures stay in the original manual flow. If registrationExecutionEligible is false, prepare only the existing form and explain the specific human input needed. Never claim registration completed from a draft.",
+              (gervisMode ? "Visible DNI/NIE number text may be dictated into the new-member draft; humanInput means final human review, NOT a disabled text field. Photos and signatures remain manual. " : "") + "Before preparing a new member registration, read the actual club's required, optional and disabled fields. Ask only for missing required data, remember declined optional data and never ask for disabled fields. Human documents/signatures stay in the original manual flow. If registrationExecutionEligible is false, prepare only the existing form and explain the specific human input needed. Never claim registration completed from a draft.",
             parameters: {
               type: "object",
               properties: {},
@@ -477,7 +477,7 @@ export function agentSettings(
           {
             name: "snoop_cash_period",
             description:
-              "Read actual authorized recorded receipts over an inclusive Europe/Madrid date interval, at most 366 calendar days. No opening balances, counted cash or invented payment methods. Use explicit ISO dates and clarify ambiguity. Admins may select a collaborator using only a reference returned by snoop_records_search collaborators; never guess an identity. Omit collaborator for the normal authorized club/own report.",
+              (gervisMode ? "For a spoken multi-day report, call ONCE, never navigate through days. Use last_days for a rolling inclusive period ending today, OR explicit from/to, never both. Speak the verified totals. " : "") + "Read actual authorized recorded receipts over an inclusive Europe/Madrid date interval, at most 366 calendar days. No opening balances, counted cash or invented payment methods. Use explicit ISO dates and clarify ambiguity. Admins may select a collaborator using only a reference returned by snoop_records_search collaborators; never guess an identity. Omit collaborator for the normal authorized club/own report.",
             parameters: {
               type: "object",
               additionalProperties: false,
@@ -485,8 +485,9 @@ export function agentSettings(
                 from: { type: "string", pattern: "^\\d{4}-\\d{2}-\\d{2}$" },
                 to: { type: "string", pattern: "^\\d{4}-\\d{2}-\\d{2}$" },
                 collaborator: { type: "string" },
+                ...(gervisMode ? {last_days:{type:"integer",minimum:1,maximum:366,description:"Inclusive count of Madrid calendar days ending today, alternative to from/to"}} : {}),
               },
-              required: ["from", "to"],
+              required: gervisMode ? [] : ["from", "to"],
             },
             defer_until_eot: true,
           },
@@ -532,11 +533,12 @@ export function agentSettings(
           {
             name: "snoop_cash_openers_today",
             description:
+              gervisMode ? "Read who opened the Caja on a requested Madrid calendar day (day YYYY-MM-DD); omit day only for today. Return verified authorized operators and timestamps. Do not navigate or calculate receipts." :
               "Read WHO opened the Caja today, using the current authenticated club's authorized shift ledger. Return only permitted operator names and exact opening timestamps. Read-only; no revenue calculations, no financial mutations. If none are available, say so instead of inventing a person. This is different from snoop_cash_today, which reads receipts.",
             parameters: {
               type: "object",
               additionalProperties: false,
-              properties: {},
+              properties: gervisMode ? {day:{type:"string",pattern:"^\\d{4}-\\d{2}-\\d{2}$",description:"Requested Madrid calendar day"}} : {},
               required: [],
             },
             defer_until_eot: true,
@@ -557,7 +559,13 @@ export function agentSettings(
             name: "snoop_propose",
             description:
               "Open an authorized application screen or prepare a form. Await the actual application result; this tool never saves automatically.",
-            parameters: proposalSchema,
+            parameters: gervisMode ? {...proposalSchema, required: ["intent","target"], properties:{...proposalSchema.properties,
+              member:{...proposalSchema.properties.member, properties:{...proposalSchema.properties.member.properties,
+                dni_number:{type:"string",description:"Explicitly dictated DNI/NIE text, digits and letters, retain leading zeros; existing new-member form, no save"},
+                email:{type:"string",description:"Exact dictated address, preserve explicitly spoken punctuation; for a single mistaken local-part dot use email_correction"}}},
+              product:{...proposalSchema.properties.product, properties:{...proposalSchema.properties.product.properties,
+                stock:{type:"string",description:"Explicit quantity, decimal point or comma, maximum two decimal places; omit if not dictated"}}}
+            }} : proposalSchema,
             defer_until_eot: true,
           },
         ],

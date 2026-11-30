@@ -14,7 +14,7 @@ type GervisRejection = {
 
 const HINTS = {
   permission: "The CURRENT authenticated account lacks authorization for this action. Do not retry with different arguments or claim that an administrator granted access. Offer an authorized alternative.",
-  format: "The model supplied invalid tool arguments. This is NOT a user permission failure. Keep the conversation going, use the tool's documented argument schema, and retry once if the user's intent is clear. Never invent missing fields.",
+  format: "The model supplied invalid tool arguments. This is NOT a user permission failure. Keep the conversation going. Inspect returned fields and machine error codes, fix the representation only and retry once if the user's intent is clear. For literal_transcript_mismatch, copy the exact spoken address or ask to spell only the uncertain characters. Never guess missing fields.",
   declined: "The operator already refused an optional field. Respect that choice and continue with other required fields. This is NOT a permission failure.",
   category: "The requested category was not verified in this club. Search authorized categories or ask the operator to choose; do not invent one. This is NOT a permission failure.",
   unknown: "The application did not complete this operation. Do not claim permission was denied, nor that any form was saved. Ask one useful question or offer an authorized next step.",

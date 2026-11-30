@@ -18,7 +18,9 @@ test("Gervis is opt-in; existing Deepgram speech settings and exact tools are un
   assert.deepEqual(gervis.agent.listen, base.agent.listen);
   assert.deepEqual(gervis.agent.speak, base.agent.speak);
   assert.deepEqual(gervis.audio, base.audio);
-  assert.deepEqual(gervis.agent.think.functions, base.agent.think.functions);
+  assert.deepEqual(gervis.agent.think.functions.map(f=>f.name), base.agent.think.functions.map(f=>f.name));
+  for(const f of base.agent.think.functions) if(!["snoop_propose","snoop_cash_period","snoop_cash_openers_today","snoop_member_requirements"].includes(f.name)) assert.deepEqual(gervis.agent.think.functions.find(x=>x.name===f.name),f);
+  assert.deepEqual(gervis.agent.think.functions.find(f=>f.name==="snoop_propose")?.parameters.required,["intent","target"]);
   assert.equal(base.agent.think.provider.model, "gpt-4o-mini");
   assert.equal(gervis.agent.think.provider.model, "gpt-4.1-mini");
   assert.notEqual(gervis.agent.think.prompt, base.agent.think.prompt);
