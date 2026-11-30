@@ -28,7 +28,7 @@ import { gervisToolFeedback } from "./gervis-snoop/tool-feedback.ts";
 import { createGervisSupabaseLearningStore } from "./gervis-snoop/supabase-learning-store.server.ts";
 import { gervisApprovedPronunciations } from "./gervis-snoop/approved-context.ts";
 import { gervisTaskFeedback } from "./gervis-snoop/task-feedback.ts";
-import { normalizeGervisProposal, gervisProposalProblems } from "./gervis-snoop/proposal-envelope.ts";
+import { compileGervisAction, isGervisAction } from "./gervis-snoop/action-contract.ts";
 import { gervisSpokenRead } from "./gervis-snoop/read-presentation.ts";
 import { resolveGervisCashPeriod, resolveGervisCashOpenerDay, gervisReadFailure } from "./gervis-snoop/read-arguments.ts";
 import { normalizeNavigationProposal } from "./voice/navigation-proposal.ts";
@@ -1172,7 +1172,7 @@ export async function deepgramAppSocket(
                 }
                 let result: unknown = { ok: false, code: "SNOOP_PROPOSAL_REJECTED" };
                 if (
-                  ["snoop_propose", "snoop_cash_today", "snoop_cash_day"].includes(f.name) &&
+                  ((gervisMode ? isGervisAction(f.name) : f.name === "snoop_propose") || ["snoop_cash_today", "snoop_cash_day"].includes(f.name)) &&
                   typeof f.id === "string" &&
                   f.id.length <= 120 &&
                   !seen.has(f.id) &&
@@ -1204,12 +1204,16 @@ export async function deepgramAppSocket(
                             }
                           : null
                         : args;
-                    const normalized = f.name === "snoop_propose"
-                      ? gervisMode ? normalizeGervisProposal(proposal) : normalizeVoiceFormProposal(proposal) : proposal;
-                    const problems = gervisMode && f.name === "snoop_propose" ? gervisProposalProblems(normalized,currentUtterance) : [];
-                    result = problems.length ? {ok:false,code:"SNOOP_PROPOSAL_REJECTED",reason:"format",fields:problems} : authorizeProposal(normalized,verified.access,verified.catalog,memory.declined);
+                    if(gervisMode && isGervisAction(f.name)){
+                      const compiled=compileGervisAction(f.name,args,walletEnabled,currentUtterance);
+                      result=compiled.ok ? authorizeProposal(compiled.proposal,verified.access,verified.catalog,memory.declined) :
+                        {ok:false,code:"SNOOP_PROPOSAL_REJECTED",reason:"format",fields:compiled.fields};
+                    }else{
+                      const normalized=f.name==="snoop_propose"?normalizeVoiceFormProposal(proposal):proposal;
+                      result=authorizeProposal(normalized,verified.access,verified.catalog,memory.declined);
+                    }
                   } catch (error) {
-                    if(gervisMode && f.name==="snoop_propose" && error instanceof SyntaxError)
+                    if(gervisMode && isGervisAction(f.name) && error instanceof SyntaxError)
                       result={ok:false,code:"SNOOP_PROPOSAL_REJECTED",reason:"format",fields:[{field:"arguments",code:"invalid_json"}]};
                   }
                 }
@@ -1645,7 +1649,7 @@ export async function deepgramAppSocket(
         }
         // In Gervis mode, use the actual browser receipt to guide the next
         // conversational step; never upgrade a draft to a persisted result.
-        if (gervisMode && item.name === "snoop_propose")
+        if (gervisMode && isGervisAction(item.name))
           outcome = gervisTaskFeedback(item.proposal, actionOutcome(receipt.data));
         history.push({
           role: "assistant",

@@ -5,6 +5,7 @@ import { gervisAvailableCapabilities, gervisBrainPrompt } from "../src/lib/gervi
 import { voiceDestinationNames } from "../src/lib/voice/destinations.ts";
 import { executionCapabilities } from "../src/lib/voice/execution-registry.ts";
 import { RecordsQuery } from "../src/lib/voice/records-read.server.ts";
+import { gervisActionTools } from "../src/lib/gervis-snoop/action-contract.ts";
 
 test("Gervis capability vocabulary derives from existing registry, not made-up tools", () => {
   assert.deepEqual(gervisAvailableCapabilities.navigate, voiceDestinationNames);
@@ -12,15 +13,15 @@ test("Gervis capability vocabulary derives from existing registry, not made-up t
   assert.deepEqual(gervisAvailableCapabilities.execute, Object.keys(executionCapabilities));
 });
 
-test("Gervis is opt-in; existing Deepgram speech settings and exact tools are unchanged", () => {
+test("Gervis is opt-in; existing Deepgram speech and read tools are unchanged, drafts use semantic tools", () => {
   const base = agentSettings("es", 16000);
   const gervis = agentSettings("es", 16000, undefined, false, false, true);
   assert.deepEqual(gervis.agent.listen, base.agent.listen);
   assert.deepEqual(gervis.agent.speak, base.agent.speak);
   assert.deepEqual(gervis.audio, base.audio);
-  assert.deepEqual(gervis.agent.think.functions.map(f=>f.name), base.agent.think.functions.map(f=>f.name));
+  assert.equal(gervis.agent.think.functions.some(f=>f.name==="snoop_propose"),false);
+  for(const tool of gervisActionTools()) assert.deepEqual(gervis.agent.think.functions.find(f=>f.name===tool.name),tool);
   for(const f of base.agent.think.functions) if(!["snoop_propose","snoop_cash_period","snoop_cash_openers_today","snoop_member_requirements"].includes(f.name)) assert.deepEqual(gervis.agent.think.functions.find(x=>x.name===f.name),f);
-  assert.deepEqual(gervis.agent.think.functions.find(f=>f.name==="snoop_propose")?.parameters.required,["intent","target"]);
   assert.equal(base.agent.think.provider.model, "gpt-4o-mini");
   assert.equal(gervis.agent.think.provider.model, "gpt-4.1-mini");
   assert.notEqual(gervis.agent.think.prompt, base.agent.think.prompt);
@@ -44,7 +45,7 @@ test("Gervis never enables mutations merely by rewriting the prompt", () => {
   assert.equal(functionNames(exec).includes("snoop_execute"), true);
   assert.match(noExec.agent.think.prompt, /DISABLED/);
   assert.match(exec.agent.think.prompt, /registered server actions/);
-  assert.match(noExec.agent.think.prompt, /snoop_propose/);
+  assert.match(noExec.agent.think.prompt, /snoop_draft_member/);
   assert.match(noExec.agent.think.prompt, /No previous execution ID|previous execution ID/i);
 });
 

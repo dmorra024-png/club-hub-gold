@@ -124,8 +124,8 @@ test("Gervis explains the difference between lookup, a stock preview and prohibi
     language:"es",today:"2026-11-28",
     walletEnabled:false,executionEnabled:false,
   });
-  assert.match(prompt,/snoop_propose with intent search, target members/);
-  assert.match(prompt,/snoop_propose stock_draft target stock/);
+  assert.match(prompt,/snoop_find_member/);
+  assert.match(prompt,/snoop_draft_stock/);
   assert.match(prompt,/permanent stock updates are DISABLED/i);
 });
 

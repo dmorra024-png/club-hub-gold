@@ -15,6 +15,7 @@ import { voiceDestinationNames } from "./destinations.ts";
 import { actionDefinitions } from "./action-protocol.ts";
 import { madridToday } from "../member-administration.ts";
 import { gervisBrainPrompt } from "../gervis-snoop/brain.ts";
+import { gervisActionTools } from "../gervis-snoop/action-contract.ts";
 export function authorizeProposal(
   value: unknown,
   access: AccountAccess,
@@ -555,22 +556,12 @@ export function agentSettings(
             },
             defer_until_eot: true,
           },
-          {
+          ...(gervisMode ? gervisActionTools(walletEnabled) : [{
             name: "snoop_propose",
-            description:
-              (gervisMode ? "For a new product draft send intent product, target product_create, product containing ONLY explicitly dictated fields. For a new category draft send intent category, target categories, product:{name:explicit name}. Omit unrelated objects, unused optional fields and query. A navigation-only request uses intent navigate and target without draft fields. " : "") + "Open an authorized application screen or prepare a form. Await the actual application result; this tool never saves automatically.",
-            parameters: gervisMode ? {...proposalSchema, required: ["intent","target"], properties:{...proposalSchema.properties,
-              member:{...proposalSchema.properties.member, properties:{...proposalSchema.properties.member.properties,
-                dni_number:{type:"string",description:"Explicitly dictated DNI/NIE text, digits and letters, retain leading zeros; existing new-member form, no save"},
-                avalador_first_name:{type:"string",description:"Existing sponsor member first name for the new member form, not the new member"},
-                avalador_last_name:{type:"string",description:"Existing sponsor member surname, not the word avalador"},
-                avalador_member_number:{type:"string",description:"Existing sponsor member number; use instead of sponsor name fields; human confirms matched member"},
-                email:{type:"string",description:"Exact dictated address, preserve explicitly spoken punctuation; for a single mistaken local-part dot use email_correction"}}},
-              product:{...proposalSchema.properties.product, properties:{...proposalSchema.properties.product.properties,
-                stock:{type:"string",description:"Explicit quantity, decimal point or comma, maximum two decimal places; omit if not dictated"}}}
-            }} : proposalSchema,
+            description: "Open an authorized application screen or prepare a form. Await the actual application result; this tool never saves automatically.",
+            parameters: proposalSchema,
             defer_until_eot: true,
-          },
+          }]),
         ],
       },
       speak: {
