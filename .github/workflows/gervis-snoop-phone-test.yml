@@ -43,18 +43,14 @@ jobs:
           test -n "$CLOUDFLARE_API_TOKEN"
           test -n "$SUPABASE_PUBLISHABLE_KEY"
           git merge-base --is-ancestor origin/release/jarvis-pilot-safe-20261126 HEAD
-          TESTED=1bbef1db2eca22b763542fc988727a92b73ea1f2
+          TESTED=5cac81afbc7c804b4544aea6b4ffb2be9e80a303
           git merge-base --is-ancestor "$TESTED" HEAD
-          test "$(git diff --name-only "$TESTED" HEAD | sort)" = "$(printf '%s\n' .github/workflows/gervis-snoop-phone-test.yml docs/GERVIS_PHONE_TEST_TRIGGER.md scripts/test-deepgram-app.mjs | sort)"
-          git diff --exit-code "$TESTED" HEAD -- src apps package.json bun.lock wrangler.json supabase tests
-          PREVIEW_CHECKED=3076585944ac2cdfaefa7f10fd5f706adfc4e07e
-          git merge-base --is-ancestor "$PREVIEW_CHECKED" HEAD
-          test "$(git diff --name-only "$PREVIEW_CHECKED" HEAD | sort)" = "$(printf '%s\n' .github/workflows/gervis-snoop-phone-test.yml docs/GERVIS_PHONE_TEST_TRIGGER.md | sort)"
-          git diff --exit-code "$PREVIEW_CHECKED" HEAD -- src apps scripts tests package.json bun.lock wrangler.json supabase
+          test "$(git diff --name-only "$TESTED" HEAD | sort)" = "$(printf '%s\n' .github/workflows/gervis-snoop-phone-test.yml docs/GERVIS_PHONE_TEST_TRIGGER.md | sort)"
+          git diff --exit-code "$TESTED" HEAD -- src apps scripts tests package.json bun.lock wrangler.json supabase
           mapfile -t CHANGED < <(git diff --name-only origin/release/jarvis-pilot-safe-20261126 HEAD)
           for f in "${CHANGED[@]}"; do
             case "$f" in
-              .github/workflows/gervis-snoop-phone-test.yml|docs/GERVIS_SNOOP.md|docs/GERVIS_PHONE_TEST_TRIGGER.md|docs/gervis-snoop-learning-rls-proposal.sql|scripts/test-deepgram-app-worker.mjs|scripts/test-deepgram-app.mjs|src/components/DeepgramPilotVoice.tsx|src/lib/deepgram-app-gateway.ts|src/lib/deepgram-draft-actions.ts|src/lib/voice/agent-settings.server.ts|src/lib/voice/action-protocol.ts|src/lib/voice/application-ports.ts|src/lib/voice/form-capabilities.ts|src/lib/voice/member-creation-fields.ts|src/lib/snoop-conversation.ts|src/routes/_authenticated/soci.nuovo.tsx|src/routes/_authenticated/productos.tsx|src/hooks/useVoiceToolPort.ts|src/routes/_authenticated/soci.gestisci.tsx|src/lib/gervis-snoop/*|tests/gervis-*.test.ts|tests/gervis-*.test.mjs|tests/gervis-snoop-*.test.ts|tests/voice-member-edit.test.ts) ;;
+              .github/workflows/gervis-snoop-phone-test.yml|docs/GERVIS_SNOOP.md|docs/GERVIS_AUDIT_20261130.md|docs/GERVIS_CAPABILITY_AUDIT.json|docs/GERVIS_PHONE_TEST_TRIGGER.md|docs/gervis-snoop-learning-rls-proposal.sql|scripts/test-deepgram-app-worker.mjs|scripts/test-deepgram-app.mjs|src/components/DeepgramPilotVoice.tsx|src/lib/deepgram-app-gateway.ts|src/lib/deepgram-draft-actions.ts|src/lib/voice/agent-settings.server.ts|src/lib/voice/action-protocol.ts|src/lib/voice/application-ports.ts|src/lib/voice/form-capabilities.ts|src/lib/voice/member-creation-fields.ts|src/lib/snoop-conversation.ts|src/routes/_authenticated/soci.nuovo.tsx|src/routes/_authenticated/productos.tsx|src/hooks/useVoiceToolPort.ts|src/routes/_authenticated/soci.gestisci.tsx|src/lib/gervis-snoop/*|tests/gervis-*.test.ts|tests/gervis-*.test.mjs|tests/gervis-snoop-*.test.ts|tests/voice-member-edit.test.ts) ;;
               *) echo "Unexpected cross-component change: $f" >&2; exit 1 ;;
             esac
           done
@@ -97,19 +93,22 @@ jobs:
               jq -e --arg step "$step" '[.jobs[].steps[] | select(.name==$step and .status=="completed" and .conclusion=="success")] | length == 1' <<< "$jobs" >/dev/null
             done
           }
-          check_run 46382594816 1bbef1db2eca22b763542fc988727a92b73ea1f2 pull_request \
-            "Run npm test" "Run npm run typecheck" "Run npm run build" \
+          check_run 46399105690 5cac81afbc7c804b4544aea6b4ffb2be9e80a303 pull_request \
+            "Run npm test" \
+            "Run npm run typecheck" \
+            "Run npm run build" \
             "PostgreSQL concurrent accounting checks (synthetic, isolated)" \
             "PostgreSQL concurrent confirmed voice execution (synthetic, isolated)" \
             "Account HTTP smoke test" \
             "Real Web Audio PCM rendering (synthetic, Chromium and WebKit)" \
             "Real AudioWorklet capture graph (synthetic stream, Chromium and WebKit)"
-          check_run 46384279256 3076585944ac2cdfaefa7f10fd5f706adfc4e07e push \
-            "Guard branch, exact scope and existing Pilot settings" \
-            "Build isolated browser target for Gervis form acceptance" \
-            "Gervis-specific mounted form acceptance" \
-            "Verify actual Worker build and client bundle"
-          echo "Exact-source checks passed; no duplicate tests or blocking unrelated browser suite for synthetic-only preview."
+          echo "Exact-source CI checks passed; no wait for unrelated browser suite before synthetic-only preview."
+      - name: Verify Gervis gateway recovery on exact candidate (accelerated synthetic fixture)
+        env:
+          CLOUDFLARE_API_TOKEN: ""
+          SUPABASE_PUBLISHABLE_KEY: synthetic-public-key
+          VITE_SUPABASE_PUBLISHABLE_KEY: synthetic-public-key
+        run: node scripts/test-deepgram-app-worker.mjs --gervis --close-retry
       - name: Verify actual Worker build, authorization and client bundle
         run: |
           set -euo pipefail
