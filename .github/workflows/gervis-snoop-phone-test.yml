@@ -6,6 +6,7 @@ on:
       - docs/GERVIS_PHONE_TEST_TRIGGER.md
 permissions:
   contents: read
+  actions: read
 concurrency:
   group: gervis-snoop-phone-test
   cancel-in-progress: false
@@ -14,7 +15,7 @@ jobs:
   upload-preview-version:
     if: github.repository == 'dmorra024-png/club-hub-gold' && github.event.head_commit.message == 'gervis-phone-test-upload'
     runs-on: ubuntu-24.04
-    timeout-minutes: 35
+    timeout-minutes: 55
     environment: snoop-pilot
     env:
       CI: "true"
@@ -41,10 +42,14 @@ jobs:
           test -n "$CLOUDFLARE_API_TOKEN"
           test -n "$SUPABASE_PUBLISHABLE_KEY"
           git merge-base --is-ancestor origin/release/jarvis-pilot-safe-20261126 HEAD
+          TESTED=1bbef1db2eca22b763542fc988727a92b73ea1f2
+          git merge-base --is-ancestor "$TESTED" HEAD
+          test "$(git diff --name-only "$TESTED" HEAD | sort)" = "$(printf '%s\n' .github/workflows/gervis-snoop-phone-test.yml docs/GERVIS_PHONE_TEST_TRIGGER.md scripts/test-deepgram-app.mjs | sort)"
+          git diff --exit-code "$TESTED" HEAD -- src apps package.json bun.lock wrangler.json supabase tests
           mapfile -t CHANGED < <(git diff --name-only origin/release/jarvis-pilot-safe-20261126 HEAD)
           for f in "${CHANGED[@]}"; do
             case "$f" in
-              .github/workflows/gervis-snoop-phone-test.yml|docs/GERVIS_SNOOP.md|docs/GERVIS_PHONE_TEST_TRIGGER.md|docs/gervis-snoop-learning-rls-proposal.sql|scripts/test-deepgram-app-worker.mjs|src/components/DeepgramPilotVoice.tsx|src/lib/deepgram-app-gateway.ts|src/lib/deepgram-draft-actions.ts|src/lib/voice/agent-settings.server.ts|src/lib/voice/action-protocol.ts|src/lib/voice/application-ports.ts|src/lib/voice/form-capabilities.ts|src/lib/voice/member-creation-fields.ts|src/lib/snoop-conversation.ts|src/routes/_authenticated/soci.nuovo.tsx|src/routes/_authenticated/productos.tsx|src/hooks/useVoiceToolPort.ts|src/routes/_authenticated/soci.gestisci.tsx|src/lib/gervis-snoop/*|tests/gervis-*.test.ts|tests/gervis-*.test.mjs|tests/gervis-snoop-*.test.ts|tests/voice-member-edit.test.ts) ;;
+              .github/workflows/gervis-snoop-phone-test.yml|docs/GERVIS_SNOOP.md|docs/GERVIS_PHONE_TEST_TRIGGER.md|docs/gervis-snoop-learning-rls-proposal.sql|scripts/test-deepgram-app-worker.mjs|scripts/test-deepgram-app.mjs|src/components/DeepgramPilotVoice.tsx|src/lib/deepgram-app-gateway.ts|src/lib/deepgram-draft-actions.ts|src/lib/voice/agent-settings.server.ts|src/lib/voice/action-protocol.ts|src/lib/voice/application-ports.ts|src/lib/voice/form-capabilities.ts|src/lib/voice/member-creation-fields.ts|src/lib/snoop-conversation.ts|src/routes/_authenticated/soci.nuovo.tsx|src/routes/_authenticated/productos.tsx|src/hooks/useVoiceToolPort.ts|src/routes/_authenticated/soci.gestisci.tsx|src/lib/gervis-snoop/*|tests/gervis-*.test.ts|tests/gervis-*.test.mjs|tests/gervis-snoop-*.test.ts|tests/voice-member-edit.test.ts) ;;
               *) echo "Unexpected cross-component change: $f" >&2; exit 1 ;;
             esac
           done
@@ -61,15 +66,66 @@ jobs:
           console.log('Existing Pilot secret types verified; no secret values extracted.');
           NODE
       - run: bun install --frozen-lockfile
-      - name: Verify Gervis source, existing boundaries and full Worker build
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - name: Build isolated browser target for Gervis form acceptance
+        env:
+          VITE_SUPABASE_URL: https://snoop-browser-test.invalid
+          SUPABASE_URL: https://snoop-browser-test.invalid
+          VITE_SUPABASE_PUBLISHABLE_KEY: sb_publishable_synthetic_browser_fixture
+          SUPABASE_PUBLISHABLE_KEY: sb_publishable_synthetic_browser_fixture
+        run: npm run build
+      - name: Install Android and iPhone test browsers
+        run: |
+          sudo --preserve-env=GITHUB_ACTIONS "$(command -v node)" scripts/prepare-ci-ubuntu-mirrors.mjs
+          npx playwright-core install --with-deps chromium webkit
+      - name: Gervis-specific mounted form acceptance
+        shell: bash
+        env:
+          VITE_SUPABASE_URL: https://snoop-browser-test.invalid
+          SUPABASE_URL: https://snoop-browser-test.invalid
+          VITE_SUPABASE_PUBLISHABLE_KEY: sb_publishable_synthetic_browser_fixture
+          SUPABASE_PUBLISHABLE_KEY: sb_publishable_synthetic_browser_fixture
+          TEST_SUPABASE_URL: https://snoop-browser-test.invalid
+          TEST_BASE_URL: http://127.0.0.1:3001
+        run: |
+          set -euo pipefail
+          NITRO_PORT=3001 npm start > "$RUNNER_TEMP/gervis-browser.log" 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:3001/auth >/dev/null 2>&1; then break; fi
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:3001/auth >/dev/null
+          node scripts/test-deepgram-app.mjs --gervis-drafts
+          node -e 'const r=require("./.sandbox/deepgram/gervis-drafts-results.json");if(r.length!==2||r.some(x=>x.result!=="PASS"||x.automaticWrites!==0))process.exit(1)'
+      - name: Verify actual Worker build and client bundle
+        run: |
+          set -euo pipefail
+          bun run build:worker
+          bun run worker:dry-run
+          bun run test:security:bundle
+          node -e 'const w=require("./.output/server/wrangler.json");if(w.name!=="snoop-pilot"||w.assets?.binding!=="ASSETS"||w.ai?.binding!=="SNOOP_AI")process.exit(1)'
+      - name: Require existing full CI for the exact application source (no duplicate test run)
+        env:
+          GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           set -euo pipefail
-          bun run test
-          bun run typecheck
-          bun run build:worker
-          bun run worker:dry-run
-          node -e 'const w=require("./.output/server/wrangler.json");if(w.name!=="snoop-pilot"||w.assets?.binding!=="ASSETS"||w.ai?.binding!=="SNOOP_AI")process.exit(1)'
+          for i in $(seq 1 90); do
+            result=$(gh api repos/dmorra024-png/club-hub-gold/actions/runs/46382594816)
+            test "$(jq -r .head_sha <<< "$result")" = "1bbef1db2eca22b763542fc988727a92b73ea1f2"
+            test "$(jq -r .event <<< "$result")" = "pull_request"
+            if test "$(jq -r .status <<< "$result")" = "completed"; then
+              test "$(jq -r .conclusion <<< "$result")" = "success"
+              exit 0
+            fi
+            sleep 30
+          done
+          echo "Full Gervis CI did not pass within the release gate; no preview upload"
+          exit 1
       - name: Prepare upload-only version configuration (existing Pilot untouched)
         shell: bash
         run: |

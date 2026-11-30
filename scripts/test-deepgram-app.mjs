@@ -4,6 +4,7 @@ import { existsSync } from "node:fs";
 import { chromium, webkit, devices } from "playwright-core";
 import { fromJSON } from "seroval";
 const pendingResume = process.argv.includes("--pending-resume");
+const gervisDrafts = process.argv.includes("--gervis-drafts");
 const thirdExecutionId = "70000000-0000-4000-8000-000000000003";
 const secondExecutionId = "70000000-0000-4000-8000-000000000002";
 const executionUI = process.argv.includes("--execution-ui");
@@ -86,7 +87,7 @@ for (const [label, engine, device] of [
   ["iphone-webkit", webkit, devices["iPhone 13"]],
   ["desktop-chromium", chromium, { viewport: { width: 1440, height: 1000 } }],
   ["tablet-webkit", webkit, devices["iPad Pro 11"]],
-].filter(([label]) => !process.argv.includes("--desktop") || label === "desktop-chromium")) {
+].filter(([label]) => (!process.argv.includes("--desktop") || label === "desktop-chromium") && (!gervisDrafts || ["samsung","iphone-webkit"].includes(label)))) {
   const browser = await engine.launch({
     headless: true,
     ...(engine === chromium
@@ -355,7 +356,12 @@ for (const [label, engine, device] of [
           assert.equal(u.searchParams.get("club_id"), "eq." + club);
           data = [
             { field_key: "address", visible: true, required: false },
-            { field_key: "postal_code", visible: true, required: false },
+            { field_key: "postal_code", visible: !gervisDrafts, required: false },
+            ...(gervisDrafts ? [
+              { field_key: "phone", visible: true, required: true },
+              { field_key: "dni_number", visible: true, required: true },
+              { field_key: "email", visible: true, required: false },
+            ] : []),
           ];
         }
         if (u.pathname.endsWith("/membership_plans")) {
@@ -536,7 +542,7 @@ for (const [label, engine, device] of [
         assert.equal(m.token, auth.access_token);
         assert.equal(m.consent, true);
         assert.equal(m.synthetic, true);
-        ws.send(JSON.stringify({ type: "AppReady" }));
+        ws.send(JSON.stringify({ type: "AppReady", ...(gervisDrafts ? {gervis:true} : {}) }));
         firstReady();
         subsequentReady?.();
       });
@@ -929,6 +935,7 @@ for (const [label, engine, device] of [
           type: "AppProposal",
           id: actionId,
           result: { ok: true, proposal: p },
+          ...(gervisDrafts ? {gervis:true} : {}),
           ...extra,
         }),
       );
@@ -942,6 +949,48 @@ for (const [label, engine, device] of [
       }
       throw Error("Application did not acknowledge synthetic action " + p.intent);
     };
+    if (gervisDrafts) {
+      const draft = fields => proposal("member", "member_create", {member:fields});
+      const assertApplied = async (p, keys) => {
+        const receipt = await send(p);
+        assert.equal(receipt.status,"prepared",JSON.stringify(receipt));
+        assert.deepEqual([...receipt.applied].sort(),[...keys].sort());
+        assert.deepEqual(receipt.skipped,[]);
+      };
+      const opened = await send(proposal("navigate","member_create"));
+      assert.equal(opened.status,"opened",JSON.stringify(opened));
+      await page.getByLabel("Nombre *",{exact:true}).waitFor();
+      await assertApplied(draft({first_name:"Ana",last_name:"Pruebat",birth_date:"1995-03-12"}),["first_name","last_name","birth_date"]);
+      await assertApplied(proposal("member","member_create",{surname_spelling:{letters:["P","r","u","e","b","a"]}}),["last_name"]);
+      await assertApplied(draft({phone:"+34000000000"}),["phone"]);
+      await assertApplied(draft({dni_number:"12345678Z"}),["dni_number"]);
+      await assertApplied(draft({email:"ana.prueba@example.test"}),["email"]);
+      await assertApplied(proposal("member","member_create",{email_correction:"remove_single_local_dot"}),["email"]);
+      assert.equal(await page.getByLabel("Nombre *",{exact:true}).inputValue(),"Ana");
+      assert.equal(await page.getByLabel("Apellidos *",{exact:true}).inputValue(),"Prueba");
+      assert.equal(await page.getByLabel("Fecha de nacimiento *",{exact:true}).inputValue(),"1995-03-12");
+      assert.equal(await page.getByLabel("Teléfono *",{exact:true}).inputValue(),"+34000000000");
+      assert.equal(await page.getByLabel("Número de DNI / NIE *",{exact:true}).inputValue(),"12345678Z");
+      assert.equal(await page.getByLabel("Email",{exact:true}).inputValue(),"anaprueba@example.test");
+      const hidden = await send(draft({postal_code:"07001"}));
+      assert.equal(hidden.status,"rejected");
+      assert.equal(hidden.code,"FIELD_DISABLED");
+      await assertApplied(draft({city:"Palma"}),["city"]);
+      await page.getByLabel("Email",{exact:true}).fill("manual@example.test");
+      const preserved = await send(draft({email:"other@example.test"}));
+      assert.deepEqual(preserved.skipped,["email"]);
+      assert.equal(await page.getByLabel("Email",{exact:true}).inputValue(),"manual@example.test");
+      assert.equal(await page.getByLabel("Apellidos *",{exact:true}).inputValue(),"Prueba");
+      assert.equal(sockets,1,"Gervis must retain the voice socket after field errors and corrections");
+      assert.equal(writes,0,JSON.stringify(unexpected));
+      assert.deepEqual(errors,[]);
+      await send(proposal("stop",null));
+      await panel.waitFor({state:"hidden"});
+      browserResults.push({browser:label,scenario:"gervis-drafts",syntheticProvider:true,syntheticAudio:true,automaticWrites:writes,result:"PASS"});
+      console.log("PASS "+label+": Gervis real mounted form, name correction, email, phone, DNI, hidden field rejection, manual preservation, one voice socket");
+      await context.close();
+      continue;
+    }
     await send(
       proposal("member", "member_create", {
         member: { first_name: "Ana", last_name: "Prueba", birth_date: "1995-03-12", city: "Palma" },
@@ -1428,7 +1477,9 @@ for (const [label, engine, device] of [
 await writeFile(
   executionUI
     ? ".sandbox/deepgram/execution-results.json"
-    : startupOnly
+    : gervisDrafts
+      ? ".sandbox/deepgram/gervis-drafts-results.json"
+      : startupOnly
       ? `.sandbox/deepgram/${nativeAudio ? "native-duplex" : "pending-resume"}-results.json`
       : ".sandbox/deepgram/administrative-results.json",
   JSON.stringify(browserResults, null, 2),
