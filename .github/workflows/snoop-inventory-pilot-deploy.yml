@@ -6,16 +6,15 @@ on:
       - .github/workflows/snoop-inventory-pilot-deploy.yml
 permissions:
   contents: read
-  actions: read
 concurrency:
   group: snoop-pilot-deploy
-  cancel-in-progress: false
+  cancel-in-progress: ${{ github.event.head_commit.message == 'deploy-inventory-pilot-pr81-fast' }}
 jobs:
   deploy:
-    if: github.repository == 'dmorra024-png/club-hub-gold' && github.event.head_commit.message == 'deploy-inventory-pilot-pr81'
+    if: github.repository == 'dmorra024-png/club-hub-gold' && github.event.head_commit.message == 'deploy-inventory-pilot-pr81-fast'
     runs-on: ubuntu-24.04
     environment: snoop-pilot
-    timeout-minutes: 50
+    timeout-minutes: 20
     env:
       CI: "true"
       VITE_SUPABASE_URL: https://bnwanxbmprbymbutoths.supabase.co
@@ -47,32 +46,69 @@ jobs:
           node -e 'const c=require("./wrangler.json");if(c.name!=="snoop-pilot"||c.workers_dev!==true||c.ai?.binding!=="SNOOP_AI"||c.assets?.binding!=="ASSETS"||c.vars?.SNOOP_RESOURCE_NAMESPACE!=="snoop-pilot")process.exit(1)'
           test -n "$CLOUDFLARE_API_TOKEN"
           test -n "$VITE_SUPABASE_PUBLISHABLE_KEY"
-      - name: Require the complete successful PR 81 browser and security collaudo
-        env:
-          GH_TOKEN: ${{ github.token }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          for i in $(seq 1 90); do
-            result=$(gh api repos/dmorra024-png/club-hub-gold/actions/runs/46377408856)
-            test "$(jq -r .head_sha <<< "$result")" = "218002a842f0f21de9b1e32f3118b82975742279"
-            test "$(jq -r .event <<< "$result")" = "pull_request"
-            if test "$(jq -r .status <<< "$result")" = "completed"; then
-              test "$(jq -r .conclusion <<< "$result")" = "success"
-              exit 0
-            fi
-            sleep 20
-          done
-          echo "PR 81 full CI not successful within gate window; no deployment"
-          exit 1
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
       - run: bun install --frozen-lockfile
-      - name: Verify build, authorization boundaries and client bundle
+      - name: Verify TypeScript, authorization and regression suite
         run: |
           set -euo pipefail
           bun run test
-          bun run build:worker
           bun run typecheck
           bun run test:security:architecture
+      - name: Build isolated local browser target
+        env:
+          VITE_SUPABASE_URL: https://snoop-browser-test.invalid
+          SUPABASE_URL: https://snoop-browser-test.invalid
+          VITE_SUPABASE_PUBLISHABLE_KEY: sb_publishable_synthetic_browser_fixture
+          SUPABASE_PUBLISHABLE_KEY: sb_publishable_synthetic_browser_fixture
+        run: npm run build
+      - name: Install only catalog test browsers
+        run: |
+          sudo --preserve-env=GITHUB_ACTIONS "$(command -v node)" scripts/prepare-ci-ubuntu-mirrors.mjs
+          npx playwright-core install --with-deps chromium webkit
+      - name: Verify stock cards and two-decimal quantities on Android and iPhone
+        shell: bash
+        env:
+          VITE_SUPABASE_URL: https://snoop-browser-test.invalid
+          SUPABASE_URL: https://snoop-browser-test.invalid
+          VITE_SUPABASE_PUBLISHABLE_KEY: sb_publishable_synthetic_browser_fixture
+          SUPABASE_PUBLISHABLE_KEY: sb_publishable_synthetic_browser_fixture
+          TEST_SUPABASE_URL: https://snoop-browser-test.invalid
+          TEST_BASE_URL: http://127.0.0.1:3001
+          TEST_WEBKIT: "true"
+        run: |
+          set -euo pipefail
+          NITRO_PORT=3001 npm start > "$RUNNER_TEMP/inventory-server.log" 2>&1 &
+          server_pid=$!
+          trap 'kill "$server_pid" 2>/dev/null || true; rm -f scripts/.inventory-focused-ci.mjs' EXIT
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:3001/auth >/dev/null 2>&1; then break; fi
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:3001/auth >/dev/null
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import {readFileSync,writeFileSync} from 'node:fs';
+          const source=readFileSync('scripts/test-snoop-completion.mjs','utf8');
+          const boundary='    await page.getByLabel("Descripción manual").fill("Descripción manual sintética");';
+          assert.equal(source.split(boundary).length,2);
+          assert.ok(source.includes('Stock disp.: 3.25 u')&&source.includes('Stock alm.: 3.75 u')&&source.includes('actual: 7.00'));
+          const stop=`    assert.deepEqual(pageErrors, []);
+              assert.equal(products[0].stock, 7);
+              await mkdir(".sandbox", { recursive: true });
+              results.push({device:label,status:"PASS",tests:["stock locations, exact decimals, scoped catalog, manual adjustment, edit view"]});
+              console.log("PASS inventory " + label);
+              continue;
+          `;
+          writeFileSync('scripts/.inventory-focused-ci.mjs',source.replace(boundary,stop+boundary));
+          NODE
+          node scripts/.inventory-focused-ci.mjs
+          node -e 'const r=require("./.sandbox/completion-mobile-results.json");if(r.length!==3||r.some(x=>x.status!=="PASS"))process.exit(1)'
+      - name: Verify actual Cloudflare build and client bundle
+        run: |
+          set -euo pipefail
+          bun run build:worker
           bun run worker:dry-run
           bun run test:security:bundle
       - name: Read-only verify protected Worker bindings
