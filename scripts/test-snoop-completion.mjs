@@ -106,6 +106,10 @@ for (const [label, engine, device, options] of engines) {
         description: null,
       },
     ],
+    stockLocations = [
+      { product_id: pid, location: "dispensario", quantity: 6.25 },
+      { product_id: pid, location: "almacen", quantity: 3.75 },
+    ],
     history = [],
     invites = [],
     writes = [],
@@ -240,6 +244,10 @@ for (const [label, engine, device, options] of engines) {
             !url.searchParams.has("category_id") ||
             p.category_id === url.searchParams.get("category_id").slice(3),
         );
+    } else if (url.pathname.endsWith("/snoop_stock_locations")) {
+      assert.equal(req.method(), "GET");
+      assert.equal(url.searchParams.get("club_id"), "eq." + club);
+      result = stockLocations.filter(row => !url.searchParams.has("product_id") || url.searchParams.get("product_id") === "eq." + row.product_id);
     } else if (url.pathname.endsWith("/stock_movements")) result = history;
     else if (url.pathname.endsWith("/rpc/manage_administrative_category")) {
       const d = req.postDataJSON();
@@ -253,6 +261,7 @@ for (const [label, engine, device, options] of engines) {
       const d = req.postDataJSON();
       assert.equal(d.p_expected, products[0].stock);
       products[0].stock += d.p_delta;
+      stockLocations[0].quantity += d.p_delta;
       history.push({
         id: "synthetic-movement",
         product_id: pid,
@@ -328,6 +337,8 @@ for (const [label, engine, device, options] of engines) {
     const catalogSearch = page.getByPlaceholder("Buscar en todos los productos…");
     await catalogSearch.fill("sintetico");
     await page.getByLabel("Editar Cuaderno sintético").waitFor();
+    await page.getByText("Stock disp.: 6.25 u", { exact: true }).waitFor();
+    await page.getByText("Stock alm.: 3.75 u", { exact: true }).waitFor();
     const writesBeforeSearch = writes.length;
     await page.evaluate(() =>
       window.dispatchEvent(
@@ -387,10 +398,14 @@ for (const [label, engine, device, options] of engines) {
     await page.waitForFunction(() => document.body.innerText.includes("Stock actual") === false);
     await page
       .getByLabel("Producto para ajustar stock")
-      .getByText("Cuaderno sintético — actual: 7", { exact: true })
+      .getByText("Cuaderno sintético — actual: 7.00", { exact: true })
       .waitFor({ state: "attached" });
     assert.equal(history.length, 1);
+    await page.getByText("Stock disp.: 3.25 u", { exact: true }).waitFor();
+    await page.getByText("Stock alm.: 3.75 u", { exact: true }).waitFor();
     await page.getByLabel("Editar Cuaderno sintético").click();
+    await page.getByText("Stock disp.: 3.25 u", { exact: true }).waitFor();
+    await page.getByText("Stock alm.: 3.75 u", { exact: true }).waitFor();
     await page.getByLabel("Descripción manual").fill("Descripción manual sintética");
     await page.getByLabel("Cargar imagen propia").setInputFiles({
       name: "synthetic.png",
