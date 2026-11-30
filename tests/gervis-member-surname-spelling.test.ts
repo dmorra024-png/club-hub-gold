@@ -99,7 +99,7 @@ test("Gervis asks for spelling and does not append a corrected surname as a suff
   });
   assert.match(prompt,/NAME CORRECTIONS ARE COMPLETE REPLACEMENTS/);
   assert.match(prompt,/Mechatde/);
-  assert.match(prompt,/surname_spelling/);
+  assert.match(prompt,/snoop_correct_surname/);
   assert.match(prompt,/¿Me deletreas el apellido letra por letra/);
 });
 

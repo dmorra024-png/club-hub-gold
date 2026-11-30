@@ -1,4 +1,4 @@
-import { memberFields, productFields, cashDraftFields } from "../snoop-conversation.ts";
+import { ConversationProposal, type ConversationProposalValue, memberFields, productFields, cashDraftFields } from "../snoop-conversation.ts";
 import { voiceDestinationNames } from "../voice/destinations.ts";
 import { administrativeFormSchemas, administrativeFormTargets } from "../voice/administrative-forms.ts";
 import { normalizeGervisProposal, gervisProposalProblems } from "./proposal-envelope.ts";
@@ -83,7 +83,7 @@ export function isGervisAction(name:unknown):name is string{
   return typeof name==="string"&&Object.hasOwn(registry,name);
 }
 type Problem={field:string;code:string};
-type Compilation={ok:true;proposal:unknown}|{ok:false;fields:Problem[]};
+type Compilation={ok:true;proposal:ConversationProposalValue}|{ok:false;fields:Problem[]};
 const invalid=(field:string,code:string):Compilation=>({ok:false,fields:[{field,code}]});
 export function compileGervisAction(name:string,args:unknown,walletEnabled=false,utterance=""):Compilation{
   if(!isGervisAction(name))return invalid("action","unsupported_action");
@@ -103,7 +103,7 @@ export function compileGervisAction(name:string,args:unknown,walletEnabled=false
   // The old proposal adapter remains the ONLY numeric normalization and strict validator.
   const proposal=normalizeGervisProposal(d.build(values));
   const fields=gervisProposalProblems(proposal,utterance);
-  return fields.length?{ok:false,fields}:{ok:true,proposal};
+  return fields.length?{ok:false,fields}:{ok:true,proposal:ConversationProposal.parse(proposal)};
 }
 export function gervisActionGuide(walletEnabled=false){
   return gervisActionTools(walletEnabled).map(t=>t.name+": "+t.description).join("\n");

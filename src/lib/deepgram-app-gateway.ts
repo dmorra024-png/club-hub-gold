@@ -1206,15 +1206,39 @@ export async function deepgramAppSocket(
                         : args;
                     if(gervisMode && isGervisAction(f.name)){
                       const compiled=compileGervisAction(f.name,args,walletEnabled,currentUtterance);
-                      result=compiled.ok ? authorizeProposal(compiled.proposal,verified.access,verified.catalog,memory.declined) :
-                        {ok:false,code:"SNOOP_PROPOSAL_REJECTED",reason:"format",fields:compiled.fields};
+                      if(!compiled.ok){
+                        result={ok:false,code:"SNOOP_PROPOSAL_REJECTED",reason:"format",fields:compiled.fields};
+                      }else{
+                        const opts={preserveNewProductName:true};
+                        result=authorizeProposal(compiled.proposal,verified.access,verified.catalog,memory.declined,opts);
+                        // Resolve a category missing from the bounded session snapshot
+                        // using the existing authenticated catalog reader; never ask
+                        // the model to invent an ID or perform a separate lookup loop.
+                        if(!result || typeof result!=="object")throw Error("INVALID");
+                        const code=(result as {code?:string}).code;
+                        if(compiled.proposal.product.category && ["SNOOP_UNKNOWN_CATEGORY","SNOOP_CATEGORY_CONTEXT_REQUIRED"].includes(code??"")){
+                          const current=await verifySession(verifiedToken,env,authController.signal);
+                          if(current.user!==verified.user||current.access.clubId!==verified.access.clubId)throw Error("AUTH_FORBIDDEN");
+                          const found=await voiceCatalogSearch(setting(env,"SUPABASE_URL"),setting(env,"SUPABASE_PUBLISHABLE_KEY"),verifiedToken,current.access,
+                            {kind:"categories",query:compiled.proposal.product.category},fetch,authController.signal);
+                          if(ended)return;
+                          if(!found.truncated){
+                            const names=[...new Set([...found.matches,...verified.catalog.categories])].slice(0,35);
+                            verified.catalog={...verified.catalog,categories:names};
+                            result=authorizeProposal(compiled.proposal,current.access,verified.catalog,memory.declined,opts);
+                          }
+                        }
+                      }
                     }else{
                       const normalized=f.name==="snoop_propose"?normalizeVoiceFormProposal(proposal):proposal;
                       result=authorizeProposal(normalized,verified.access,verified.catalog,memory.declined);
                     }
                   } catch (error) {
-                    if(gervisMode && isGervisAction(f.name) && error instanceof SyntaxError)
-                      result={ok:false,code:"SNOOP_PROPOSAL_REJECTED",reason:"format",fields:[{field:"arguments",code:"invalid_json"}]};
+                    if(gervisMode && isGervisAction(f.name)){
+                      if(error instanceof SyntaxError)result={ok:false,code:"SNOOP_PROPOSAL_REJECTED",reason:"format",fields:[{field:"arguments",code:"invalid_json"}]};
+                      else if(error instanceof Error&&error.message==="AUTH_FORBIDDEN")result={ok:false,code:"SNOOP_PROPOSAL_REJECTED",reason:"permission"};
+                      else result={ok:false,code:"SNOOP_ACTION_UNAVAILABLE"};
+                    }
                   }
                 }
                 if ((result as { ok: boolean }).ok) {

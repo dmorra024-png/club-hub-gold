@@ -951,22 +951,24 @@ for (const [label, engine, device] of [
       throw Error("Application did not acknowledge synthetic action " + p.intent);
     };
     if (gervisDrafts) {
-      const draft = fields => proposal("member", "member_create", {member:fields});
+      const {compileGervisAction}=await import("../src/lib/gervis-snoop/action-contract.ts");
+      const semantic=(name,args)=>{const r=compileGervisAction(name,args);assert.equal(r.ok,true,JSON.stringify(r));return r.proposal;};
+      const draft = fields => semantic("snoop_draft_member",fields);
       const assertApplied = async (p, keys) => {
         const receipt = await send(p);
         assert.equal(receipt.status,"prepared",JSON.stringify(receipt));
         assert.deepEqual([...receipt.applied].sort(),[...keys].sort());
         assert.deepEqual(receipt.skipped,[]);
       };
-      const opened = await send(proposal("navigate","member_create"));
+      const opened = await send(semantic("snoop_open",{section:"member_create"}));
       assert.equal(opened.status,"opened",JSON.stringify(opened));
       await page.getByLabel("Nombre *",{exact:true}).waitFor();
       await assertApplied(draft({first_name:"Ana",last_name:"Pruebat",birth_date:"1995-03-12"}),["first_name","last_name","birth_date"]);
-      await assertApplied(proposal("member","member_create",{surname_spelling:{letters:["P","r","u","e","b","a"]}}),["last_name"]);
+      await assertApplied(semantic("snoop_correct_surname",{letters:["P","r","u","e","b","a"]}),["last_name"]);
       await assertApplied(draft({phone:"+34000000000"}),["phone"]);
       await assertApplied(draft({dni_number:"12345678Z"}),["dni_number"]);
       await assertApplied(draft({email:"ana.prueba@example.test"}),["email"]);
-      await assertApplied(proposal("member","member_create",{email_correction:"remove_single_local_dot"}),["email"]);
+      await assertApplied(semantic("snoop_correct_email_dot",{}),["email"]);
       assert.equal(await page.getByLabel("Nombre *",{exact:true}).inputValue(),"Ana");
       assert.equal(await page.getByLabel("Apellidos *",{exact:true}).inputValue(),"Prueba");
       assert.equal(await page.getByLabel("Fecha de nacimiento *",{exact:true}).inputValue(),"1995-03-12");
@@ -989,7 +991,13 @@ for (const [label, engine, device] of [
       await page.getByRole("button",{name:"Buscar socio existente",exact:true}).click();
       await page.getByRole("button",{name:/Marco Rossi.*1042/}).waitFor();
       assert.equal(await page.getByRole("button",{name:/Marco Rossi.*1042/}).getAttribute("aria-pressed"),"false");
-      const product=(fields)=>proposal("product","product_create",{product:fields});
+      await assertApplied(semantic("snoop_draft_category",{name:"Synthetic category"}),["name"]);
+      await page.waitForFunction(()=>document.querySelector('input[placeholder="ej. Flores"]')?.value==="Synthetic category");
+      const product=(fields)=>semantic("snoop_draft_product",fields);
+      await assertApplied(product({name:"Synthetic product",category:null,stock:""}),["name"]);
+      await page.waitForFunction(()=>document.querySelector('input[placeholder="ej. Amnesia Haze"]')?.value==="Synthetic product");
+      await assertApplied(product({category:"Flores"}),["category"]);
+      assert.equal(await page.getByLabel("Categoría",{exact:true}).inputValue(),club);
       await assertApplied(product({name:"Synthetic product",category:"Flores",stock:"125.50",buy_price:"3.50",sell_price:"8.75",destination:"almacen",strain:"hibrida"}),["name","category","stock","buy_price","sell_price","destination","strain"]);
       assert.equal(await page.getByLabel("Categoría",{exact:true}).inputValue(),club);
       assert.equal(await page.getByLabel("Cantidad inicial (gr)",{exact:true}).inputValue(),"125.5");
@@ -1001,7 +1009,7 @@ for (const [label, engine, device] of [
       assert.deepEqual(kept.skipped,["sell_price"]);
       assert.equal(Number((await page.getByLabel("P. venta €",{exact:true}).inputValue()).replace(",",".")),9.5);
       for(const delta of ["+25.50","-12.25"]){
-        const movement=await send(proposal("stock_draft","stock",{stock_movement:{name:"Amnesia Haze",delta}}));
+        const movement=await send(semantic("snoop_draft_stock",{name:"Amnesia Haze",delta}));
         assert.equal(movement.status,"prepared",JSON.stringify(movement));
         await page.getByText("Confirmar movimiento",{exact:true}).waitFor();
         await page.getByText(delta.startsWith("+")?"125.50":"87.75",{exact:true}).waitFor();
@@ -1010,7 +1018,7 @@ for (const [label, engine, device] of [
       assert.equal(sockets,1,"Gervis must retain the voice socket after field errors and corrections");
       assert.equal(writes,0,JSON.stringify(unexpected));
       assert.deepEqual(errors,[]);
-      await send(proposal("stop",null));
+      await send(semantic("snoop_stop",{}));
       await panel.waitFor({state:"hidden"});
       browserResults.push({browser:label,scenario:"gervis-drafts",syntheticProvider:true,syntheticAudio:true,automaticWrites:writes,result:"PASS"});
       console.log("PASS "+label+": Gervis real mounted forms, member and sponsor draft, compound product, price correction, signed stock preview, hidden field rejection, manual preservation, one voice socket");

@@ -21,6 +21,7 @@ export function authorizeProposal(
   access: AccountAccess,
   vocabulary: CatalogVocabulary = EMPTY_CATALOG,
   declined: readonly string[] = [],
+  options: { preserveNewProductName?: boolean } = {},
 ) {
   const parsed = ConversationProposal.safeParse(value);
   if (!parsed.success)
@@ -42,7 +43,7 @@ export function authorizeProposal(
       };
     parsed.data.product.category = canonical;
   }
-  if (parsed.data.intent === "product" && parsed.data.product.name)
+  if (!options.preserveNewProductName && parsed.data.intent === "product" && parsed.data.product.name)
     parsed.data.product.name = canonicalGeneticOrProduct(parsed.data.product.name, vocabulary);
   if (parsed.data.intent === "search" && parsed.data.target === "products" && parsed.data.query)
     parsed.data.query =
