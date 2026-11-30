@@ -87,6 +87,8 @@ const fake = `let providerCalls=0,authCalls=0,forbiddenCalls=0,tools=0,closeAtte
   if(['/rest/v1/orders','/rest/v1/membership_receipts','/rest/v1/cash_sessions','/rest/v1/financial_order_reversals','/rest/v1/financial_order_refunds','/rest/v1/profiles'].includes(u.pathname)&&req.method==='GET'){
    if(!token.includes('authorized'))throw Error('Cash requires user JWT');
    if(!u.pathname.endsWith('/profiles')&&u.searchParams.get('club_id')!=='eq.${club}')throw Error('Cash club filter');
+   if(${gervisMode}&&u.pathname.endsWith('/cash_sessions')&&String(u.searchParams.get('opened_at')).includes('2026-10-25'))return Response.json([{id:'00000000-0000-4000-8000-000000000501',user_id:'${uid}',club_id:'${club}',opened_at:'2026-10-25T09:00:00Z',closed_at:'2026-10-25T17:00:00Z',closed_by:'${uid}',opening_cash_cents:5000,closing_cash_cents:5000,status:'closed'}]);
+   if(${gervisMode}&&u.pathname.endsWith('/profiles'))return Response.json([{id:'${uid}',full_name:'Synthetic operator'}]);
    return Response.json([]);
   }
   forbiddenCalls++;return new Response('unexpected data request',{status:403});
@@ -108,6 +110,9 @@ const fake = `let providerCalls=0,authCalls=0,forbiddenCalls=0,tools=0,closeAtte
     p[1].send(JSON.stringify({type:'SettingsApplied'}));
    }
    if(m.type==='FunctionCallResponse'){const r=JSON.parse(m.content);
+    if(${gervisMode}&&m.id==='literal-conflict'){if(r.ok!==false||r.error_kind!=='format'||!r.fields.some(x=>x.field==='member.email'&&x.code==='literal_transcript_mismatch'))throw Error('Invented punctuation was accepted');tools++;p[1].send(JSON.stringify({type:'AgentStartedSpeaking'}));p[1].send(new ArrayBuffer(2400));p[1].send(JSON.stringify({type:'AgentAudioDone'}));return;}
+    if(${gervisMode}&&m.name==='snoop_cash_openers_today'){if(!r.ok||r.day!=='2026-10-25'||r.scope!=='club'||r.opened.length!==1||r.opened[0].operator!=='Synthetic operator'||r.opened[0].at!=='2026-10-25T09:00:00.000Z'||r.persisted!==false)throw Error('Historical opener not verified');tools++;p[1].send(JSON.stringify({type:'AgentStartedSpeaking'}));p[1].send(new ArrayBuffer(2400));p[1].send(JSON.stringify({type:'AgentAudioDone'}));return;}
+    if(${gervisMode}&&m.name==='snoop_cash_period'){if(!r.ok||r.persisted!==false||r.measurement!=='recorded_receipts'||Date.parse(r.to)-Date.parse(r.from)!==6*86400000||r.cents!==0)throw Error('Expected one verified seven-day report');tools++;p[1].send(JSON.stringify({type:'AgentStartedSpeaking'}));p[1].send(new ArrayBuffer(2400));p[1].send(JSON.stringify({type:'AgentAudioDone'}));return;}
     if(${gervisMode}&&m.name==='snoop_propose'){const rejected=count===5; if(r.persisted!==false||r.ok===rejected|| (rejected ? r.code!=='FORM_NOT_APPLIED'||!r.next_step.includes('Do NOT claim') : count===1 ? r.status!=='opened' : r.status!=='prepared'))throw Error('Incorrect Gervis receipt or recovery');tools++;p[1].send(JSON.stringify({type:'AgentStartedSpeaking'}));p[1].send(new ArrayBuffer(2400));p[1].send(JSON.stringify({type:'AgentAudioDone'}));return;}
     if(m.name==='snoop_execution_status'){if(r.status!=='cancelled'||r.persisted!==false||r.readOnly!==true)throw Error('False completion after cancellation');tools++;return;}
     if(m.name==='snoop_cancel_pending'){if(r.status!=='cancel_confirmation_requested')throw Error('Cancel preparation');tools++;return;}
@@ -121,6 +126,24 @@ const fake = `let providerCalls=0,authCalls=0,forbiddenCalls=0,tools=0,closeAtte
 if(m.name==='snoop_cash_day')cashResponses.push({ok:r.ok,code:r.code,status:r.status,summary:r.summary});if(r.ok!==true||r.persisted!==false)throw Error('Unsafe tool result');if(m.name==='snoop_cash_day'){if(r.status!=='read'||r.summary.day!=='2026-10-25'||r.summary.cents!==0||r.summary.scope!=='club')throw Error('Cash day mismatch');}else if(m.name==='snoop_cash_period'){if(r.from!=='2026-10-24'||r.to!=='2026-10-25'||r.cents!==0||r.measurement!=='recorded_receipts')throw Error('Period result mismatch');}else if(m.name==='snoop_genetics_information'){if(!r.verified||!r.sources.includes('https://www.wikidata.org/wiki/Q123'))throw Error('Botanical source missing');}else if(r.requiresConfirmation!==true&&!(m.name==='snoop_propose'&&count===1&&${gervisMode}))throw Error('Missing manual confirmation');tools++;p[1].send(JSON.stringify({type:'AgentStartedSpeaking'}));p[1].send(new ArrayBuffer(2400));p[1].send(JSON.stringify({type:'AgentAudioDone'}));}
   }else{
    if(e.data.byteLength!==4800)throw Error('Not binary PCM');count++;
+   if(${gervisMode}&&new Uint8Array(e.data)[0]>=21&&new Uint8Array(e.data)[0]<=27){
+    const c=new Uint8Array(e.data)[0];
+    const cases={
+     21:['dni-format','snoop_propose',{intent:'member',target:'member_create',member:{dni_number:'12 345 678-z'},asking:'dni_number'},'El DNI es doce tres cuatro cinco seis siete ocho zeta'],
+     22:['literal-conflict','snoop_propose',{intent:'member',target:'member_create',member:{email:'ana.prueba@example.test'}},'El correo es anaprueba@example.test'],
+     23:['literal-corrected','snoop_propose',{intent:'member',target:'member_create',member:{email:'anaprueba@example.test'}},'No, el correcto es anaprueba@example.test'],
+     24:['stock-format','snoop_propose',{intent:'stock_draft',target:'stock',stock_movement:{name:'Synthetic item',delta:'−2,50'},query:''},'Quita dos coma cincuenta del stock de Synthetic item'],
+     25:['product-format','snoop_propose',{intent:'product',target:'product_create',product:{name:'Synthetic item',stock:2.5,buy_price:'3,50 €',sell_price:7,destination:'Almacén'}},'Prepara un producto nuevo con esos datos'],
+     26:['opener-date','snoop_cash_openers_today',{day:'2026-10-25'},'¿Quién estaba a cargo de abrir la caja ese día?'],
+     27:['period-relative','snoop_cash_period',{last_days:7},'¿Cómo nos ha ido estos últimos siete días?']
+    };
+    const [id,name,args,utterance]=cases[c];
+    p[1].send(JSON.stringify({type:'UserStartedSpeaking'}));
+    p[1].send(JSON.stringify({type:'ConversationText',role:'user',content:utterance}));
+    p[1].send(JSON.stringify({type:'AgentThinking'}));
+    p[1].send(JSON.stringify({type:'FunctionCallRequest',functions:[{id,name,client_side:true,arguments:JSON.stringify(args)}]}));
+    return;
+   }
    if([11,12,13].includes(new Uint8Array(e.data)[0])){const code=new Uint8Array(e.data)[0];const proposal=code===11?{action:'category.create',arguments:{name:'Synthetic office supplies',unit_type:'unit',is_smokeable:false}}:code===12?{action:'product.create',arguments:{name:'Synthetic Binder',category_id:lastCategoryReference,destination:'almacen',buy_price_cents:420,sell_price_cents:1250,strain:null,notes:'Synthetic test fixture',description:'Office supplies'}}:{action:'product.update',arguments:{id:lastProductReference,sell_price_cents:1350}};p[1].send(JSON.stringify({type:'UserStartedSpeaking'}));p[1].send(JSON.stringify({type:'FunctionCallRequest',functions:[{id:'catalog-execution-'+count,name:'snoop_execute',client_side:true,arguments:JSON.stringify(proposal)}]}));return;}
    if(new Uint8Array(e.data)[0]===9||new Uint8Array(e.data)[0]===10){const cancel=new Uint8Array(e.data)[0]===10;p[1].send(JSON.stringify({type:'UserStartedSpeaking'}));p[1].send(JSON.stringify({type:'FunctionCallRequest',functions:[{id:'finance-'+count,name:'snoop_execute',client_side:true,arguments:JSON.stringify(cancel?{action:'finance.expense.cancel',arguments:{id:lastExpenseReference,reason:'Synthetic duplicate expense correction'}}:{action:'finance.expense.create',arguments:{supplier_id:null,category:'suministros',description:'Synthetic electricity accrual',amount_cents:12500,payment_method:'pendiente'}})}]}));return;}
    if(new Uint8Array(e.data)[0]===8){p[1].send(JSON.stringify({type:'UserStartedSpeaking'}));p[1].send(JSON.stringify({type:'FunctionCallRequest',functions:[{id:'status-'+count,name:'snoop_execution_status',client_side:true,arguments:'{}'}]}));return;}
@@ -250,7 +273,7 @@ async function socket(token, wrongConfig = false, autoAck = true) {
           type: "AppActionResult",
           id: m.id,
           status: gervisMode && m.id === "draft-5" ? "rejected" : "prepared",
-          applied: gervisMode && m.id !== "draft-5" ? Object.keys(m.result.proposal.member) : [],
+          applied: gervisMode && m.id !== "draft-5" ? [...Object.keys(m.result.proposal.member), ...Object.keys(m.result.proposal.product)] : [],
           skipped: [],
           code: gervisMode && m.id === "draft-5" ? "FORM_NOT_APPLIED" : "OK",
         }),
@@ -368,6 +391,35 @@ try {
     assert(!s.events.some(e => e.type === "AppClosed"), "Gervis stays active after 20 commands and a rejected form receipt");
     await until(() => (s.events.filter(e => e.type === "Audio")).length >= 20);
     assert.equal((await stats()).tools, 20);
+    // Same gateway, same session: actual transport normalization, rejection,
+    // successful retry, and read-only reports without any page navigation.
+    const extra = async (code) => {
+      const previous = s.events.filter(e=>e.type==="Audio").length;
+      const frame = new Uint8Array(4800); frame[0]=code; s.ws.send(frame.buffer);
+      await until(()=>s.events.filter(e=>e.type==="Audio").length===previous+1,12000);
+      assert(!s.events.some(e=>e.type==="AppClosed"),"Gervis must remain active after every tool outcome");
+    };
+    await extra(21);
+    assert.equal(s.events.find(e=>e.id==="dni-format").result.proposal.member.dni_number,"12345678Z");
+    await extra(22);
+    assert.equal(s.events.find(e=>e.id==="literal-conflict").result.ok,false);
+    await extra(23);
+    assert.equal(s.events.find(e=>e.id==="literal-corrected").result.proposal.member.email,"anaprueba@example.test");
+    await extra(24);
+    assert.equal(s.events.find(e=>e.id==="stock-format").result.proposal.stock_movement.delta,"-2.50");
+    await extra(25);
+    assert.deepEqual(s.events.find(e=>e.id==="product-format").result.proposal.product,{name:"Synthetic item",stock:"2.5",buy_price:"3.50",sell_price:"7",destination:"almacen"});
+    const beforeReads=s.events.filter(e=>e.type==="AppProposal").length;
+    await extra(26);
+    await extra(27);
+    const dayFrame = new Uint8Array(4800); dayFrame[0]=1;
+    s.ws.send(dayFrame.buffer);
+    await until(()=>s.events.some(e=>e.type==="AppCashResult"&&e.summary.day==="2026-10-25"),12000);
+    await until(()=>s.events.filter(e=>e.type==="Audio").length===28,12000);
+    assert.equal(s.events.filter(e=>e.type==="AppProposal").length,beforeReads,"Historical/day/period reads cannot navigate the UI");
+    assert(s.events.some(e=>e.type==="AppCashPeriodResult"&&e.summary.cents===0));
+    assert.equal((await stats()).tools,28);
+    assert(!s.events.some(e=>e.type==="AppClosed"));
     s.ws.send("STOP");
     await until(() => s.events.some(e => e.code === "STOPPED"));
     s.ws.close();
@@ -379,7 +431,7 @@ try {
     assert.equal(metrics.providerCalls, 1);
     assert.equal(metrics.forbiddenCalls, 0);
     assert.equal(metrics.executionWrites, 0);
-    console.log("PASS isolated Workerd gateway: Gervis member form, 20 synthetic audio turns, failed receipt recovery, no competing shortcuts, no writes");
+    console.log("PASS isolated Workerd gateway: Gervis member form, 28 synthetic audio turns, argument repair, literal rejection/retry and historical reports without navigation or writes");
   } else {
   const cashAudio = new Uint8Array(4800);
   cashAudio[0] = 1;
