@@ -12,7 +12,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   deploy:
-    if: github.repository == 'dmorra024-png/club-hub-gold' && github.event.head_commit.message == 'deploy-inventory-pilot-pr80'
+    if: github.repository == 'dmorra024-png/club-hub-gold' && github.event.head_commit.message == 'deploy-inventory-pilot-pr81'
     runs-on: ubuntu-24.04
     environment: snoop-pilot
     timeout-minutes: 50
@@ -38,23 +38,24 @@ jobs:
           set -euo pipefail
           test "$GITHUB_REF_NAME" = "release/jarvis-pilot-safe-20261126"
           BASE=45354fa7b0fc6ecbd9dfd9c51336e88d82c48920
-          VERIFIED=c92ee69c0714cfb248f57939e343dda3c421b687
+          VERIFIED=c752b7b6f58f94673cddd266c42f0433d20889fe
           git merge-base --is-ancestor "$VERIFIED" HEAD
-          test "$(git diff --name-only "$BASE" "$VERIFIED" | sort)" = "$(printf '%s\n' src/components/WarehousePanel.tsx src/routes/_authenticated/productos.tsx | sort)"
+          test "$(git diff --name-only "$BASE" "$VERIFIED" | sort)" = "$(printf '%s\n' .github/workflows/snoop-inventory-pilot-deploy.yml scripts/test-snoop-completion.mjs src/components/WarehousePanel.tsx src/routes/_authenticated/productos.tsx | sort)"
+          test "$(git diff --name-only "$BASE" "$VERIFIED" -- src apps package.json bun.lock wrangler.json supabase | sort)" = "$(printf '%s\n' src/components/WarehousePanel.tsx src/routes/_authenticated/productos.tsx | sort)"
           test "$(git diff --name-only "$VERIFIED" HEAD)" = ".github/workflows/snoop-inventory-pilot-deploy.yml"
           git diff --exit-code "$VERIFIED" HEAD -- src apps package.json bun.lock wrangler.json supabase scripts tests
           node -e 'const c=require("./wrangler.json");if(c.name!=="snoop-pilot"||c.workers_dev!==true||c.ai?.binding!=="SNOOP_AI"||c.assets?.binding!=="ASSETS"||c.vars?.SNOOP_RESOURCE_NAMESPACE!=="snoop-pilot")process.exit(1)'
           test -n "$CLOUDFLARE_API_TOKEN"
           test -n "$VITE_SUPABASE_PUBLISHABLE_KEY"
-      - name: Require the complete successful PR 80 browser and security collaudo
+      - name: Require the complete successful PR 81 browser and security collaudo
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           set -euo pipefail
           for i in $(seq 1 90); do
-            result=$(gh api repos/dmorra024-png/club-hub-gold/actions/runs/46374561637)
-            test "$(jq -r .head_sha <<< "$result")" = "04cb2b92316c2e3d2d2fd4022b90a0b53b98ffee"
+            result=$(gh api repos/dmorra024-png/club-hub-gold/actions/runs/46377408856)
+            test "$(jq -r .head_sha <<< "$result")" = "218002a842f0f21de9b1e32f3118b82975742279"
             test "$(jq -r .event <<< "$result")" = "pull_request"
             if test "$(jq -r .status <<< "$result")" = "completed"; then
               test "$(jq -r .conclusion <<< "$result")" = "success"
@@ -62,7 +63,7 @@ jobs:
             fi
             sleep 20
           done
-          echo "PR 80 full CI not successful within gate window; no deployment"
+          echo "PR 81 full CI not successful within gate window; no deployment"
           exit 1
       - run: bun install --frozen-lockfile
       - name: Verify build, authorization boundaries and client bundle
@@ -163,4 +164,4 @@ jobs:
           set -euo pipefail
           curl -fsS --max-time 30 https://snoop-pilot.dmorra024.workers.dev/ -o /tmp/snoop-after
           grep -qi 'snoop' /tmp/snoop-after
-          echo 'SNOOP_INVENTORY_PR80_PUBLISHED'
+          echo 'SNOOP_INVENTORY_PR81_PUBLISHED'
