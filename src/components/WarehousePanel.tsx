@@ -7,17 +7,45 @@ import { Warehouse, Store, ArrowLeftRight, History, Search } from "lucide-react"
 type Product = { id: string; name: string; stock: number; club_id: string; category_id?: string };
 type Category = { id: string; name: string };
 type Location = "almacen" | "dispensario";
-type Balance = { product_id: string; location: Location; quantity: number };
+export type StockLocationBalance = { product_id: string; location: Location; quantity: number };
+type Balance = StockLocationBalance;
 type Move = { id: string; product_id: string; from_location: string; to_location: string; quantity: number; created_at: string };
-const fmt = (n: number) => new Intl.NumberFormat("es-ES", { maximumFractionDigits: 3 }).format(n);
+export const formatStockQuantity = (n: number) => Number.isFinite(n) ? n.toFixed(2) : "—";
+const fmt = formatStockQuantity;
+export async function readStockLocations(clubId: string, isCurrent: () => boolean, productId?: string): Promise<Balance[] | null> {
+  const rows: Balance[] = [];
+  const pageSize = 500;
+  for (let offset = 0; ; offset += pageSize) {
+    let q = (supabase as any).from("snoop_stock_locations").select("product_id,location,quantity").eq("club_id", clubId);
+    if (productId) q = q.eq("product_id", productId);
+    const b = await q.order("product_id").order("location").range(offset, offset + pageSize - 1);
+    if (!isCurrent()) return null;
+    if (b.error) throw b.error;
+    const batch = b.data ?? [];
+    rows.push(...batch);
+    if (batch.length < pageSize) return rows;
+  }
+}
+export function indexStockLocations(rows: Balance[]) {
+  const map = new Map<string, Partial<Record<Location, number>>>();
+  for (const row of rows) {
+    if (row.location !== "almacen" && row.location !== "dispensario") continue;
+    if (row.quantity == null || !Number.isFinite(Number(row.quantity))) continue;
+    const current = map.get(row.product_id) ?? {};
+    current[row.location] = Number(row.quantity);
+    map.set(row.product_id, current);
+  }
+  return map;
+}
 const card = "rounded-2xl border border-neon/25 bg-card/50 p-4 space-y-3";
 const normalize = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase("es").trim();
 const locationName = (s: string) => s === "almacen" ? "Almacén" : s === "dispensario" ? "Dispensario" : s;
 
-export function WarehousePanel({ products, categories = [], fixedProductId }: {
+export function WarehousePanel({ products, categories = [], fixedProductId, onLocationsChanged }: {
   products: Product[];
   categories?: Category[];
   fixedProductId?: string;
+  onLocationsChanged?: () => void;
 }) {
   const { access, can } = useAuth();
   const permitted = can("manage_products");
@@ -37,15 +65,7 @@ export function WarehousePanel({ products, categories = [], fixedProductId }: {
   const [loadedScope, setLoadedScope] = useState("");
   const loaded = loadedScope === scope;
   const scopedProducts = useMemo(() => products.filter(p => p.club_id === clubId), [products, clubId]);
-  const available = useMemo(() => {
-    const map = new Map<string, { almacen: number; dispensario: number }>();
-    for (const b of balances) {
-      const row = map.get(b.product_id) ?? { almacen: 0, dispensario: 0 };
-      row[b.location] = Number(b.quantity);
-      map.set(b.product_id, row);
-    }
-    return map;
-  }, [balances]);
+  const available = useMemo(() => indexStockLocations(balances), [balances]);
   const item = scopedProducts.find(p => p.id === (fixedProductId ?? selected));
   const from: Location = reverse ? "dispensario" : "almacen";
   const to: Location = reverse ? "almacen" : "dispensario";
@@ -60,18 +80,8 @@ export function WarehousePanel({ products, categories = [], fixedProductId }: {
     setLoadedScope("");
     setError("");
     try {
-      const rows: Balance[] = [];
-      const pageSize = 500;
-      for (let offset = 0; ; offset += pageSize) {
-        let q = (supabase as any).from("snoop_stock_locations").select("product_id,location,quantity").eq("club_id", clubId);
-        if (fixedProductId) q = q.eq("product_id", fixedProductId);
-        const b = await q.order("product_id").order("location").range(offset, offset + pageSize - 1);
-        if (current !== request.current) return;
-        if (b.error) throw b.error;
-        const batch = b.data ?? [];
-        rows.push(...batch);
-        if (batch.length < pageSize) break;
-      }
+      const rows = await readStockLocations(clubId, () => current === request.current, fixedProductId);
+      if (!rows || current !== request.current) return;
       let history: Move[] = [];
       if (!fixedProductId) {
         const m = await (supabase as any).from("snoop_stock_transfers").select("id,product_id,from_location,to_location,quantity,created_at").eq("club_id", clubId).order("created_at", { ascending: false }).limit(30);
@@ -105,7 +115,7 @@ export function WarehousePanel({ products, categories = [], fixedProductId }: {
   async function send() {
     if (!item || sending.current || !loaded || !permitted || source === undefined) return;
     const clean = quantity.trim().replace(",", ".");
-    if (!/^\d{1,7}(\.\d{1,3})?$/.test(clean)) return toast.error("Cantidad no válida (máximo 3 decimales)");
+    if (!/^\d{1,7}(\.\d{1,2})?$/.test(clean)) return toast.error("Cantidad no válida (máximo 2 decimales)");
     const value = Number(clean);
     if (value <= 0 || value > source) return toast.error("Stock insuficiente en origen");
     if (!window.confirm("¿Trasladar " + fmt(value) + " de " + locationName(from) + " a " + locationName(to) + "?")) return;
@@ -127,6 +137,7 @@ export function WarehousePanel({ products, categories = [], fixedProductId }: {
     } finally {
       sending.current = false;
       setBusy(false);
+      onLocationsChanged?.();
     }
   }
   if (!permitted) return null;
@@ -167,7 +178,7 @@ export function WarehousePanel({ products, categories = [], fixedProductId }: {
           <button type="button" disabled={busy} aria-pressed={reverse} onClick={() => { setReverse(true); setQuantity(""); }} className={`rounded-xl border p-3 text-xs ${reverse ? "border-neon bg-neon/10 text-neon" : "border-border text-muted-foreground"}`}>Dispensario → Almacén</button>
         </div>
         <label className="block text-sm">Cantidad
-          <input aria-label="Cantidad a trasladar" inputMode="decimal" disabled={busy || !loaded} value={quantity} onChange={e => setQuantity(e.target.value)} placeholder="Ej. 20,00" className="mt-2 w-full rounded-xl border border-neon/30 bg-input p-3" />
+          <input aria-label="Cantidad a trasladar" inputMode="decimal" disabled={busy || !loaded} value={quantity} onChange={e => { if (/^\d{0,7}(?:[.,]\d{0,2})?$/.test(e.target.value)) setQuantity(e.target.value); }} placeholder="Ej. 20,00" className="mt-2 w-full rounded-xl border border-neon/30 bg-input p-3" />
         </label>
         <p className="text-xs text-muted-foreground">Disponible en origen: {source === undefined ? "—" : fmt(source)}</p>
         <button type="button" onClick={() => void send()} disabled={!loaded || busy || source === undefined || source <= 0 || !quantity} className="w-full rounded-xl border border-neon bg-neon/10 p-3 font-display text-neon disabled:opacity-40">{busy ? "Guardando…" : "Confirmar traslado"}</button>
