@@ -1644,16 +1644,19 @@ function NuevoProducto({
   }, [cats]);
 
   useVoiceToolPort("product.form", {
-    fieldCapabilities: () => ({
+    fieldCapabilities: (patch) => {
+      const proposed = patch?.category ? cats.filter(c=>c.name.toLocaleLowerCase()===patch.category.toLocaleLowerCase()) : [];
+      const effectiveCategory = proposed.length===1 ? proposed[0] : cat;
+      return {
       name: {visible:true,editable:true,required:true,type:"text" as const},
       category: {visible:true,editable:true,required:true,type:"choice" as const},
       stock: {visible:true,editable:true,required:false,type:"number" as const},
       buy_price: {visible:true,editable:true,required:false,type:"number" as const},
       sell_price: {visible:true,editable:true,required:false,type:"number" as const},
       destination: {visible:true,editable:true,required:true,type:"choice" as const},
-      strain: {visible:!!cat?.is_smokeable,editable:!!cat?.is_smokeable,
+      strain: {visible:!!effectiveCategory?.is_smokeable,editable:!!effectiveCategory?.is_smokeable,
                required:false,type:"choice" as const},
-    }),
+    }; },
     snapshot: () => aiValues.current,
     patch: (values) => {
       // Validate the entire incoming patch before changing any field.

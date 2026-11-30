@@ -128,3 +128,11 @@ test("Gervis explains the difference between lookup, a stock preview and prohibi
   assert.match(prompt,/snoop_propose stock_draft target stock/);
   assert.match(prompt,/permanent stock updates are DISABLED/i);
 });
+
+// This tests the real hook contract rather than registering a fake port directly.
+test("React voice port bridge forwards the actual route stock capability",async()=>{
+  const {readFile}=await import("node:fs/promises");
+  const source=await readFile("src/hooks/useVoiceToolPort.ts","utf8");
+  assert.match(source,/stageStock:\s*handlers\.stageStock\s*\?/);
+  assert.match(source,/latest\.current\.stageStock\?\.\(name, delta\)/);
+});

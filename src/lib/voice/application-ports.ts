@@ -13,7 +13,7 @@ export type VoiceFieldCapability = {
   type: "text" | "phone" | "email" | "date" | "identifier" | "number" | "choice";
 };
 export type VoicePort = {
-  fieldCapabilities?: () => Record<string, VoiceFieldCapability>;
+  fieldCapabilities?: (patch?: Readonly<Record<string, string>>) => Record<string, VoiceFieldCapability>;
   refresh?: () => void | Promise<void>;
   ready?: () => boolean;
   snapshot?: () => Record<string, string>;

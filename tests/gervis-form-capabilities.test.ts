@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { assertWritableVoiceFields, awaitVoicePatchApplied } from "../src/lib/voice/form-capabilities.ts";
-import { applyDeepgramDraft } from "../src/lib/deepgram-draft-actions.ts";
+import { applyDeepgramDraft, protectedVoicePatch } from "../src/lib/deepgram-draft-actions.ts";
 import { applicationPorts, voiceOwner, type VoiceFieldCapability } from "../src/lib/voice/application-ports.ts";
 import { ConversationProposal } from "../src/lib/snoop-conversation.ts";
 import type { AccountAccess } from "../src/lib/access-context.ts";
@@ -109,4 +109,11 @@ test("Conditional choice field can mount after an acknowledgement poll without t
   setTimeout(()=>{value={category:"Flores"};},10);
   await awaitVoicePatchApplied(()=>value,{category:"Flores"},()=>true,150,{category:{visible:true,editable:true,required:true,type:"choice"}});
   await assert.rejects(awaitVoicePatchApplied(()=>({}),{category:"Flores"},()=>true,40,{category:{visible:true,editable:true,required:true,type:"choice"}}),/SNOOP_FORM_NOT_APPLIED/);
+});
+
+test("Numeric ownership allows equivalent formatting and protects manually changed values",()=>{
+  const number={visible:true,editable:true,required:false,type:"number" as const};
+  const fields={stock:number,buy_price:number,sell_price:number};
+  const next=protectedVoicePatch({stock:"100.00",buy_price:"3.00",sell_price:"8.50"},{stock:"100",buy_price:"3",sell_price:"8"},{stock:"125",buy_price:"4.50",sell_price:"9"},fields);
+  assert.deepEqual(next,{applied:{stock:"125",buy_price:"4.50"},skipped:["sell_price"]});
 });

@@ -51,13 +51,13 @@ export function gervisTaskFeedback(
   if (proposal.intent === "member" && outcome.status === "prepared") {
     return {
       ...outcome,
-      next_step: "The member FORM draft was updated with the acknowledged fields only. Keep other fields unchanged. Ask for one missing required detail. Wait for human Save; no member was registered.",
+      next_step: "The member FORM draft was updated with the acknowledged fields only. Keep other fields unchanged. Briefly acknowledge without reading values aloud. Ask only for a missing required detail. Wait for human Save; no member was registered.",
     };
   }
   if (proposal.intent === "product" && outcome.status === "prepared") {
     return {
       ...outcome,
-      next_step: "The product FORM draft was updated. Do not re-send or erase previous fields. Continue gathering missing required values; manual Save is still required.",
+      next_step: "The product FORM draft was updated. Briefly acknowledge without reading back visible values. Do not re-send or erase previous fields. Continue gathering missing required values; manual Save is still required.",
     };
   }
   if (proposal.intent === "stock_draft" && outcome.status === "prepared") {

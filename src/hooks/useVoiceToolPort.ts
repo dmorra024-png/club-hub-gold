@@ -17,8 +17,9 @@ export function useVoiceToolPort(name: string, handlers: VoicePort, registration
     if (!owner) return;
     const port: VoicePort = {
       ready: () => latest.current.ready?.() ?? true,
-      fieldCapabilities: handlers.fieldCapabilities ? () => latest.current.fieldCapabilities!() : undefined,
+      fieldCapabilities: handlers.fieldCapabilities ? (patch) => latest.current.fieldCapabilities!(patch) : undefined,
       refresh: handlers.refresh ? () => latest.current.refresh?.() : undefined,
+      stageStock: handlers.stageStock ? (name, delta) => latest.current.stageStock?.(name, delta) ?? false : undefined,
       baseline: handlers.baseline ? () => latest.current.baseline!() : undefined,
       snapshot: () => {
         if (!latest.current.snapshot) throw Error("SNOOP_FORM_UNAVAILABLE");

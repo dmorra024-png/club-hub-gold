@@ -15,6 +15,18 @@ export function assertWritableVoiceFields(
   }
 }
 
+/** Equality of the actual rendered representation, used by ownership and receipts. */
+export function sameVoiceFieldValue(a: unknown, b: unknown, field?: VoiceFieldCapability) {
+  if (a === b) return true;
+  if (typeof a !== "string" || typeof b !== "string") return false;
+  if (field?.type === "number") {
+    const numeric = (v:string) => /^\d+(?:[.,]\d+)?$/.test(v) ? Number(v.replace(",", ".")) : NaN;
+    return Number.isFinite(numeric(a)) && numeric(a) === numeric(b);
+  }
+  if (field?.type === "choice") return a.trim().toLocaleLowerCase("es") === b.trim().toLocaleLowerCase("es");
+  return false;
+}
+
 /** A returned tool success must reflect the actual UI snapshot, not only
  * a setState call. No field values leave this browser-side function.
  */
@@ -30,20 +42,7 @@ export async function awaitVoicePatchApplied(
   while (current() && performance.now()<until) {
     const currentValues=snapshot();
     if (Object.entries(applied).every(([key,value])=>{
-      const observed=currentValues[key];
-      if (observed === value) return true;
-      // A conditional form field may be absent until React renders it.
-      // Treat that as not-yet-applied, not an exception or a false receipt.
-      if (typeof observed !== "string") return false;
-      if (fields?.[key]?.type === "number") {
-        const numeric = (v:string) => /^\d+(?:[.,]\d+)?$/.test(v)
-          ? Number(v.replace(",", ".")) : NaN;
-        return Number.isFinite(numeric(observed)) &&
-          numeric(observed) === numeric(value);
-      }
-      if (fields?.[key]?.type === "choice")
-        return observed.trim().toLocaleLowerCase("es") === value.trim().toLocaleLowerCase("es");
-      return false;
+      return sameVoiceFieldValue(currentValues[key], value, fields?.[key]);
     })) return;
     await new Promise<void>(resolve=>setTimeout(resolve,20));
   }

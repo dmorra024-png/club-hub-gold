@@ -9,17 +9,18 @@ import type { AccountAccess } from "./access-context.ts";
 import { parseCashCents, calendarDate } from "./member-administration.ts";
 import { removeSingleLocalEmailDot } from "./gervis-snoop/email-correction.ts";
 import { spelledSurname } from "./gervis-snoop/surname-correction.ts";
-import { assertWritableVoiceFields, awaitVoicePatchApplied } from "./voice/form-capabilities.ts";
+import { assertWritableVoiceFields, awaitVoicePatchApplied, sameVoiceFieldValue } from "./voice/form-capabilities.ts";
 const formOwners = new WeakMap<object, Map<string, VoicePort>>();
 export function protectedVoicePatch(
   current: Record<string, string>,
   last: Record<string, string>,
   patch: Record<string, string>,
+  fields?: ReturnType<NonNullable<VoicePort["fieldCapabilities"]>>,
 ) {
   const applied: Record<string, string> = {},
     skipped: string[] = [];
   for (const [key, value] of Object.entries(patch)) {
-    if (Object.hasOwn(last, key) ? current[key] !== last[key] : !!current[key]) skipped.push(key);
+    if (Object.hasOwn(last, key) ? !sameVoiceFieldValue(current[key],last[key],fields?.[key]) : !!current[key]) skipped.push(key);
     else applied[key] = value;
   }
   return { applied, skipped };
@@ -179,17 +180,20 @@ export async function applyDeepgramDraft(
     if (!form.snapshot) throw Error("SNOOP_FORM_UNAVAILABLE");
     // Generic Gervis contract: the mounted form is the source of truth
     // for currently enabled fields, independent of hardcoded prompt claims.
+    const capabilities = options.verifyNavigation ? form.fieldCapabilities?.() : undefined;
+    const next = protectedVoicePatch(form.snapshot(), options.last[kind] ?? {}, patch, capabilities);
+    // Conditional fields are evaluated only against changes that actually may be applied.
     if (options.verifyNavigation && form.fieldCapabilities)
-      assertWritableVoiceFields(patch, form.fieldCapabilities());
-    const next = protectedVoicePatch(form.snapshot(), options.last[kind] ?? {}, patch);
+      assertWritableVoiceFields(patch, form.fieldCapabilities(next.applied));
     skipped = next.skipped;
     if (Object.keys(next.applied).length) {
       if (!form.patch) throw Error("SNOOP_FORM_UNAVAILABLE");
       form.patch(next.applied);
       if (options.verifyNavigation)
-        await awaitVoicePatchApplied(form.snapshot, next.applied, valid, 1500, form.fieldCapabilities?.());
+        await awaitVoicePatchApplied(form.snapshot, next.applied, valid, 1500, form.fieldCapabilities?.(next.applied));
       applied = Object.keys(next.applied);
-      options.last[kind] = { ...options.last[kind], ...next.applied };
+      const observed = options.verifyNavigation ? form.snapshot() : next.applied;
+      options.last[kind] = {...options.last[kind],...Object.fromEntries(applied.map(key=>[key,observed[key]]))};
     }
   }
   if (p.intent === "member_section") {
