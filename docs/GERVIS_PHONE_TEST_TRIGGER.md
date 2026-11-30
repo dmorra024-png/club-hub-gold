@@ -75,3 +75,6 @@ User authorized upload-only preview of exact source 7d75c451bd72ee547278b0e7bb8a
 
 ### 30 November — semantic action registry preview
 User authorized upload-only preview of exact tested source 152b8fa137ea4ce7b8b6b03383e555a1993ebf2c. The application source 3d4c29561d3fff913af13e51c2db4d54afe42454 differs only by isolated acceptance workflow. Core CI steps in 46454551623 passed; unrelated broad browser suite still running at approval. Focused acceptance 46454646791 completed successfully including semantic registry authorization, typecheck, synthetic gateway and mounted browser scenarios. Rebuild Worker, verify architecture, dry-run, public bundle and existing Pilot bindings. No new runtime changes, no database changes, no production traffic shift; persistent learning, server voice execution and wallet flags remain OFF. Live speech/model acceptance remains open. Preview uses shared Pilot resources; synthetic data only.
+
+### Publication retry
+Previous upload 46455335387 failed before Worker build because TESTED was shell-local to a different step. The retry uses both explicit immutable commit SHAs in the exact-source comparison. No application changes or relaxed gates.
