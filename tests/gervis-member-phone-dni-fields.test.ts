@@ -30,9 +30,10 @@ test("Gervis validates phone and DNI/NIE separately and keeps strict form author
     assert.equal(ConversationProposal.safeParse(normalized).success,true);
     assert.equal(authorizeProposal(normalized,access).ok,true);
   }
-  for(const dni of ["", "###", "12 34", "1234", "A".repeat(21)]){
+  for(const dni of ["", "###", "12 34", "1234", "FORBIDDEN", "unauthorized", "123456789", "A1234567X", "A".repeat(21)]){
     assert.equal(ConversationProposal.safeParse(normalizeGervisProposal(draft({dni_number:dni}))).success,false);
   }
+  assert.equal(ConversationProposal.parse(normalizeGervisProposal(draft({dni_number:" y1234567x "}))).member.dni_number,"Y1234567X");
   assert(memberCreationKeys.includes("dni_number"));
   assert.deepEqual(memberCreationPatch({phone:"+34612345678",dni_number:"12345678Z"},[],["phone","dni_number"]),{
     phone:"+34612345678",dni_number:"12345678Z",

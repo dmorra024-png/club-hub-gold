@@ -21,7 +21,7 @@ export function gervisTaskFeedback(
         : outcome.code === "FORM_NOT_APPLIED"
         ? "The form did not confirm the requested value. Do NOT claim it was applied. Keep the conversation active and ask the operator to check the visible field."
         : outcome.code === "STOCK_DRAFT_UNAVAILABLE"
-        ? "The stock movement was NOT prepared and inventory did NOT change. Ask the operator to check the exact existing product and signed quantity, or open the stock list to choose. Do not claim permission denied."
+        ? "The stock movement was NOT prepared and inventory did NOT change. Ask the operator to check the exact existing product and signed quantity, or open the stock list to choose. Treat this as a preparation failure, not an authorization decision."
         : outcome.code === "MEMBER_NOT_FOUND"
         ? "No matching existing member was found in the authorized club. Keep the member search open; ask for surname, member number or corrected spelling. Do not open the new member form."
         : outcome.code === "MEMBER_SEARCH_UNAVAILABLE"

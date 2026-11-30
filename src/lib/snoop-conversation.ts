@@ -24,7 +24,7 @@ export const memberFields = z
     plan_name: z.string().trim().min(1).max(120).optional(),
     phone: z.string().max(24).optional(),
     // Draft-only government ID text, never a document upload or automatic registration.
-    dni_number: z.string().trim().regex(/^[A-Za-z0-9]{5,20}$/).optional(),
+    dni_number: z.string().trim().toUpperCase().regex(/^(?:[0-9]{8}|[XYZ][0-9]{7})[A-Z]$/).optional(),
     email: z.string().trim().email().max(254).optional(),
   })
   .strict();
@@ -181,7 +181,7 @@ export const ConversationProposal = z
       ctx.addIssue({ code: "custom", message: "Wrong member target" });
     if (
       v.intent === "member_edit" &&
-      ["address", "postal_code", "plan_name"].some((key) => Object.hasOwn(v.member, key))
+      ["address", "postal_code", "plan_name", "dni_number"].some((key) => Object.hasOwn(v.member, key))
     )
       ctx.addIssue({
         code: "custom",
