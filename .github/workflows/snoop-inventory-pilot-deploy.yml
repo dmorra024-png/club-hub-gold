@@ -6,15 +6,16 @@ on:
       - .github/workflows/snoop-inventory-pilot-deploy.yml
 permissions:
   contents: read
+  actions: read
 concurrency:
   group: snoop-pilot-deploy
   cancel-in-progress: false
 jobs:
   deploy:
-    if: github.repository == 'dmorra024-png/club-hub-gold' && github.event.head_commit.message == 'deploy-inventory-pilot-pr79'
+    if: github.repository == 'dmorra024-png/club-hub-gold' && github.event.head_commit.message == 'deploy-inventory-pilot-pr80'
     runs-on: ubuntu-24.04
     environment: snoop-pilot
-    timeout-minutes: 30
+    timeout-minutes: 50
     env:
       CI: "true"
       VITE_SUPABASE_URL: https://bnwanxbmprbymbutoths.supabase.co
@@ -36,8 +37,8 @@ jobs:
         run: |
           set -euo pipefail
           test "$GITHUB_REF_NAME" = "release/jarvis-pilot-safe-20261126"
-          BASE=8a3975328ea2b4f8e9b4aeb6f58e90fa0ad247ec
-          VERIFIED=66c589d8cfc330370d570abe2aae4661cd96674b
+          BASE=45354fa7b0fc6ecbd9dfd9c51336e88d82c48920
+          VERIFIED=c92ee69c0714cfb248f57939e343dda3c421b687
           git merge-base --is-ancestor "$VERIFIED" HEAD
           test "$(git diff --name-only "$BASE" "$VERIFIED" | sort)" = "$(printf '%s\n' src/components/WarehousePanel.tsx src/routes/_authenticated/productos.tsx | sort)"
           test "$(git diff --name-only "$VERIFIED" HEAD)" = ".github/workflows/snoop-inventory-pilot-deploy.yml"
@@ -45,6 +46,24 @@ jobs:
           node -e 'const c=require("./wrangler.json");if(c.name!=="snoop-pilot"||c.workers_dev!==true||c.ai?.binding!=="SNOOP_AI"||c.assets?.binding!=="ASSETS"||c.vars?.SNOOP_RESOURCE_NAMESPACE!=="snoop-pilot")process.exit(1)'
           test -n "$CLOUDFLARE_API_TOKEN"
           test -n "$VITE_SUPABASE_PUBLISHABLE_KEY"
+      - name: Require the complete successful PR 80 browser and security collaudo
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          for i in $(seq 1 90); do
+            result=$(gh api repos/dmorra024-png/club-hub-gold/actions/runs/46374561637)
+            test "$(jq -r .head_sha <<< "$result")" = "04cb2b92316c2e3d2d2fd4022b90a0b53b98ffee"
+            test "$(jq -r .event <<< "$result")" = "pull_request"
+            if test "$(jq -r .status <<< "$result")" = "completed"; then
+              test "$(jq -r .conclusion <<< "$result")" = "success"
+              exit 0
+            fi
+            sleep 20
+          done
+          echo "PR 80 full CI not successful within gate window; no deployment"
+          exit 1
       - run: bun install --frozen-lockfile
       - name: Verify build, authorization boundaries and client bundle
         run: |
@@ -144,4 +163,4 @@ jobs:
           set -euo pipefail
           curl -fsS --max-time 30 https://snoop-pilot.dmorra024.workers.dev/ -o /tmp/snoop-after
           grep -qi 'snoop' /tmp/snoop-after
-          echo 'SNOOP_INVENTORY_PR79_PUBLISHED'
+          echo 'SNOOP_INVENTORY_PR80_PUBLISHED'
