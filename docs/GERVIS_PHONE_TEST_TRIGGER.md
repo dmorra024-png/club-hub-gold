@@ -60,3 +60,6 @@ Development branch now:
 
 ### 30 November — candidate with extended verification
 The candidate is pinned to source `1bbef1db2eca22b763542fc988727a92b73ea1f2`. Existing full CI run 46382594816 must complete successfully. The protected preview workflow also checks the actual mounted new-member form on Android Chromium and iPhone WebKit with synthetic provider/audio and records, surname spelling, email correction, phone, DNI, hidden-field rejection, manual edit preservation and continued session. The real gateway unit suite now exercises twenty scripted turns including a rejected UI receipt and recovery. No real voice comprehension or physical-device performance is claimed; learning and permanent voice writes stay disabled. Only an upload-only preview is authorized.
+
+### Preview release configuration correction
+Run 46383110319 passed both mounted-form browser scenarios and the Worker build/dry-run, but the client bundle verifier rejected the missing SNOOP_RESOURCE_NAMESPACE environment variable. Set it to the existing protected Pilot namespace (snoop-pilot), matching the inventory workflow and the verifier contract. No security assertion removed, no application code changed, no traffic shift. Retry still requires the pinned full CI and all preview checks.

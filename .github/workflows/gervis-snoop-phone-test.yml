@@ -25,6 +25,7 @@ jobs:
       VITE_SUPABASE_URL: https://bnwanxbmprbymbutoths.supabase.co
       SUPABASE_PUBLISHABLE_KEY: ${{ secrets.SNOOP_SUPABASE_PUBLISHABLE_KEY }}
       VITE_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.SNOOP_SUPABASE_PUBLISHABLE_KEY }}
+      SNOOP_RESOURCE_NAMESPACE: snoop-pilot
       SNOOP_SUPABASE_PROJECT_REF: bnwanxbmprbymbutoths
     steps:
       - uses: actions/checkout@v4
