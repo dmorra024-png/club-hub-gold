@@ -34,7 +34,7 @@ import { getAdministrativeAiStatus } from "@/lib/voice-agent.functions";
 import { readCatalogImage } from "@/lib/catalog-image";
 import type { CatalogImage } from "@/lib/catalog-enrichment.server";
 import { enrichProduct } from "@/lib/products-enrich.functions";
-import { WarehousePanel } from "@/components/WarehousePanel";
+import { WarehousePanel, formatStockQuantity, readStockLocations, indexStockLocations, type StockLocationBalance } from "@/components/WarehousePanel";
 
 export const Route = createFileRoute("/_authenticated/productos")({
   component: ProductosPage,
@@ -187,7 +187,7 @@ type StockCommand = { text: string; at: number };
 
 const TABS = [
   { id: "stock", label: "Stock" },
-  { id: "almacen", label: "Almacén" },
+  { id: "almacen", label: "Almacén / Dispensario" },
   { id: "nuevo", label: "Crear producto" },
   { id: "categoria", label: "Crear categoría" },
 ] as const;
@@ -575,7 +575,10 @@ function ProductosPage() {
           clearStockCommand={() => setStockCommand(null)}
         />
       ) : tab === "almacen" ? (
-        <WarehousePanel products={prods.filter(p=>p.active!==false)} onChange={load}/>
+        <WarehousePanel
+          products={prods.filter((p) => p.active !== false && !cats.find((c) => c.id === p.category_id)?.archived)}
+          categories={cats.filter((c) => !c.archived)}
+        />
       ) : tab === "nuevo" ? (
         <NuevoProducto
           cats={cats.filter((c) => !c.archived)}
@@ -646,6 +649,37 @@ function Stock({
   stockCommand: StockCommand | null;
   clearStockCommand: () => void;
 }) {
+  const { user, access, can } = useAuth();
+  const clubId = access.clubId;
+  const permitted = can("manage_products");
+  const locationScope = JSON.stringify([user?.id, clubId, permitted]);
+  const locationRequest = useRef(0);
+  const [locationRows, setLocationRows] = useState<StockLocationBalance[]>([]);
+  const [locationLoadedScope, setLocationLoadedScope] = useState("");
+  const [locationError, setLocationError] = useState("");
+  const locationsLoaded = locationLoadedScope === locationScope;
+  const locationIndex = useMemo(() => indexStockLocations(locationRows), [locationRows]);
+  async function reloadLocations() {
+    const current = ++locationRequest.current;
+    setLocationLoadedScope("");
+    setLocationError("");
+    if (!clubId || !permitted) return;
+    try {
+      const rows = await readStockLocations(clubId, () => current === locationRequest.current);
+      if (!rows || current !== locationRequest.current) return;
+      setLocationRows(rows);
+      setLocationLoadedScope(locationScope);
+    } catch {
+      if (current !== locationRequest.current) return;
+      setLocationRows([]);
+      setLocationError("No se pudieron cargar las ubicaciones de stock.");
+    }
+  }
+  useEffect(() => {
+    void reloadLocations();
+    return () => { locationRequest.current++; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [locationScope]);
   const [filter, setFilter] = useState<string>("all");
   const [manualProductId, setManualProductId] = useState("");
   const [manualQuantity, setManualQuantity] = useState("");
@@ -888,8 +922,8 @@ function Stock({
               Confirmar movimiento
             </div>
             <div className="text-sm">
-              <strong className="text-neon">{pendingAdj.prod.name}</strong>: {pendingAdj.prod.stock}{" "}
-              → <strong>{pendingAdj.newStock}</strong>{" "}
+              <strong className="text-neon">{pendingAdj.prod.name}</strong>: {formatStockQuantity(Number(pendingAdj.prod.stock))}{" "}
+              → <strong>{formatStockQuantity(pendingAdj.newStock)}</strong>{" "}
               <span className={pendingAdj.delta > 0 ? "text-neon" : "text-destructive"}>
                 ({pendingAdj.delta > 0 ? "+" : ""}
                 {pendingAdj.delta})
@@ -930,7 +964,7 @@ function Stock({
           <option value="">Selecciona producto</option>
           {prods.map((product) => (
             <option key={product.id} value={product.id}>
-              {product.name} — actual: {product.stock}
+              {product.name} — actual: {formatStockQuantity(Number(product.stock))}
             </option>
           ))}
         </select>
@@ -938,7 +972,7 @@ function Stock({
           aria-label="Cantidad final de stock"
           type="number"
           min="0"
-          step="any"
+          step="0.01"
           placeholder="Cantidad final"
           value={manualQuantity}
           onChange={(e) => setManualQuantity(e.target.value)}
@@ -1024,6 +1058,8 @@ function Stock({
         ))}
       </div>
 
+      {locationError && <div role="alert" className="text-sm space-y-1"><p>{locationError}</p><button type="button" className="text-neon underline" onClick={() => void reloadLocations()}>Recargar ubicaciones</button></div>}
+      {!locationsLoaded && !locationError && <p className="text-xs text-muted-foreground">Cargando ubicaciones…</p>}
       <StockHistory products={prods} key={prods.map((p) => p.id + ":" + p.stock).join(",")} />
       {cats
         .filter((c) => filter === "all" || c.id === filter)
@@ -1045,7 +1081,7 @@ function Stock({
               ) : (
                 <div className="space-y-2">
                   {list.map((p) => (
-                    <ProductRow key={p.id} p={p} cat={c} onChange={onChange} />
+                    <ProductRow key={p.id} p={p} cat={c} onChange={onChange} locations={locationsLoaded ? locationIndex.get(p.id) : undefined} onLocationsChanged={() => void reloadLocations()} />
                   ))}
                 </div>
               )}
@@ -1097,15 +1133,28 @@ function StockHistory({ products }: { products: Product[] }) {
           {new Date(r.created_at).toLocaleString("es-ES", { timeZone: "Europe/Madrid" })} ·{" "}
           {products.find((p) => p.id === r.product_id)?.name ?? "Producto archivado"} ·{" "}
           {Number(r.delta) > 0 ? "+" : ""}
-          {r.delta} · {r.reason} · {r.notes} · Operador: {people[r.created_by] ?? "Colaborador"}
+          {formatStockQuantity(Number(r.delta))} · {r.reason} · {r.notes} · Operador: {people[r.created_by] ?? "Colaborador"}
         </div>
       ))}
     </details>
   );
 }
 
-function ProductRow({ p, cat, onChange }: { p: Product; cat: Category; onChange: () => void }) {
+function ProductRow({ p, cat, onChange, locations, onLocationsChanged }: {
+  p: Product; cat: Category; onChange: () => void;
+  locations?: { almacen?: number; dispensario?: number };
+  onLocationsChanged: () => void;
+}) {
+  const unit = cat.unit_type === "gr" ? "gr" : "u";
+  const locationText = (quantity: number | undefined) => quantity === undefined ? "—" : formatStockQuantity(quantity) + " " + unit;
+  const locationSummary = (
+    <div className="space-y-0.5 text-[11px] text-muted-foreground">
+      <div>Stock disp.: <span className="text-foreground font-medium tabular-nums">{locationText(locations?.dispensario)}</span></div>
+      <div>Stock alm.: <span className="text-foreground font-medium tabular-nums">{locationText(locations?.almacen)}</span></div>
+    </div>
+  );
   const [edit, setEdit] = useState(false);
+  const [showLocations, setShowLocations] = useState(false);
   const [form, setForm] = useState<Product>(p);
   const [enriching, setEnriching] = useState(false);
   const [proposal, setProposal] = useState<Awaited<ReturnType<typeof enrichProduct>> | null>(null);
@@ -1312,12 +1361,9 @@ function ProductRow({ p, cat, onChange }: { p: Product; cat: Category; onChange:
                 </span>
               )}
             </div>
+            {locationSummary}
             <div className="text-[11px] text-muted-foreground">
-              Stock:{" "}
-              <span className="text-foreground">
-                {Number(p.stock)} {cat.unit_type === "gr" ? "gr" : "u"}
-              </span>
-              {" · "}Compra: €{Number(p.buy_price).toFixed(2)} · Venta: €
+              Compra: €{Number(p.buy_price).toFixed(2)} · Venta: €
               {Number(p.sell_price).toFixed(2)}
             </div>
             {p.image_attribution && (
@@ -1360,7 +1406,7 @@ function ProductRow({ p, cat, onChange }: { p: Product; cat: Category; onChange:
             </button>
             <button
               aria-label={`Editar ${p.name}`}
-              onClick={() => setEdit(true)}
+              onClick={() => { setShowLocations(false); setEdit(true); }}
               className="p-2 text-muted-foreground hover:text-neon"
             >
               <Pencil className="w-4 h-4" />
@@ -1374,6 +1420,10 @@ function ProductRow({ p, cat, onChange }: { p: Product; cat: Category; onChange:
             </button>
           </div>
         </div>
+        <button type="button" aria-expanded={showLocations} onClick={() => setShowLocations((v) => !v)} className="w-full rounded-lg border border-neon/30 p-2 text-xs text-neon">
+          {showLocations ? "Ocultar ubicaciones" : "Almacén / Dispensario"}
+        </button>
+        {showLocations && <WarehousePanel key={p.id} products={[p]} fixedProductId={p.id} onLocationsChanged={onLocationsChanged} />}
       </div>
     );
   }
@@ -1397,7 +1447,7 @@ function ProductRow({ p, cat, onChange }: { p: Product; cat: Category; onChange:
         onChange={(e) => setForm({ ...form, name: e.target.value })}
       />
       <div className="grid grid-cols-3 gap-2">
-        <p className="text-xs">Stock: {p.stock}. Usa Corregir stock para registrar cambios.</p>
+        <div>{locationSummary}<p className="text-xs">Usa Corregir stock para registrar cambios.</p></div>
         <MoneyField
           label="Compra €"
           value={form.buy_price}
@@ -1409,6 +1459,7 @@ function ProductRow({ p, cat, onChange }: { p: Product; cat: Category; onChange:
           onChange={(v) => setForm({ ...form, sell_price: v })}
         />
       </div>
+      <WarehousePanel key={p.id} products={[p]} fixedProductId={p.id} onLocationsChanged={onLocationsChanged} />
       <label className="block text-xs">
         Descripción manual
         <textarea
@@ -1653,6 +1704,7 @@ function NuevoProducto({
   async function submit() {
     if (!categoryId) return toast.error("Selecciona categoría");
     if (!name.trim()) return toast.error("Nombre obligatorio");
+    if (![stock, buy, sell].every(n => Number.isFinite(n) && n >= 0 && Math.round(n * 100) / 100 === n)) return toast.error("Usa un máximo de 2 decimales");
     setSaving(true);
     const { getCurrentClubId } = await import("@/lib/club");
     const clubId = await getCurrentClubId();
