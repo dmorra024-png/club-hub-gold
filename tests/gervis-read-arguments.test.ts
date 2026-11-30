@@ -13,3 +13,18 @@ test("Cash opener date is explicit or Madrid today; invalid date and injected sc
   assert.throws(()=>resolveGervisCashOpenerDay({day:"2026-02-30"}));
   assert.throws(()=>resolveGervisCashOpenerDay({day:"2026-11-26",club_id:"other"}));
 });
+
+test("Read validation failures identify safe fields without exposing private values", async()=>{
+  const {gervisReadFailure}=await import("../src/lib/gervis-snoop/read-arguments.ts");
+  const {gervisToolFeedback}=await import("../src/lib/gervis-snoop/tool-feedback.ts");
+  let error:unknown;
+  try { resolveGervisCashPeriod({last_days:"PRIVATE_VALUE",club_id:"PRIVATE_CLUB"}); } catch(e) {error=e;}
+  const feedback=gervisToolFeedback(gervisReadFailure(error,"CASH_UNAVAILABLE")) as any;
+  assert.equal(feedback.error_kind,"format");
+  assert(feedback.fields.some((v:any)=>v.field==="last_days"));
+  assert(!JSON.stringify(feedback).includes("PRIVATE"));
+  assert.equal((gervisToolFeedback(gervisReadFailure(Error("AUTH_FORBIDDEN"),"AUTH_FORBIDDEN")) as any).error_kind,"permission");
+  assert.deepEqual(gervisReadFailure(Error("private provider response"),"CASH_UNAVAILABLE"),{ok:false,persisted:false,code:"CASH_UNAVAILABLE"});
+  assert.equal((gervisReadFailure(new SyntaxError("private input"),"CASH_UNAVAILABLE").fields ?? [])[0]?.code,"invalid_json");
+  assert.equal(resolveGervisCashPeriod({last_days:7}).from.length,10);
+});

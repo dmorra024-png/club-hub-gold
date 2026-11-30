@@ -20,3 +20,17 @@ export function resolveGervisCashOpenerDay(raw: unknown, now = new Date()) {
   const parsed = z.object({day:VoiceCashDay.shape.day.optional()}).strict().parse(raw);
   return parsed.day ?? madridToday(now);
 }
+
+/** Read failures disclose field names/codes, never arguments or upstream messages. */
+export function gervisReadFailure(error: unknown, fallback: string) {
+  if (error instanceof z.ZodError || error instanceof SyntaxError) {
+    const allowed = new Set(["from", "to", "last_days", "collaborator", "day", "kind", "query", "name"]);
+    const fields = error instanceof z.ZodError ? error.issues.slice(0, 8).map(issue => ({
+      field: issue.path.filter(p => typeof p === "string" && allowed.has(p)).join(".") || "arguments",
+      code: issue.code,
+    })) : [{ field: "arguments", code: "invalid_json" }];
+    return { ok: false, persisted: false, code: "SNOOP_READ_ARGUMENTS_INVALID", reason: "format", fields };
+  }
+  return { ok: false, persisted: false, code: fallback,
+    ...(error instanceof Error && error.message === "AUTH_FORBIDDEN" ? { reason: "permission" } : {}) };
+}

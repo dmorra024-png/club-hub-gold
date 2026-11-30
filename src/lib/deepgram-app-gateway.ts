@@ -29,7 +29,7 @@ import { createGervisSupabaseLearningStore } from "./gervis-snoop/supabase-learn
 import { gervisApprovedPronunciations } from "./gervis-snoop/approved-context.ts";
 import { gervisTaskFeedback } from "./gervis-snoop/task-feedback.ts";
 import { normalizeGervisProposal, gervisProposalProblems } from "./gervis-snoop/proposal-envelope.ts";
-import { resolveGervisCashPeriod, resolveGervisCashOpenerDay } from "./gervis-snoop/read-arguments.ts";
+import { resolveGervisCashPeriod, resolveGervisCashOpenerDay, gervisReadFailure } from "./gervis-snoop/read-arguments.ts";
 import { normalizeNavigationProposal } from "./voice/navigation-proposal.ts";
 import { normalizeVoiceFormProposal } from "./voice/form-proposal.ts";
 import { VoiceUsageLease, settleVoiceUsageClose } from "./voice/usage.server.ts";
@@ -859,13 +859,13 @@ export async function deepgramAppSocket(
                         content: JSON.stringify({ ok: true, status: "read", ...summary }),
                       }),
                     );
-                  } catch {
+                  } catch (error) {
                     upstream?.send(
                       JSON.stringify({
                         type: "FunctionCallResponse",
                         id: f.id,
                         name: f.name,
-                        content: JSON.stringify({ ok: false, status: "unavailable", persisted: false }),
+                        content: JSON.stringify(gervisMode ? gervisToolFeedback(gervisReadFailure(error, "CASH_UNAVAILABLE")) : { ok: false, status: "unavailable", persisted: false }),
                       }),
                     );
                   }
@@ -1144,14 +1144,11 @@ export async function deepgramAppSocket(
                       if (history.length > 10) history.shift();
                       void checkpoint();
                     } catch (error) {
-                      outcome = {
-                        ok: false,
-                        persisted: false,
-                        code:
-                          error instanceof Error && SAFE_FAILURES.has(error.message)
-                            ? error.message
-                            : unavailable,
-                      };
+                      const code = error instanceof Error && SAFE_FAILURES.has(error.message)
+                        ? error.message : unavailable;
+                      outcome = gervisMode
+                        ? gervisToolFeedback(gervisReadFailure(error, code))
+                        : { ok: false, persisted: false, code };
                     }
                     if (!ended)
                       try {
