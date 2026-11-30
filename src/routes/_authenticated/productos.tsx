@@ -187,7 +187,7 @@ type StockCommand = { text: string; at: number };
 
 const TABS = [
   { id: "stock", label: "Stock" },
-  { id: "almacen", label: "Almacén" },
+  { id: "almacen", label: "Almacén / Dispensario" },
   { id: "nuevo", label: "Crear producto" },
   { id: "categoria", label: "Crear categoría" },
 ] as const;
@@ -575,7 +575,10 @@ function ProductosPage() {
           clearStockCommand={() => setStockCommand(null)}
         />
       ) : tab === "almacen" ? (
-        <WarehousePanel products={prods.filter(p=>p.active!==false)} onChange={load}/>
+        <WarehousePanel
+          products={prods.filter((p) => p.active !== false && !cats.find((c) => c.id === p.category_id)?.archived)}
+          categories={cats.filter((c) => !c.archived)}
+        />
       ) : tab === "nuevo" ? (
         <NuevoProducto
           cats={cats.filter((c) => !c.archived)}
@@ -1106,6 +1109,7 @@ function StockHistory({ products }: { products: Product[] }) {
 
 function ProductRow({ p, cat, onChange }: { p: Product; cat: Category; onChange: () => void }) {
   const [edit, setEdit] = useState(false);
+  const [showLocations, setShowLocations] = useState(false);
   const [form, setForm] = useState<Product>(p);
   const [enriching, setEnriching] = useState(false);
   const [proposal, setProposal] = useState<Awaited<ReturnType<typeof enrichProduct>> | null>(null);
@@ -1360,7 +1364,7 @@ function ProductRow({ p, cat, onChange }: { p: Product; cat: Category; onChange:
             </button>
             <button
               aria-label={`Editar ${p.name}`}
-              onClick={() => setEdit(true)}
+              onClick={() => { setShowLocations(false); setEdit(true); }}
               className="p-2 text-muted-foreground hover:text-neon"
             >
               <Pencil className="w-4 h-4" />
@@ -1374,6 +1378,10 @@ function ProductRow({ p, cat, onChange }: { p: Product; cat: Category; onChange:
             </button>
           </div>
         </div>
+        <button type="button" aria-expanded={showLocations} onClick={() => setShowLocations((v) => !v)} className="w-full rounded-lg border border-neon/30 p-2 text-xs text-neon">
+          {showLocations ? "Ocultar ubicaciones" : "Almacén / Dispensario"}
+        </button>
+        {showLocations && <WarehousePanel key={p.id} products={[p]} fixedProductId={p.id} />}
       </div>
     );
   }
@@ -1409,6 +1417,7 @@ function ProductRow({ p, cat, onChange }: { p: Product; cat: Category; onChange:
           onChange={(v) => setForm({ ...form, sell_price: v })}
         />
       </div>
+      <WarehousePanel key={p.id} products={[p]} fixedProductId={p.id} />
       <label className="block text-xs">
         Descripción manual
         <textarea
