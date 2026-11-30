@@ -562,6 +562,9 @@ export function agentSettings(
             parameters: gervisMode ? {...proposalSchema, required: ["intent","target"], properties:{...proposalSchema.properties,
               member:{...proposalSchema.properties.member, properties:{...proposalSchema.properties.member.properties,
                 dni_number:{type:"string",description:"Explicitly dictated DNI/NIE text, digits and letters, retain leading zeros; existing new-member form, no save"},
+                avalador_first_name:{type:"string",description:"Existing sponsor member first name for the new member form, not the new member"},
+                avalador_last_name:{type:"string",description:"Existing sponsor member surname, not the word avalador"},
+                avalador_member_number:{type:"string",description:"Existing sponsor member number; use instead of sponsor name fields; human confirms matched member"},
                 email:{type:"string",description:"Exact dictated address, preserve explicitly spoken punctuation; for a single mistaken local-part dot use email_correction"}}},
               product:{...proposalSchema.properties.product, properties:{...proposalSchema.properties.product.properties,
                 stock:{type:"string",description:"Explicit quantity, decimal point or comma, maximum two decimal places; omit if not dictated"}}}

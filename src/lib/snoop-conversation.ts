@@ -23,6 +23,9 @@ export const memberFields = z
       .optional(),
     plan_name: z.string().trim().min(1).max(120).optional(),
     phone: z.string().max(24).optional(),
+    avalador_first_name:z.string().trim().min(1).max(80).optional(),
+    avalador_last_name:z.string().trim().min(1).max(120).optional(),
+    avalador_member_number:z.string().trim().regex(/^[\p{L}\p{N}-]{1,40}$/u).optional(),
     // Draft-only government ID text, never a document upload or automatic registration.
     dni_number: z.string().trim().toUpperCase().regex(/^(?:[0-9]{8}|[XYZ][0-9]{7})[A-Z]$/).optional(),
     email: z.string().trim().email().max(254).optional(),
@@ -181,12 +184,14 @@ export const ConversationProposal = z
       ctx.addIssue({ code: "custom", message: "Wrong member target" });
     if (
       v.intent === "member_edit" &&
-      ["address", "postal_code", "plan_name", "dni_number"].some((key) => Object.hasOwn(v.member, key))
+      ["address", "postal_code", "plan_name", "dni_number","avalador_first_name","avalador_last_name","avalador_member_number"].some((key) => Object.hasOwn(v.member, key))
     )
       ctx.addIssue({
         code: "custom",
         message: "Creation-only fields require the existing registration form",
       });
+    if (v.member.avalador_member_number && (v.member.avalador_first_name || v.member.avalador_last_name))
+      ctx.addIssue({code:"custom",message:"Use one sponsor identification mode"});
     if (v.intent === "member_edit" && v.target !== null)
       ctx.addIssue({ code: "custom", message: "Edit only the currently selected member" });
     if (v.intent === "product" && v.target !== "product_create")
@@ -250,7 +255,7 @@ export function reduceConversation(
   return {
     operation,
     // Never persist or replay government ID as conversation context.
-    member: (({dni_number: _sensitive, ...safe}) => safe)({ ...base.member, ...p.member }),
+    member: (({dni_number: _sensitive, avalador_first_name:_af, avalador_last_name:_al, avalador_member_number:_an, ...safe}) => safe)({ ...base.member, ...p.member }),
     product: { ...base.product, ...p.product },
     declined: p.member.phone ? [] : [...new Set([...base.declined, ...p.declined])],
     lastQuestion: p.question,

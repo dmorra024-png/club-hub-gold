@@ -14,6 +14,7 @@ const fields = new Set(["member","product","stock_movement","cash","form","field
   "query","declined","question","asking","email_correction","surname_spelling","letters","first_name",
   "last_name","birth_date","city","phone","dni_number","email","address","postal_code","plan_name",
   "name","category","stock","buy_price","sell_price","destination","strain","delta","opening_cash",
+  "avalador_first_name","avalador_last_name","avalador_member_number",
   "closing_cash","notes","kind","duration_days","price","percentage","valid_from","valid_until","discount_name","amount"]);
 
 /** Unambiguous decimals only: no rounding, unit conversion, exponent or grouping. */
@@ -69,7 +70,7 @@ export function normalizeGervisProposal(value: unknown): unknown {
   if (object(raw.form)) result.form = {...raw.form,fields:patchFields(raw.form.fields,"administrative")};
   // This is conversation bookkeeping, not a form patch.
   if (typeof result.asking === "string" &&
-      ["email","dni_number","address","postal_code","plan_name","name","category","stock","buy_price","sell_price","destination","strain"].includes(result.asking))
+      ["email","dni_number","address","postal_code","plan_name","name","category","stock","buy_price","sell_price","destination","strain","avalador","avalador_first_name","avalador_last_name","avalador_member_number"].includes(result.asking))
     result.asking = "other";
   return result;
 }

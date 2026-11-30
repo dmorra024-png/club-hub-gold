@@ -24,6 +24,7 @@ const FieldKey = z.enum([
   "notes",
   "email",
   "dni_number",
+  "avalador_first_name","avalador_last_name","avalador_member_number",
   "duration_days",
   "price",
   "percentage",
@@ -37,8 +38,8 @@ export const ActionReceipt = z
     type: z.literal("AppActionResult"),
     id: z.string().min(1).max(120),
     status: z.enum(["opened", "prepared", "confirmation_required", "completed", "rejected"]),
-    applied: z.array(FieldKey).max(12).default([]),
-    skipped: z.array(FieldKey).max(12).default([]),
+    applied: z.array(FieldKey).max(15).default([]),
+    skipped: z.array(FieldKey).max(15).default([]),
     code: z
       .enum([
         "OK",
@@ -107,7 +108,7 @@ export function acknowledgedMemory(
   for (const field of receipt.applied) {
     // DNI/NIE is an identity identifier: never copy its raw value into the
     // resumable voice memory or server checkpoint. It lives in the form only.
-    if (field !== "dni_number" && Object.hasOwn(proposal.member, field))
+    if (field !== "dni_number" && !field.startsWith("avalador_") && Object.hasOwn(proposal.member, field))
       (next.member as Record<string, string>)[field] = (proposal.member as Record<string, string>)[
         field
       ];
@@ -117,6 +118,7 @@ export function acknowledgedMemory(
       )[field];
   }
   delete (next.member as Record<string,string>).dni_number;
+  for(const field of ["avalador_first_name","avalador_last_name","avalador_member_number"]) delete (next.member as Record<string,string>)[field];
   // A spelled surname is assembled in the authenticated browser and is not
   // transmitted back to the model. Once acknowledged, discard the previous
   // misheard value so the next voice turn cannot reuse it as the real surname.

@@ -145,7 +145,7 @@ export async function applyDeepgramDraft(
     } as Record<string, string>;
     // Government identifiers must not become available in the legacy Pilot
     // merely because the shared proposal schema now recognizes this field.
-    if (kind === "member" && patch.dni_number !== undefined &&
+    if (kind === "member" && (patch.dni_number !== undefined || Object.keys(patch).some(k=>k.startsWith("avalador_"))) &&
         !options.verifyNavigation)
       throw Error("SNOOP_MEMBER_FIELD_DISABLED");
     if (p.surname_spelling) {

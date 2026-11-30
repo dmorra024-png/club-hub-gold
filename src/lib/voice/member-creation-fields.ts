@@ -11,6 +11,9 @@ export const memberCreationKeys = [
   "address",
   "postal_code",
   "plan_name",
+  "avalador_first_name",
+  "avalador_last_name",
+  "avalador_member_number",
 ] as const;
 
 /** Resolve a spoken fee against the already authorized form data. Never infer amounts. */
