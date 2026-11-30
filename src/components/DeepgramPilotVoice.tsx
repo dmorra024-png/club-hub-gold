@@ -23,7 +23,7 @@ import { voiceGeneticsSource } from "@/lib/voice/source-links";
 
 type Language = "it" | "es" | "en";
 type Entry = { role: "user" | "assistant"; content: string };
-type ProposalResult = { ok: boolean; proposal?: ConversationProposalValue; code?: string; reason?: "format" | "permission" | "declined" };
+type ProposalResult = { ok: boolean; proposal?: ConversationProposalValue; code?: string; reason?: "format" | "permission" | "declined"; fields?: Array<{field:string;code:string}> };
 type AudioState = {
   ctx: AudioContext;
   stream: MediaStream;
@@ -93,6 +93,7 @@ export function DeepgramPilotVoice({
     notice?: string;
   } | null>(null);
   const [status, setStatus] = useState("Pronto");
+  const [formatDiagnostic,setFormatDiagnostic]=useState<string|null>(null);
   const [language, setLanguage] = useState<Language>("es");
   // The new-member form uses the same voice-language preference; otherwise
   // selecting Spanish here can silently leave its local dictation in Italian.
@@ -128,6 +129,7 @@ export function DeepgramPilotVoice({
       setAudioDiagnostic(null);
       setLines([]);
       setProposal(null);
+      setFormatDiagnostic(null);
       setExecution(null);
       setPrivateRecords([]);
       setCitations(null);
@@ -586,6 +588,11 @@ export function DeepgramPilotVoice({
           } else if (message.type === "AppProposal") {
             const result = message.result as ProposalResult;
             if (!result.ok || !result.proposal) {
+              if(message.gervis===true && result.reason==="format"){
+                const safe=(s:unknown)=>typeof s==="string" && /^[a-zA-Z0-9_.]{1,100}$/.test(s);
+                const details=Array.isArray(result.fields)?result.fields.slice(0,8).filter(x=>x && safe(x.field)&&safe(x.code)).map(x=>x.field+": "+x.code).join(" · "):"";
+                setFormatDiagnostic(details || "proposal: invalid_arguments");
+              }
               setStatus(
                 result.reason === "format"
                   ? "Il comando vocale non è nel formato richiesto. Nessun dato modificato."
@@ -665,6 +672,7 @@ export function DeepgramPilotVoice({
                       : "OK",
                 });
               setProposal(applied.proposal);
+              if(message.gervis===true) setFormatDiagnostic(null);
               setStatus(
                 applied.skipped.length
                   ? "Conservo le modifiche manuali. Verifica la bozza."
@@ -1145,6 +1153,7 @@ export function DeepgramPilotVoice({
         }
       >
         {execution ? (execution.notice ?? "Revisa los cambios antes de confirmar.") : status}
+        {formatDiagnostic && <span className="block text-xs text-muted-foreground break-words" data-testid="gervis-format-diagnostic">{language==="es"?"Error técnico: ":language==="it"?"Errore tecnico: ":"Technical error: "}{formatDiagnostic}</span>}
       </p>
       <div hidden={running}>
         <label>

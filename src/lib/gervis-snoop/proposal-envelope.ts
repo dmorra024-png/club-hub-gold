@@ -1,4 +1,4 @@
-import { ConversationProposal } from "../snoop-conversation.ts";
+import { ConversationProposal, memberFields, productFields, cashDraftFields } from "../snoop-conversation.ts";
 import { calendarDate } from "../member-administration.ts";
 
 /** One semantic transport adapter for all Gervis drafts. Only unambiguous
@@ -29,7 +29,16 @@ function decimal(value: unknown, money = false, signed = false): unknown {
 function patchFields(value: unknown, kind: string): unknown {
   if (!object(value)) return value;
   const out = {...value};
+  const known = kind === "member" ? memberFields.shape : kind === "product" ? productFields.shape :
+    kind === "cash" ? cashDraftFields.shape : null;
+  // Provider JSON may serialize omitted optional fields as null/empty.
+  // Omission is NEVER a clear or a default. Only discard known placeholders
+  // alongside actual data; unknown keys and explicit malformed values survive.
+  const hasData = Object.entries(out).some(([k,v])=>known && Object.hasOwn(known,k) && v!==null && v!==undefined && !(typeof v==="string" && !v.trim()));
   for (const [key,v] of Object.entries(out)) {
+    if (known && Object.hasOwn(known,key) && (v===null || (hasData && typeof v==="string" && !v.trim()))) {
+      delete out[key]; continue;
+    }
     if (kind === "member" && key === "dni_number" && typeof v === "string")
       out[key] = v.trim().toUpperCase().replace(/[\s-]/gu,"");
     else if (kind === "member" && key === "birth_date" && typeof v === "string")
@@ -51,7 +60,11 @@ function patchFields(value: unknown, kind: string): unknown {
 export function normalizeGervisProposal(value: unknown): unknown {
   if (!object(value) || !intents.has(String(value.intent)) ||
       Object.keys(value).some(key=>!keys.has(key)) || !Object.hasOwn(value,"target")) return value;
-  const raw = value;
+  const raw = {...value};
+  for(const key of ["member","product","stock_movement","cash","form","email_correction","surname_spelling"])
+    if(raw[key]===null) delete raw[key];
+  if(raw.declined===null) delete raw.declined;
+  if(raw.question===null) delete raw.question;
   for (const key of ["member","product","stock_movement","cash","form"])
     if (raw[key] !== undefined && !object(raw[key])) return value;
   if (raw.query !== undefined && raw.query !== null && typeof raw.query !== "string") return value;
@@ -78,10 +91,28 @@ export function normalizeGervisProposal(value: unknown): unknown {
 /** Bounded field names and machine error codes only, never entered values. */
 export function gervisProposalProblems(normalized: unknown, utterance = "") {
   const parsed = ConversationProposal.safeParse(normalized);
-  if (!parsed.success) return parsed.error.issues.slice(0,8).map(issue=>({
-    field: issue.path.filter(p=>typeof p === "string" && fields.has(p)).join(".") || "proposal",
-    code: issue.code as string,
-  }));
+  if (!parsed.success) {
+    // Whitelist internal validation messages. Never expose raw values or unknown keys.
+    const semantic:Record<string,{field:string;code:string}> = {
+      "Wrong product target":{field:"target",code:"product_requires_product_create"},
+      "Wrong product intent":{field:"intent",code:"product_fields_require_product_intent"},
+      "Wrong member target":{field:"target",code:"member_requires_member_create"},
+      "Wrong member intent":{field:"intent",code:"member_fields_require_member_intent"},
+      "Wrong category target":{field:"target",code:"category_requires_categories"},
+      "Unsupported category patch":{field:"product",code:"category_accepts_name_only"},
+      "Wrong query intent":{field:"query",code:"query_only_for_search_or_member_section"},
+      "Empty member patch":{field:"member",code:"empty_field"},
+      "Empty product patch":{field:"product",code:"empty_field"},
+      "Invalid stock preview":{field:"stock_movement",code:"invalid_stock_preview"},
+      "Missing destination":{field:"target",code:"missing_destination"},
+      "Invalid phone":{field:"member.phone",code:"invalid_phone"},
+      "Invalid birth date":{field:"member.birth_date",code:"invalid_birth_date"},
+    };
+    return parsed.error.issues.slice(0,8).map(issue=>Object.hasOwn(semantic,issue.message) ? semantic[issue.message] : {
+      field:issue.path.filter(p=>typeof p === "string" && fields.has(p)).join(".") || "proposal",
+      code:issue.code as string,
+    });
+  }
   const p = parsed.data;
   if (p.product.stock && !/^\d{1,9}(?:[.,]\d{1,2})?$/.test(p.product.stock))
     return [{field:"product.stock",code:"two_decimal_places_required"}];

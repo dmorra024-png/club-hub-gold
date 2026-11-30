@@ -558,7 +558,7 @@ export function agentSettings(
           {
             name: "snoop_propose",
             description:
-              "Open an authorized application screen or prepare a form. Await the actual application result; this tool never saves automatically.",
+              (gervisMode ? "For a new product draft send intent product, target product_create, product containing ONLY explicitly dictated fields. For a new category draft send intent category, target categories, product:{name:explicit name}. Omit unrelated objects, unused optional fields and query. A navigation-only request uses intent navigate and target without draft fields. " : "") + "Open an authorized application screen or prepare a form. Await the actual application result; this tool never saves automatically.",
             parameters: gervisMode ? {...proposalSchema, required: ["intent","target"], properties:{...proposalSchema.properties,
               member:{...proposalSchema.properties.member, properties:{...proposalSchema.properties.member.properties,
                 dni_number:{type:"string",description:"Explicitly dictated DNI/NIE text, digits and letters, retain leading zeros; existing new-member form, no save"},

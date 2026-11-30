@@ -73,3 +73,23 @@ test("Field validation returns safe diagnostics and protects literal email punct
   const corrected=normalizeGervisProposal({intent:"member",target:"member_create",email_correction:"remove_single_local_dot",query:""});
   assert.deepEqual(gervisProposalProblems(corrected),[]);
 });
+
+test("Known unused provider placeholders cannot reject a valid product or category name draft",()=>{
+  const vocabulary={products:[],categories:["Bebidas"]};
+  const raw={intent:"product",target:"product_create",member:null,product:{name:"Synthetic item",category:"",stock:null,buy_price:"",sell_price:null,destination:null,strain:""},query:null,cash:null,form:null,stock_movement:null,declined:null,question:null};
+  const p=normalizeGervisProposal(raw) as any;
+  assert.deepEqual(p.product,{name:"Synthetic item"});
+  assert.deepEqual(gervisProposalProblems(p),[]);
+  assert.equal(authorizeProposal(p,access,vocabulary).ok,true);
+  assert.equal(authorizeProposal(normalizeGervisProposal({intent:"category",target:"categories",product:{name:"Synthetic category",category:null,stock:"",buy_price:null}}),access,vocabulary).ok,true);
+  assert.equal(authorizeProposal(normalizeGervisProposal({intent:"product",target:"product_create",product:{name:"Synthetic item",category:"Bebidas",stock:null}}),access,vocabulary).ok,true);
+  assert.equal(validate({intent:"product",target:"product_create",product:{name:"Synthetic item",unexpected:null}}).ok,false);
+  assert.equal(validate({intent:"product",target:"product_create",product:{name:"Synthetic item",buy_price:"not a price"}}).ok,false);
+  assert.equal(validate({intent:"navigate",target:"product_create",product:{name:"Synthetic item"}}).ok,false);
+});
+test("Semantic errors identify the actual incorrect field without exposing supplied values",()=>{
+  const errors=gervisProposalProblems(normalizeGervisProposal({intent:"category",target:"product_create",product:{name:"Private test label"}}));
+  assert.deepEqual(errors,[{field:"target",code:"category_requires_categories"}]);
+  assert(!JSON.stringify(errors).includes("Private test label"));
+  assert.deepEqual(gervisProposalProblems(normalizeGervisProposal({intent:"product",target:"product_create",product:{name:"Synthetic"},query:"Synthetic"})),[{field:"query",code:"query_only_for_search_or_member_section"}]);
+});

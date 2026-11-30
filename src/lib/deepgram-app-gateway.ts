@@ -1208,7 +1208,10 @@ export async function deepgramAppSocket(
                       ? gervisMode ? normalizeGervisProposal(proposal) : normalizeVoiceFormProposal(proposal) : proposal;
                     const problems = gervisMode && f.name === "snoop_propose" ? gervisProposalProblems(normalized,currentUtterance) : [];
                     result = problems.length ? {ok:false,code:"SNOOP_PROPOSAL_REJECTED",reason:"format",fields:problems} : authorizeProposal(normalized,verified.access,verified.catalog,memory.declined);
-                  } catch {}
+                  } catch (error) {
+                    if(gervisMode && f.name==="snoop_propose" && error instanceof SyntaxError)
+                      result={ok:false,code:"SNOOP_PROPOSAL_REJECTED",reason:"format",fields:[{field:"arguments",code:"invalid_json"}]};
+                  }
                 }
                 if ((result as { ok: boolean }).ok) {
                   const accepted = result as { ok: true; proposal: ConversationProposalValue };
@@ -1268,7 +1271,7 @@ export async function deepgramAppSocket(
                     ...(pending.get(id)?.cashDay ? { cashDay: pending.get(id)!.cashDay } : {}),
                   });
                 } else {
-                  send({ type: "AppProposal", id: f.id, result });
+                  send({ type: "AppProposal", id: f.id, result, ...(gervisMode ? {gervis:true} : {}) });
                   upstream?.send(
                     JSON.stringify({
                       type: "FunctionCallResponse",
