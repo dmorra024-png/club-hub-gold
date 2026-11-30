@@ -63,3 +63,6 @@ The candidate is pinned to source `1bbef1db2eca22b763542fc988727a92b73ea1f2`. Ex
 
 ### Preview release configuration correction
 Run 46383110319 passed both mounted-form browser scenarios and the Worker build/dry-run, but the client bundle verifier rejected the missing SNOOP_RESOURCE_NAMESPACE environment variable. Set it to the existing protected Pilot namespace (snoop-pilot), matching the inventory workflow and the verifier contract. No security assertion removed, no application code changed, no traffic shift. Retry still requires the pinned full CI and all preview checks.
+
+### 30 November — restore fast upload-only preview procedure
+For this exact source only, reuse successful completed steps of full CI run 46382594816 and the Android/iPhone mounted-form, build, dry-run and client bundle checks from preview run 46384279256. Supersede the old waiting preview job. Rebuild and recheck authorization architecture and bundle before version upload, preserve all protected bindings and use the existing alias only. Do not wait for unrelated full browser checks before a synthetic-only preview. Full successful CI, real device acceptance and explicit release approval remain mandatory before any merge or production rollout. No real records, learning writes, voice execution or wallet writes allowed in the preview; shared resources limitation unchanged.
