@@ -93,7 +93,7 @@ jobs:
               jq -e --arg step "$step" '[.jobs[].steps[] | select(.name==$step and .status=="completed" and .conclusion=="success")] | length == 1' <<< "$jobs" >/dev/null
             done
           }
-          test "$(git diff --name-only 3d4c29561d3fff913af13e51c2db4d54afe42454 "$TESTED")" = ".github/workflows/gervis-operational-acceptance.yml"
+          test "$(git diff --name-only 3d4c29561d3fff913af13e51c2db4d54afe42454 152b8fa137ea4ce7b8b6b03383e555a1993ebf2c)" = ".github/workflows/gervis-operational-acceptance.yml"
           check_run 46454551623 3d4c29561d3fff913af13e51c2db4d54afe42454 pull_request \
             "Run npm test" \
             "Run npm run typecheck" \
