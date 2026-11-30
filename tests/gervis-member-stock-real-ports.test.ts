@@ -59,7 +59,7 @@ test("Gervis waits for genuine async search and distinguishes multiple matches w
 test("Gervis rejects a verified zero-result member search; it does not invent an existing member",async()=>{
   let path="/soci/gestisci";
   const remove=applicationPorts.register(owner,"members.search",{
-    ready:()=>true,search:async()=> "not_found",
+    ready:()=>true,search:async():Promise<"not_found">=> "not_found",
   });
   try {
     await assert.rejects(applyDeepgramDraft(memberSearch,{
@@ -70,7 +70,7 @@ test("Gervis rejects a verified zero-result member search; it does not invent an
 });
 test("Gervis refuses member search provider failure without falsely claiming zero matches",async()=>{
   const remove=applicationPorts.register(owner,"members.search",{
-    ready:()=>true,search:async()=> "unavailable",
+    ready:()=>true,search:async():Promise<"unavailable">=> "unavailable",
   });
   try {
     await assert.rejects(applyDeepgramDraft(memberSearch,{

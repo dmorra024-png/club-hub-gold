@@ -21,11 +21,12 @@ const draft=(fields:Record<string,string>)=>({
   intent:"member",target:"member_create",member:fields,
 });
 test("Gervis validates phone and DNI/NIE separately and keeps strict form authorization",()=>{
-  for (const fields of [
+  const validFields: Record<string,string>[] = [
     {phone:"+34612345678"},
     {dni_number:"12345678Z"},
     {dni_number:"Y1234567X"},
-  ]) {
+  ];
+  for (const fields of validFields) {
     const normalized=normalizeGervisProposal(draft(fields));
     assert.equal(ConversationProposal.safeParse(normalized).success,true);
     assert.equal(authorizeProposal(normalized,access).ok,true);
