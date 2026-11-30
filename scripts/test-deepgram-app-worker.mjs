@@ -10,7 +10,7 @@ const compiled = process.argv.includes("--compiled");
 const closeRetryOnly = process.argv.includes("--close-retry");
 const noThinking = process.argv.includes("--no-thinking");
 const gervisMode = process.argv.includes("--gervis");
-const conversationTurns = noThinking ? 20 : closeRetryOnly ? 2 : 8;
+const conversationTurns = gervisMode || noThinking ? 20 : closeRetryOnly ? 2 : 8;
 const require = createRequire(import.meta.url),
   { Miniflare, convertV4MiniflareOptions } = require(
     require.resolve("miniflare", { paths: [require.resolve("wrangler")] }),
@@ -108,6 +108,7 @@ const fake = `let providerCalls=0,authCalls=0,forbiddenCalls=0,tools=0,closeAtte
     p[1].send(JSON.stringify({type:'SettingsApplied'}));
    }
    if(m.type==='FunctionCallResponse'){const r=JSON.parse(m.content);
+    if(${gervisMode}&&m.name==='snoop_propose'){const rejected=count===5; if(r.persisted!==false||r.ok===rejected|| (rejected ? r.code!=='FORM_NOT_APPLIED'||!r.next_step.includes('Do NOT claim') : count===1 ? r.status!=='opened' : r.status!=='prepared'))throw Error('Incorrect Gervis receipt or recovery');tools++;p[1].send(JSON.stringify({type:'AgentStartedSpeaking'}));p[1].send(new ArrayBuffer(2400));p[1].send(JSON.stringify({type:'AgentAudioDone'}));return;}
     if(m.name==='snoop_execution_status'){if(r.status!=='cancelled'||r.persisted!==false||r.readOnly!==true)throw Error('False completion after cancellation');tools++;return;}
     if(m.name==='snoop_cancel_pending'){if(r.status!=='cancel_confirmation_requested')throw Error('Cancel preparation');tools++;return;}
     if(m.name==='snoop_execute'&&r.status==='cancelled'){if(r.persisted!==false)throw Error('Cancelled operation was applied');tools++;p[1].send(JSON.stringify({type:'AgentStartedSpeaking'}));p[1].send(new ArrayBuffer(2400));return;}
@@ -129,7 +130,7 @@ if(m.name==='snoop_cash_day')cashResponses.push({ok:r.ok,code:r.code,status:r.st
    if([3,4].includes(new Uint8Array(e.data)[0])){const period=new Uint8Array(e.data)[0]===3;p[1].send(JSON.stringify({type:'UserStartedSpeaking'}));p[1].send(JSON.stringify({type:'FunctionCallRequest',functions:[{id:'read-'+count,name:period?'snoop_cash_period':'snoop_genetics_information',client_side:true,arguments:JSON.stringify(period?{from:'2026-10-24',to:'2026-10-25'}:{name:'Amnesia Haze'})}]}));return;}
    if(new Uint8Array(e.data)[0]===2){p[1].send(JSON.stringify({type:'UserStartedSpeaking'}));p[1].send(JSON.stringify({type:'FunctionCallRequest',functions:[{id:'catalog-'+count,name:'snoop_catalog_search',client_side:true,arguments:JSON.stringify({kind:'categories',query:'Flores Especial'})}]}));return;}
    if(new Uint8Array(e.data)[0]===1){p[1].send(JSON.stringify({type:'UserStartedSpeaking'}));p[1].send(JSON.stringify({type:'FunctionCallRequest',functions:[{id:'cash-'+count,name:'snoop_cash_day',client_side:true,arguments:JSON.stringify({day:'2026-10-25'})}]}));return;}
-   p[1].send(JSON.stringify({type:'UserStartedSpeaking'}));p[1].send(JSON.stringify({type:'ConversationText',role:'user',content:${gervisMode ? "count===1?'Snoop, quiero crear un socio':'Añade la ciudad Palma al formulario'" : "'Synthetic administrative draft'"}}));${noThinking ? "" : "p[1].send(JSON.stringify({type:'AgentThinking'}));"}p[1].send(JSON.stringify({type:'FunctionCallRequest',functions:[{id:'draft-'+count,name:'snoop_propose',client_side:true,arguments:JSON.stringify(${gervisMode ? "count===1?{intent:'navigate',target:'member_create'}:{intent:'member',target:'member_create',member:{city:'Palma'}}" : "{intent:'member',target:'member_create',member:count===1?{first_name:'Ana',last_name:'Prueba'}:{city:'Palma'},product:{},query:null,declined:[],question:'',asking:null}"})}]}));
+   p[1].send(JSON.stringify({type:'UserStartedSpeaking'}));p[1].send(JSON.stringify({type:'ConversationText',role:'user',content:${gervisMode ? "count===1?'Snoop, quiero crear un socio':count===2?'Añade la ciudad Palma al formulario':count===3?'Se llama Ana':count===4?'El apellido es Prueba':count===5?'El correo es ana punto prueba arroba example punto test':count===6?'Corrige el correo, ana prueba arroba example punto test':count===7?'El teléfono es el número de prueba':count===8?'La fecha de nacimiento es el uno de enero de 1990':'Continúa con la ficha, cambia la ciudad'" : "'Synthetic administrative draft'"}}));${noThinking ? "" : "p[1].send(JSON.stringify({type:'AgentThinking'}));"}p[1].send(JSON.stringify({type:'FunctionCallRequest',functions:[{id:'draft-'+count,name:'snoop_propose',client_side:true,arguments:JSON.stringify(${gervisMode ? "count===1?{intent:'navigate',target:'member_create'}:{intent:'member',target:'member_create',member:count===2?{city:'Palma'}:count===3?{first_name:'Ana'}:count===4?{last_name:'Prueba'}:count===5?{email:'ana.prueba@example.test'}:count===6?{email:'anaprueba@example.test'}:count===7?{phone:'+34000000000'}:count===8?{birth_date:'1990-01-01'}:{city:count%2===0?'Palma':'Inca'}}" : "{intent:'member',target:'member_create',member:count===1?{first_name:'Ana',last_name:'Prueba'}:{city:'Palma'},product:{},query:null,declined:[],question:'',asking:null}"})}]}));
   }});return new Response(null,{status:101,webSocket:p[0]});
  }
  forbiddenCalls++;return new Response('unexpected network request',{status:403});
@@ -248,10 +249,10 @@ async function socket(token, wrongConfig = false, autoAck = true) {
         JSON.stringify({
           type: "AppActionResult",
           id: m.id,
-          status: "prepared",
-          applied: [],
+          status: gervisMode && m.id === "draft-5" ? "rejected" : "prepared",
+          applied: gervisMode && m.id !== "draft-5" ? Object.keys(m.result.proposal.member) : [],
           skipped: [],
-          code: "OK",
+          code: gervisMode && m.id === "draft-5" ? "FORM_NOT_APPLIED" : "OK",
         }),
       );
   });
@@ -344,6 +345,7 @@ try {
   assert.equal((await stats()).providerCalls, 1);
   for (let turn = 0; turn < conversationTurns - 1; turn++) {
     await new Promise((r) => setTimeout(r, closeRetryOnly || noThinking ? 20 : 14000));
+    if (gervisMode) await until(() => s.events.filter(e => e.type === "Audio").length >= turn + 1);
     assert(
       !s.events.some((e) => e.type === "AppClosed"),
       "continuous conversation must survive beyond 90 seconds",
@@ -354,19 +356,18 @@ try {
     );
   }
   if (gervisMode) {
-    // The isolated Gervis acceptance is deliberately limited to the first
-    // real navigation acknowledgement and the second field-dictation turn.
-    // The remaining cash/genetics/execution scenarios are already covered by
-    // the legacy Worker tests; they must not mask this test's outcome.
+    // Exercise the same gateway over 20 synthetic turns, including a rejected
+    // UI receipt followed by successful recovery. The provider and form receipts
+    // are scripted: this does not prove live speech comprehension.
     const proposals = s.events.filter(e => e.type === "AppProposal" && e.result.ok);
-    assert.equal(proposals.length, 2, "one proposal per natural conversation turn");
+    assert.equal(proposals.length, 20, "one proposal per natural conversation turn");
     assert.equal(proposals[0].result.proposal.intent, "navigate");
     assert.equal(proposals[0].result.proposal.target, "member_create");
     assert.equal(proposals[1].result.proposal.intent, "member");
     assert.equal(proposals[1].result.proposal.member.city, "Palma");
-    assert(!s.events.some(e => e.type === "AppClosed"), "Gervis stays active after both commands");
-    await until(() => (s.events.filter(e => e.type === "Audio")).length >= 2);
-    assert.equal((await stats()).tools, 2);
+    assert(!s.events.some(e => e.type === "AppClosed"), "Gervis stays active after 20 commands and a rejected form receipt");
+    await until(() => (s.events.filter(e => e.type === "Audio")).length >= 20);
+    assert.equal((await stats()).tools, 20);
     s.ws.send("STOP");
     await until(() => s.events.some(e => e.code === "STOPPED"));
     s.ws.close();
@@ -378,7 +379,7 @@ try {
     assert.equal(metrics.providerCalls, 1);
     assert.equal(metrics.forbiddenCalls, 0);
     assert.equal(metrics.executionWrites, 0);
-    console.log("PASS isolated Workerd gateway: Gervis natural member form, second field, two audio turns, no competing shortcuts, no writes");
+    console.log("PASS isolated Workerd gateway: Gervis member form, 20 synthetic audio turns, failed receipt recovery, no competing shortcuts, no writes");
   } else {
   const cashAudio = new Uint8Array(4800);
   cashAudio[0] = 1;

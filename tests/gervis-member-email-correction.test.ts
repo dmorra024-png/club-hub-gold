@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { applyDeepgramDraft } from "../src/lib/deepgram-draft-actions.ts";
 import { applicationPorts, voiceOwner } from "../src/lib/voice/application-ports.ts";
-import { ConversationProposal } from "../src/lib/snoop-conversation.ts";
+import { ConversationProposal, emptyConversation } from "../src/lib/snoop-conversation.ts";
+import { acknowledgedMemory } from "../src/lib/voice/action-protocol.ts";
 import { gervisBrainPrompt } from "../src/lib/gervis-snoop/brain.ts";
 import type { AccountAccess } from "../src/lib/access-context.ts";
 
@@ -132,4 +133,16 @@ test("Gervis refuses ambiguous dot changes, altered manual emails, and Pilot-mod
     assert.equal(values.email,"manual.one@example.com");
     await assert.rejects(execute(false),/SNOOP_EMAIL_CORRECTION_UNCLEAR/);
   }finally{remove();}
+});
+
+
+test("Acknowledged browser-only email correction invalidates the stale remembered email, but rejected correction preserves it",()=>{
+  const previous={...emptyConversation(),member:{first_name:"Ana",email:"ana.one@example.test"}};
+  const correction=ConversationProposal.parse({...member({}),email_correction:"remove_single_local_dot"});
+  const receipt={type:"AppActionResult",id:"synthetic-email",status:"prepared",applied:["email"],skipped:[],code:"OK"};
+  const next=acknowledgedMemory(previous,correction,receipt);
+  assert.equal(next.member.email,undefined);
+  assert.equal(next.member.first_name,"Ana");
+  assert.equal(previous.member.email,"ana.one@example.test");
+  assert.equal(acknowledgedMemory(previous,correction,{...receipt,status:"rejected",applied:[],code:"EMAIL_CORRECTION_UNCLEAR"}).member.email,"ana.one@example.test");
 });

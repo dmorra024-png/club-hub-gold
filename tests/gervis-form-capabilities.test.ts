@@ -102,3 +102,11 @@ test("Gervis does not claim successful patch when a mounted form ignores it",asy
     }),/SNOOP_FORM_NOT_APPLIED/);
   }finally{remove();}
 });
+
+
+test("Conditional choice field can mount after an acknowledgement poll without throwing",async()=>{
+  let value:Record<string,string>={};
+  setTimeout(()=>{value={category:"Flores"};},10);
+  await awaitVoicePatchApplied(()=>value,{category:"Flores"},()=>true,150,{category:{visible:true,editable:true,required:true,type:"choice"}});
+  await assert.rejects(awaitVoicePatchApplied(()=>({}),{category:"Flores"},()=>true,40,{category:{visible:true,editable:true,required:true,type:"choice"}}),/SNOOP_FORM_NOT_APPLIED/);
+});

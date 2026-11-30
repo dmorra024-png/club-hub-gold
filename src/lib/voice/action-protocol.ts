@@ -122,6 +122,10 @@ export function acknowledgedMemory(
   // misheard value so the next voice turn cannot reuse it as the real surname.
   if (proposal.surname_spelling && receipt.applied.includes("last_name"))
     delete (next.member as Record<string,string>).last_name;
+  // The corrected email is browser-owned, not supplied in the proposal.
+  // Never reuse the stale pre-correction address in the conversation checkpoint.
+  if (proposal.email_correction && receipt.applied.includes("email"))
+    delete (next.member as Record<string,string>).email;
   for (const field of receipt.skipped) {
     delete (next.member as Record<string, string>)[field];
     delete (next.product as Record<string, string>)[field];

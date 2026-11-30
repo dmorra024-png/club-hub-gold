@@ -32,6 +32,9 @@ export async function awaitVoicePatchApplied(
     if (Object.entries(applied).every(([key,value])=>{
       const observed=currentValues[key];
       if (observed === value) return true;
+      // A conditional form field may be absent until React renders it.
+      // Treat that as not-yet-applied, not an exception or a false receipt.
+      if (typeof observed !== "string") return false;
       if (fields?.[key]?.type === "number") {
         const numeric = (v:string) => /^\d+(?:[.,]\d+)?$/.test(v)
           ? Number(v.replace(",", ".")) : NaN;
