@@ -21,7 +21,7 @@ export function createLocalEngine():LocalEngine{
  }
  return {
   prepare:(a,b,progress)=>call<void>({type:"prepare",a,b},900000,[],progress),
-  translate:(audio,a,b,forced)=>call<Translation>({type:"translate",audio,a,b,forced},90000,[audio.buffer]),
+  translate:(audio,a,b,forced)=>call<Translation>({type:"translate",audio,a,b,forced},90000,[audio.buffer as ArrayBuffer]),
   dispose:()=>{dead=true;worker.terminate();fail(Error("ENGINE_CLOSED"));}
  };
 }

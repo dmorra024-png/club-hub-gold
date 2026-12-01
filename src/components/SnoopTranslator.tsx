@@ -2,14 +2,14 @@ import {useEffect,useRef,useState} from "react";
 import {ArrowLeftRight,Mic,Square,X,Volume2} from "lucide-react";
 import {languages,localVoice,resample16k,type Language,type Translation,type LocalEngine} from "@/lib/translator/protocol";
 import {createLocalEngine} from "@/lib/translator/local-engine";
-type Status="idle"|"loading"|"ready"|"listening"|"processing"|"speaking"|"error";
+type Status="idle"|"loading"|"ready"|"starting"|"listening"|"processing"|"speaking"|"error";
 type Capture={ctx:AudioContext;stream:MediaStream;source:MediaStreamAudioSourceNode;node:ScriptProcessorNode;gain:GainNode};
 export default function SnoopTranslator({onClose}:{onClose:()=>void}){
  const [a,setA]=useState<Language>("es"),[b,setB]=useState<Language>("en");
  const [status,setStatus]=useState<Status>("idle"),[info,setInfo]=useState("Descarga los modelos una vez para usar el traductor local.");
  const [result,setResult]=useState<Translation|null>(null),[consent,setConsent]=useState(false);
  const [forced,setForced]=useState<Language|undefined>();
- const forcedRef=useRef<Language|undefined>();forcedRef.current=forced;
+ const forcedRef=useRef<Language|undefined>(undefined);forcedRef.current=forced;
  const engine=useRef<LocalEngine|null>(null),capture=useRef<Capture|null>(null),epoch=useRef(0),working=useRef(false),closed=useRef(false),closeButton=useRef<HTMLButtonElement>(null);
  const [voiceVersion,setVoiceVersion]=useState(0);
  useEffect(()=>{closed.current=false;closeButton.current?.focus();const changed=()=>setVoiceVersion(v=>v+1);window.speechSynthesis?.addEventListener("voiceschanged",changed);
@@ -39,7 +39,7 @@ export default function SnoopTranslator({onClose}:{onClose:()=>void}){
  }
  async function start(){
   if(status!=="ready"||!engine.current||closed.current)return;
-  const id=++epoch.current;let stream:MediaStream|undefined,ctx:AudioContext|undefined;
+  const id=++epoch.current;setStatus("starting");setInfo("Activando micrófono…");let stream:MediaStream|undefined,ctx:AudioContext|undefined;
   try{
    if(!navigator.mediaDevices?.getUserMedia||!window.AudioContext)throw Error("MIC");
    ctx=new AudioContext();await ctx.resume();
@@ -73,7 +73,7 @@ export default function SnoopTranslator({onClose}:{onClose:()=>void}){
    setStatus("listening");setInfo("Escuchando. Habla en cualquiera de los dos idiomas.");
   }catch{stream?.getTracks().forEach(t=>t.stop());void ctx?.close().catch(()=>{});if(id===epoch.current&&!closed.current){setStatus("ready");setInfo("No se pudo acceder al micrófono.");}}
  }
- const active=["listening","processing","speaking"].includes(status),loading=status==="loading";
+ const active=["starting","listening","processing","speaking"].includes(status),loading=status==="loading";
  return <div className="snoop-translator-overlay" onMouseDown={e=>{if(e.target===e.currentTarget)onClose()}}>
   <section className="snoop-translator-panel" role="dialog" aria-modal="true" aria-labelledby="translator-title">
    <div className="flex items-center justify-between gap-2"><h2 id="translator-title">SNOOP · Traductor</h2><button ref={closeButton} aria-label="Cerrar traductor" onClick={onClose}><X size={20}/></button></div>
