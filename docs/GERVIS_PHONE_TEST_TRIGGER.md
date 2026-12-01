@@ -78,3 +78,6 @@ User authorized upload-only preview of exact tested source 152b8fa137ea4ce7b8b6b
 
 ### Publication retry
 Previous upload 46455335387 failed before Worker build because TESTED was shell-local to a different step. The retry uses both explicit immutable commit SHAs in the exact-source comparison. No application changes or relaxed gates.
+
+### 1 December — multilingual name recognition preview
+User authorized upload-only trial of 8c8f7e54ed3f2463b18222eb931e5a28acc09047. Latest core CI 46596820992 passed the unit, typecheck, build, accounting, HTTP and synthetic audio checks. Prior focused mounted acceptance 46454646791 supports unchanged form routes and action compiler, not proof of new speech accuracy. General browser suite remains in progress. Fresh Worker security/build/dry-run/bundle checks required. No runtime edits in this upload commit, no database changes, no traffic shift; persistent learning, server execution and wallet remain off. Use fictional names and compare the expanded-panel transcript with the intended name.

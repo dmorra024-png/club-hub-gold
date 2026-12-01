@@ -43,7 +43,7 @@ jobs:
           test -n "$CLOUDFLARE_API_TOKEN"
           test -n "$SUPABASE_PUBLISHABLE_KEY"
           git merge-base --is-ancestor origin/release/jarvis-pilot-safe-20261126 HEAD
-          TESTED=152b8fa137ea4ce7b8b6b03383e555a1993ebf2c
+          TESTED=8c8f7e54ed3f2463b18222eb931e5a28acc09047
           git merge-base --is-ancestor "$TESTED" HEAD
           test "$(git diff --name-only "$TESTED" HEAD | sort)" = "$(printf '%s\n' .github/workflows/gervis-snoop-phone-test.yml docs/GERVIS_PHONE_TEST_TRIGGER.md | sort)"
           git diff --exit-code "$TESTED" HEAD -- src apps scripts tests package.json bun.lock wrangler.json supabase
@@ -93,8 +93,7 @@ jobs:
               jq -e --arg step "$step" '[.jobs[].steps[] | select(.name==$step and .status=="completed" and .conclusion=="success")] | length == 1' <<< "$jobs" >/dev/null
             done
           }
-          test "$(git diff --name-only 3d4c29561d3fff913af13e51c2db4d54afe42454 152b8fa137ea4ce7b8b6b03383e555a1993ebf2c)" = ".github/workflows/gervis-operational-acceptance.yml"
-          check_run 46454551623 3d4c29561d3fff913af13e51c2db4d54afe42454 pull_request \
+          check_run 46596820992 8c8f7e54ed3f2463b18222eb931e5a28acc09047 pull_request \
             "Run npm test" \
             "Run npm run typecheck" \
             "Run npm run build" \
@@ -103,6 +102,9 @@ jobs:
             "Account HTTP smoke test" \
             "Real Web Audio PCM rendering (synthetic, Chromium and WebKit)" \
             "Real AudioWorklet capture graph (synthetic stream, Chromium and WebKit)"
+          # Earlier mounted-form acceptance is supporting evidence only; the
+          # actual latest source has its own passing core CI above.
+          git diff --exit-code 152b8fa137ea4ce7b8b6b03383e555a1993ebf2c 8c8f7e54ed3f2463b18222eb931e5a28acc09047 -- src/routes src/hooks src/lib/gervis-snoop/action-contract.ts src/lib/deepgram-draft-actions.ts src/lib/voice/application-ports.ts
           check_run 46454646791 152b8fa137ea4ce7b8b6b03383e555a1993ebf2c push \
             "Require exact candidate and no runtime changes" \
             "Semantic action contract and authorization" \
@@ -110,7 +112,7 @@ jobs:
             "Exact gateway acceptance (accelerated synthetic fixture)" \
             "Build isolated application" \
             "Actual mounted Gervis member, product and stock flows"
-          echo "Exact-source core CI and focused mounted acceptance passed. Reuse rather than duplicate."
+          echo "Latest exact-source core CI and prior unchanged-form acceptance passed."
       - name: Verify actual Worker build, authorization and client bundle
         run: |
           set -euo pipefail
