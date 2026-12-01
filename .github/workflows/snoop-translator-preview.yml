@@ -1,0 +1,131 @@
+name: SNOOP Translator — upload-only phone preview
+on:
+  push:
+    branches: [feature/snoop-translator]
+    paths: [docs/SNOOP_TRANSLATOR_PREVIEW.md]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: snoop-translator-preview
+  cancel-in-progress: true
+jobs:
+  preview:
+    if: github.repository == 'dmorra024-png/club-hub-gold' && github.event.head_commit.message == 'snoop-translator-preview-upload'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: snoop-pilot
+    env:
+      CI: "true"
+      VITE_SNOOP_TRANSLATOR_PREVIEW: "true"
+      CLOUDFLARE_ACCOUNT_ID: 0cc8106f8820d22996af3aed9e081e93
+      CLOUDFLARE_API_TOKEN: ${{ secrets.SNOOP_CLOUDFLARE_API_TOKEN }}
+      SUPABASE_URL: https://bnwanxbmprbymbutoths.supabase.co
+      VITE_SUPABASE_URL: https://bnwanxbmprbymbutoths.supabase.co
+      SUPABASE_PUBLISHABLE_KEY: ${{ secrets.SNOOP_SUPABASE_PUBLISHABLE_KEY }}
+      VITE_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.SNOOP_SUPABASE_PUBLISHABLE_KEY }}
+      SNOOP_RESOURCE_NAMESPACE: snoop-pilot
+      SNOOP_SUPABASE_PROJECT_REF: bnwanxbmprbymbutoths
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.3.12"
+      - name: Require exact accepted source and completed real-model tests
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF_NAME" = "feature/snoop-translator"
+          test -n "$CLOUDFLARE_API_TOKEN"
+          test -n "$SUPABASE_PUBLISHABLE_KEY"
+          TESTED=cb9d2ee782f4b04f612b7760c9a6d28f87f15800
+          git merge-base --is-ancestor "$TESTED" HEAD
+          test "$(git diff --name-only "$TESTED" HEAD | sort)" = "$(printf '%s\n' .github/workflows/snoop-translator-preview.yml docs/SNOOP_TRANSLATOR_PREVIEW.md | sort)"
+          git diff --exit-code b8db6ebe33d799613d411fc60f2a4cd5f03089e1 HEAD -- supabase apps package.json bun.lock wrangler.json src/lib/voice src/components/VoiceSession.tsx src/components/DeepgramPilotVoice.tsx src/routes
+          meta=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/46612038566")
+          test "$(jq -r .head_sha <<< "$meta")" = "$TESTED"
+          test "$(jq -r .conclusion <<< "$meta")" = success
+          jobs=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/46612038566/jobs?per_page=100")
+          for step in "Translator unit and privacy checks" "Run npm run typecheck" "Prepare pinned browser-only runtime" "Build preview without modifying production" "Real local model audio and offline bidirectional translation"; do
+            jq -e --arg step "$step" '[.jobs[].steps[]|select(.name==$step and .status=="completed" and .conclusion=="success")]|length==1' <<< "$jobs" >/dev/null
+          done
+      - run: bun install --frozen-lockfile
+      - name: Build real Worker and verify local runtime assets
+        run: |
+          set -euo pipefail
+          node scripts/prepare-translator-runtime.mjs
+          bun run test:security:architecture
+          bun run build:worker
+          test -s .output/public/translator-engine.worker.js
+          test -s .output/public/translator-runtime/transformers.min.js
+          find .output/public/translator-runtime -name '*.wasm' -size +0c | grep -q .
+          # Cloudflare static asset maximum is 25 MiB. Keep required CPU runtime;
+          # omit oversized unused optional GPU assets only, fail on any other large asset.
+          find .output/public/translator-runtime -type f -size +25M -print
+          node --input-type=module <<'NODE'
+          import {readdirSync,statSync,unlinkSync} from 'node:fs';
+          const dir='.output/public/translator-runtime';
+          for(const name of readdirSync(dir)){
+            const path=dir+'/'+name;
+            if(statSync(path).size<=25*1024*1024)continue;
+            if(/webgpu|jsep/i.test(name)&&/\.wasm$/.test(name)){unlinkSync(path);console.log('Removed unused oversized optional GPU binary: '+name);}
+            else throw Error('Oversized required asset: '+name);
+          }
+          NODE
+          bun run worker:dry-run
+          bun run test:security:bundle
+      - name: Prepare upload-only version and verify existing preview routing
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import {readFileSync,writeFileSync} from 'node:fs';
+          const base='https://api.cloudflare.com/client/v4/accounts/'+process.env.CLOUDFLARE_ACCOUNT_ID+'/workers/scripts/snoop-pilot';
+          const headers={Authorization:'Bearer '+process.env.CLOUDFLARE_API_TOKEN};
+          for(const suffix of ['/settings','/subdomain']){
+            const response=await fetch(base+suffix,{headers,signal:AbortSignal.timeout(25000)});
+            assert.equal(response.status,200);const j=await response.json();assert.equal(j.success,true);
+            if(suffix==='/settings'){
+              for(const [name,type] of [['DEEPGRAM_API_KEY','secret_text'],['SUPABASE_SERVICE_ROLE_KEY','secret_text'],['SNOOP_AI','ai'],['ASSETS','assets']])
+                assert.ok(j.result.bindings.some(x=>x.name===name&&x.type===type),'Missing existing binding: '+name);
+            }else{
+              assert.equal(j.result.enabled,true);
+              assert.equal(j.result.previews_enabled,true,'Existing version routing must already be enabled; no settings changes authorized');
+            }
+          }
+          const w=JSON.parse(readFileSync('.output/server/wrangler.json','utf8'));
+          assert.equal(w.name,'snoop-pilot');
+          assert.equal(w.vars.SNOOP_RESOURCE_NAMESPACE,'snoop-pilot');
+          assert.equal(w.assets.binding,'ASSETS');
+          w.preview_urls=true;
+          w.vars={...w.vars,GERVIS_SNOOP_EXPERIMENTAL:'false',GERVIS_LEARNING_ENABLED:'false',SNOOP_VOICE_EXECUTION_PILOT_ENABLED:'false',SNOOP_WALLET_OPERATIONS_ENABLED:'false'};
+          writeFileSync('.output/server/wrangler-translator-preview.json',JSON.stringify(w,null,2));
+          NODE
+      - name: Upload translator version only (never deploy or shift traffic)
+        run: WRANGLER_SEND_METRICS=false bunx wrangler versions upload --config .output/server/wrangler-translator-preview.json --keep-vars --preview-alias snoop-translator
+      - name: Verify separate translator URL, runtime and existing URLs
+        shell: bash
+        run: |
+          set -euo pipefail
+          PREVIEW=https://snoop-translator-snoop-pilot.dmorra024.workers.dev
+          curl -fsS --retry 8 --retry-all-errors --retry-delay 4 --max-time 30 "$PREVIEW/" -o /tmp/translator.html
+          grep -qi snoop /tmp/translator.html
+          curl -fsS --max-time 30 "$PREVIEW/translator-engine.worker.js" -o /tmp/translator-worker.js
+          cmp public/translator-engine.worker.js /tmp/translator-worker.js
+          curl -fsS --max-time 60 "$PREVIEW/translator-runtime/transformers.min.js" -o /tmp/translator-runtime.js
+          cmp public/translator-runtime/transformers.min.js /tmp/translator-runtime.js
+          curl -fsS --max-time 30 https://snoop-pilot.dmorra024.workers.dev/ -o /tmp/pilot.html
+          grep -qi snoop /tmp/pilot.html
+          curl -fsS --max-time 30 https://gervis-snoop-snoop-pilot.dmorra024.workers.dev/ -o /tmp/gervis.html
+          grep -qi snoop /tmp/gervis.html
+          echo "SNOOP_TRANSLATOR_PREVIEW=$PREVIEW"
+          echo "NO_LIVE_TRAFFIC_SHIFT=true"
