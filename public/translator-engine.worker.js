@@ -40,8 +40,10 @@ async function prepare(id,a,b){
   runtime.env.backends.onnx.wasm.wasmPaths=self.location.origin+"/translator-runtime/";
   stage="speech_model";
   asr??=await load(id,"automatic-speech-recognition","Xenova/whisper-base");
-  // Keep the memory footprint bounded. Prime model cache one direction at a time.
-  for(const key of directions(a,b)){stage="translation_model_"+key;const model=await load(id,"translation","Xenova/opus-mt-"+key);await model.dispose();}
+  // Warm both directions for direct pairs; keep a bounded LRU for pivot pairs.
+  for(const key of [...models.keys()])if(!directions(a,b).includes(key)){await models.get(key).dispose();models.delete(key);}
+  for(const key of directions(a,b)){stage="translation_model_"+key;await getTranslator(id,key);}
+
   preparedPair=pair(a,b);ready=true;
  }finally{preparing=false;}
 }
@@ -53,13 +55,13 @@ function normalizeAudio(audio){
  for(let i=0;i<out.length;i++)out[i]=audio[i]*gain;
  return out;
 }
-async function languageOf(audio,a,b){
+async function languageOf(features,encoder,a,b){
  // 3.8.1 generation defaults to English. Read the actual first decoder logits.
- const features=await asr.processor(audio),config=asr.model.generation_config;
+ const config=asr.model.generation_config;
  if(!config?.lang_to_id)throw Error("LANGUAGE_UNCERTAIN");
  const start=config.decoder_start_token_id??50258;
  const ids=new runtime.Tensor("int64",BigInt64Array.of(BigInt(start)),[1,1]);
- const out=await asr.model({input_features:features.input_features,decoder_input_ids:ids});
+ const out=await asr.model({input_features:features.input_features,encoder_outputs:encoder,decoder_input_ids:ids});
  try{
   const logits=out.logits.data;
   const ranked=Object.entries(config.lang_to_id).map(([token,id])=>({lang:token.slice(2,-2),score:Number(logits[Number(id)])})).filter(x=>Number.isFinite(x.score)).sort((x,y)=>y.score-x.score);
@@ -70,19 +72,37 @@ async function languageOf(audio,a,b){
   return best.lang;
  }finally{
   for(const tensor of Object.values(out))if(typeof tensor?.dispose==="function")tensor.dispose();
-  features.input_features.dispose?.();ids.dispose?.();
+  ids.dispose?.();
  }
 }
+async function getTranslator(id,key){
+ if(models.has(key)){const model=models.get(key);models.delete(key);models.set(key,model);return model;}
+ if(models.size>=2){const oldest=models.keys().next().value;await models.get(oldest).dispose();models.delete(oldest);}
+ const model=await load(id,"translation","Xenova/opus-mt-"+key);models.set(key,model);return model;
+}
 async function translateStep(id,text,a,b){
- const key=pair(a,b);
- if(!models.has(key)){
-  for(const model of models.values())await model.dispose();models.clear();
-  models.set(key,await load(id,"translation","Xenova/opus-mt-"+key));
- }
- const result=await models.get(key)(text,{max_new_tokens:256});
+ const model=await getTranslator(id,pair(a,b));
+ const result=await model(text,{max_new_tokens:192});
  const value=result?.[0]?.translation_text?.trim();
  if(!value)throw Error("TRANSLATION_EMPTY");
  return value;
+}
+async function recognize(audio,a,b,forced){
+ const features=await asr.processor(audio),model=asr.model;
+ let encoder,output;
+ try{
+  // Version-pinned upstream 3.8.1 supports reuse of encoder_outputs.
+  const input=features.input_features;
+  const encoded=await model._prepare_encoder_decoder_kwargs_for_generation({inputs_tensor:input,model_inputs:{input_features:input},model_input_name:"input_features",generation_config:model.generation_config});
+  encoder=encoded.encoder_outputs;
+  stage="language_detection";
+  const source=[a,b].includes(forced)?forced:await languageOf(features,encoder,a,b);
+  stage="speech_recognition";
+  output=await model.generate({input_features:input,encoder_outputs:encoder,language:source,task:"transcribe",return_timestamps:false,max_new_tokens:192,do_sample:false});
+  const original=asr.tokenizer.batch_decode(output,{skip_special_tokens:true})[0]?.trim();
+  if(!original)throw Error("NO_SPEECH");
+  return {source,original};
+ }finally{output?.dispose?.();encoder?.dispose?.();features.input_features.dispose?.();}
 }
 async function translateText(id,text,source,target){
  return source==="en"||target==="en"?await translateStep(id,text,source,target):await translateStep(id,await translateStep(id,text,source,"en"),"en",target);
@@ -100,16 +120,15 @@ self.onmessage=async({data:m})=>{
   }
   if(m.type!=="translate"||!(m.audio instanceof Float32Array)||m.audio.length<1600||m.audio.length>16*16000)throw Error("ENGINE_NOT_READY");
   const audio=normalizeAudio(m.audio);
-  stage="language_detection";
- let source=m.forced;
-  if(![m.a,m.b].includes(source))source=await languageOf(audio,m.a,m.b);
+  stage="speech_encoding";
+  const started=performance.now();
+  const {source,original}=await recognize(audio,m.a,m.b,m.forced);
   const target=source===m.a?m.b:m.a;
-  stage="speech_recognition";
- const result=await asr(audio,{language:source,task:"transcribe",max_new_tokens:192,do_sample:false});
-  const original=String(result?.text??"").trim();if(!original)throw Error("NO_SPEECH");
+  const recognized=performance.now();
+  emit(m.id,"transcript",{value:{source,target,original}});
   stage="text_translation";
- const translated=await translateText(m.id,original,source,target);
-  emit(m.id,"result",{value:{source,target,original,translated}});
+  const translated=await translateText(m.id,original,source,target);
+  emit(m.id,"result",{value:{source,target,original,translated,timing:{recognitionMs:Math.round(recognized-started),translationMs:Math.round(performance.now()-recognized)}}});
  }catch(e){const code=String(e?.message||"");const safe=/^[A-Z_]{3,48}$/.test(code)?code:"LOCAL_ENGINE_FAILED";emit(m.id,"error",{code:safe,stage});
  // Only public runtime/model preparation diagnostics, never conversation values.
  if(m.type==="prepare")console.warn("Translator initialization stage:",stage,String(e?.message||"").slice(0,400));

@@ -6,10 +6,12 @@ export function directions(a:Language,b:Language):string[]{
  if(a===b)throw Error("SAME_LANGUAGE");
  return a==="en"||b==="en"?[a+"-"+b,b+"-"+a]:[a+"-en","en-"+b,b+"-en","en-"+a];
 }
-export type Translation={source:Language;target:Language;original:string;translated:string};
+export type Transcript={source:Language;target:Language;original:string};
+export type Translation=Transcript&{translated:string;timing?:{recognitionMs:number;translationMs:number}};
 export type LocalEngine={
  prepare(a:Language,b:Language,onProgress:(value:string)=>void):Promise<void>;
- translate(audio:Float32Array,a:Language,b:Language,forced?:Language):Promise<Translation>;
+ translate(audio:Float32Array,a:Language,b:Language,forced?:Language,onTranscript?:(value:Transcript)=>void):Promise<Translation>;
+ translateText(text:string,a:Language,b:Language,source:Language):Promise<Translation>;
  dispose():void;
 };
 export function localVoice(voices:readonly SpeechSynthesisVoice[],language:Language){

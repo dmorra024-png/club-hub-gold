@@ -37,7 +37,7 @@ try{
     let sequence=0;
     window.callTranslator=(payload)=>new Promise((resolve,reject)=>{
      const id=++sequence,timeout=setTimeout(()=>reject(Error("translator timeout")),600000);
-     const cb=({data})=>{if(data.id!==id)return;if(data.type==="progress")return;clearTimeout(timeout);worker.removeEventListener("message",cb);data.type==="error"?reject(Error(data.code+" at "+(data.stage??"unknown"))):resolve(data.value)};
+     const cb=({data})=>{if(data.id!==id)return;if(data.type==="progress"||data.type==="transcript")return;clearTimeout(timeout);worker.removeEventListener("message",cb);data.type==="error"?reject(Error(data.code+" at "+(data.stage??"unknown"))):resolve(data.value)};
      worker.addEventListener("message",cb);worker.postMessage({...payload,id});
     });
     window.testAudio={};
@@ -63,6 +63,7 @@ try{
      try{
       const value=await page.evaluate(({source,mode})=>window.callTranslator({type:"translate",a:"es",b:"en",forced:mode==="forced"?source:undefined,audio:window.testAudio[source]}),{source,mode});
       console.log(label+" OFFLINE "+mode+" "+source+" -> "+target+": "+JSON.stringify(value));
+      assert.ok(Number.isFinite(value.timing?.recognitionMs)&&Number.isFinite(value.timing?.translationMs),"Missing measured phase latency");
       assert.equal(value.source,source);assert.equal(value.target,target);
       assert.match(value.original,originalExpected,JSON.stringify(value));assert.match(value.translated,translatedExpected,JSON.stringify(value));
      }catch(error){failures.push(label+" "+mode+" "+source+": "+error.message);}

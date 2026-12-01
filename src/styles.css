@@ -2946,3 +2946,43 @@ body[data-snoop-keyboard="true"] .premium-shell.snoop-unified-shell .premium-mai
 .snoop-translator-panel label{display:grid;gap:5px;font-size:12px;min-width:0}
 .snoop-translator-panel select{width:100%;min-width:0}
 .snoop-translator-panel .translator-result{border:1px solid var(--snoop-border);border-radius:14px;padding:12px;overflow-wrap:anywhere;white-space:pre-wrap}
+
+/* Full-height translator, scoped to the existing management theme and safe areas. */
+.snoop-translator-v2{padding:0;place-items:stretch;background:var(--snoop-canvas)}
+.snoop-translator-v2 .snoop-translator-panel{width:100%;max-width:680px;margin:0 auto;max-height:100dvh;height:100dvh;border:0;border-radius:0;padding:calc(18px + env(safe-area-inset-top,0px)) clamp(16px,5vw,28px) calc(16px + env(safe-area-inset-bottom,0px));grid-template-rows:auto auto auto minmax(160px,1fr) auto auto;gap:14px;box-shadow:none;background:radial-gradient(ellipse at 50% 12%,color-mix(in srgb,var(--snoop-electric) 16%,transparent),transparent 57%),var(--snoop-canvas)}
+.snoop-translator-v2 .translator-header,.snoop-translator-v2 .translator-brand{display:flex;align-items:center;gap:12px}
+.snoop-translator-v2 .translator-header{justify-content:space-between}
+.snoop-translator-v2 .translator-brand>svg{width:40px;height:40px;padding:8px;color:var(--snoop-accent);border:1px solid var(--snoop-accent);border-radius:13px;background:var(--snoop-panel);filter:drop-shadow(0 0 6px var(--snoop-electric))}
+.snoop-translator-v2 .translator-brand h2{font-size:23px;line-height:1.15;margin:0;font-weight:650;letter-spacing:-.03em}
+.snoop-translator-v2 .translator-brand span{font-size:10px;letter-spacing:.18em;color:var(--snoop-accent)}
+.snoop-translator-v2 .translator-icon-button{display:grid;place-items:center;width:44px;padding:0}
+.snoop-translator-v2 .translator-languages{gap:10px;align-items:center;color:var(--snoop-accent)}
+.snoop-translator-v2 .translator-languages label{background:var(--snoop-panel);border:1px solid var(--snoop-border);border-radius:16px;padding:10px 12px;color:var(--snoop-muted)}
+.snoop-translator-v2 .translator-languages select{border:0;background:transparent;padding:0;min-height:32px;font-size:15px;font-weight:650;color:var(--snoop-foreground)}
+.snoop-translator-v2 .translator-mode{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;padding:4px;background:var(--snoop-panel);border-radius:14px;border:1px solid var(--snoop-border)}
+.snoop-translator-v2 .translator-mode button{font-size:12px;min-height:36px;border:0;background:transparent;padding:5px}
+.snoop-translator-v2 .translator-mode button[aria-pressed=true]{background:color-mix(in srgb,var(--snoop-accent) 15%,var(--snoop-panel));color:var(--snoop-accent);box-shadow:inset 0 0 0 1px var(--snoop-accent)}
+.snoop-translator-v2 .translator-conversation{display:flex;flex-direction:column;justify-content:center;gap:12px;overflow:auto;min-height:0}
+.snoop-translator-v2 .translator-original,.snoop-translator-v2 .translator-translated{padding:16px;border:1px solid var(--snoop-border);border-radius:18px;background:var(--snoop-panel);overflow-wrap:anywhere}
+.snoop-translator-v2 .translator-translated{border-color:var(--snoop-accent);box-shadow:0 0 15px color-mix(in srgb,var(--snoop-electric) 18%,transparent)}
+.snoop-translator-v2 .translator-conversation small{display:block;color:var(--snoop-accent);font-size:11px;font-weight:650;letter-spacing:.055em;text-transform:uppercase;margin-bottom:8px}
+.snoop-translator-v2 .translator-original p{font-size:16px;line-height:1.45}
+.snoop-translator-v2 .translator-translated p{font-size:clamp(20px,5.4vw,27px);line-height:1.3;font-weight:600}
+.snoop-translator-v2 .translator-inline{display:inline-flex;align-items:center;gap:7px;min-height:34px;padding:4px 0;border:0;background:transparent;font-size:12px;color:var(--snoop-accent)}
+.snoop-translator-v2 .translator-empty{display:grid;justify-items:center;gap:13px;text-align:center;padding:20px;color:var(--snoop-muted)}
+.snoop-translator-v2 .translator-empty svg{color:var(--snoop-accent);filter:drop-shadow(0 0 9px var(--snoop-electric))}
+.snoop-translator-v2 .translator-empty strong{font-size:18px;color:var(--snoop-foreground)}
+.snoop-translator-v2 .translator-empty p{font-size:13px}
+.snoop-translator-v2 .translator-controls{display:grid;justify-items:center;gap:8px;text-align:center}
+.snoop-translator-v2 .translator-controls>p{font-size:12px;color:var(--snoop-muted);line-height:1.4}
+.snoop-translator-v2 .translator-status{display:flex;align-items:center;gap:7px;font-size:12px;color:var(--snoop-accent)}
+.snoop-translator-v2 .translator-dot{width:7px;height:7px;background:var(--snoop-accent);border-radius:50%}
+.snoop-translator-v2 .translator-dot.active{box-shadow:0 0 10px 3px var(--snoop-electric)}
+.snoop-translator-v2 .translator-mic{width:76px;height:76px;display:grid;place-items:center;border-radius:50%;border:2px solid var(--snoop-accent);color:var(--snoop-accent);background:radial-gradient(circle,color-mix(in srgb,var(--snoop-electric) 22%,var(--snoop-panel)),var(--snoop-canvas));box-shadow:0 0 0 4px color-mix(in srgb,var(--snoop-electric) 28%,transparent),0 0 20px color-mix(in srgb,var(--snoop-electric) 54%,transparent)}
+.snoop-translator-v2 .translator-controls>strong{font-size:12px;color:var(--snoop-accent)}
+.snoop-translator-v2 .translator-consent{display:flex;align-items:center;text-align:left;gap:8px;max-width:310px;font-size:11px;color:var(--snoop-muted)}
+.snoop-translator-v2 .translator-voice-note{max-width:340px}
+.snoop-translator-v2 .translator-footer{display:flex;justify-content:center;align-items:center;gap:6px;color:var(--snoop-muted);font-size:10px}
+.snoop-translator-v2 .translator-edit textarea{display:block;width:100%;min-height:80px;padding:8px;border:1px solid var(--snoop-border);border-radius:10px;background:var(--snoop-canvas);color:var(--snoop-foreground);font-size:16px}
+.snoop-translator-v2 .translator-edit button{display:inline-flex;gap:6px;align-items:center;font-size:12px;margin:6px 6px 0 0}
+@media(min-width:1024px){.snoop-translator-v2{place-items:center;background:#000a;padding:20px}.snoop-translator-v2 .snoop-translator-panel{height:min(820px,calc(100dvh - 40px));border:1px solid var(--snoop-accent);border-radius:24px;box-shadow:0 0 28px color-mix(in srgb,var(--snoop-accent) 30%,transparent)}}
