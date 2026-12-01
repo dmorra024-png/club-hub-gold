@@ -23,6 +23,11 @@ export const memberFields = z
       .optional(),
     plan_name: z.string().trim().min(1).max(120).optional(),
     phone: z.string().max(24).optional(),
+    avalador_first_name:z.string().trim().min(1).max(80).optional(),
+    avalador_last_name:z.string().trim().min(1).max(120).optional(),
+    avalador_member_number:z.string().trim().regex(/^[\p{L}\p{N}-]{1,40}$/u).optional(),
+    // Draft-only government ID text, never a document upload or automatic registration.
+    dni_number: z.string().trim().toUpperCase().regex(/^(?:[0-9]{8}|[XYZ][0-9]{7})[A-Z]$/).optional(),
     email: z.string().trim().email().max(254).optional(),
   })
   .strict();
@@ -108,6 +113,12 @@ export const ConversationProposal = z
         .refine((value) => Number(value) !== 0 && Math.abs(Number(value)) <= 1000000),
     }).strict().optional(),
     query: z.string().max(120).nullable(),
+    email_correction: z.enum(["remove_single_local_dot"]).optional(),
+    // Gervis only: exact letter-by-letter replacement of an existing voice-entered surname.
+    // The browser constructs the text; the model cannot append it to the old value.
+    surname_spelling: z.object({
+      letters: z.array(z.string().regex(/^[\p{L}]$/u)).min(2).max(60),
+    }).strict().optional(),
     cash: cashDraftFields.optional(),
     form: AdministrativeDraft.optional(),
     declined: z.array(z.literal("phone")).max(1),
@@ -124,6 +135,19 @@ export const ConversationProposal = z
     for (const value of Object.values(v.product))
       if (!value.trim()) ctx.addIssue({ code: "custom", message: "Empty product patch" });
 
+    if (v.surname_spelling && (
+      v.intent !== "member" || v.target !== "member_create" ||
+      Object.keys(v.member).length !== 0 || Object.keys(v.product).length !== 0 ||
+      v.query !== null || v.email_correction !== undefined
+    )) ctx.addIssue({code:"custom",message:"Invalid surname spelling correction scope"});
+    // Gervis-only, read-the-current-form operation. No model-supplied address,
+    // no arbitrary edits and no effects outside an active creation form.
+    if (v.email_correction && (
+        v.intent !== "member" || v.target !== "member_create" ||
+        Object.keys(v.member).length !== 0 ||
+        Object.keys(v.product).length !== 0 ||
+        v.query !== null
+    )) ctx.addIssue({code:"custom",message:"Invalid email correction scope"});
     if (
       (v.form && v.intent !== "administrative_draft") ||
       (v.intent === "administrative_draft" &&
@@ -160,12 +184,14 @@ export const ConversationProposal = z
       ctx.addIssue({ code: "custom", message: "Wrong member target" });
     if (
       v.intent === "member_edit" &&
-      ["address", "postal_code", "plan_name"].some((key) => Object.hasOwn(v.member, key))
+      ["address", "postal_code", "plan_name", "dni_number","avalador_first_name","avalador_last_name","avalador_member_number"].some((key) => Object.hasOwn(v.member, key))
     )
       ctx.addIssue({
         code: "custom",
         message: "Creation-only fields require the existing registration form",
       });
+    if (v.member.avalador_member_number && (v.member.avalador_first_name || v.member.avalador_last_name))
+      ctx.addIssue({code:"custom",message:"Use one sponsor identification mode"});
     if (v.intent === "member_edit" && v.target !== null)
       ctx.addIssue({ code: "custom", message: "Edit only the currently selected member" });
     if (v.intent === "product" && v.target !== "product_create")
@@ -228,7 +254,8 @@ export function reduceConversation(
   const base = previous;
   return {
     operation,
-    member: { ...base.member, ...p.member },
+    // Never persist or replay government ID as conversation context.
+    member: (({dni_number: _sensitive, avalador_first_name:_af, avalador_last_name:_al, avalador_member_number:_an, ...safe}) => safe)({ ...base.member, ...p.member }),
     product: { ...base.product, ...p.product },
     declined: p.member.phone ? [] : [...new Set([...base.declined, ...p.declined])],
     lastQuestion: p.question,

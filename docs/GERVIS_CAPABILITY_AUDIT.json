@@ -1,0 +1,383 @@
+{
+  "source": "PR78 / 7ebd6b0 baseline plus read recovery correction",
+  "productionChanged": false,
+  "realProviderVerified": false,
+  "physicalDevicesVerified": false,
+  "persistentLearningActivated": false,
+  "capabilities": {
+    "navigation": [
+      {
+        "target": "home",
+        "status": "registered; navigation is not persistence"
+      },
+      {
+        "target": "member_create",
+        "status": "registered; navigation is not persistence"
+      },
+      {
+        "target": "members",
+        "status": "registered; navigation is not persistence"
+      },
+      {
+        "target": "products",
+        "status": "registered; navigation is not persistence"
+      },
+      {
+        "target": "product_create",
+        "status": "registered; navigation is not persistence"
+      },
+      {
+        "target": "categories",
+        "status": "registered; navigation is not persistence"
+      },
+      {
+        "target": "stock",
+        "status": "registered; navigation is not persistence"
+      },
+      {
+        "target": "warehouse",
+        "status": "registered; navigation is not persistence"
+      },
+      {
+        "target": "finances",
+        "status": "registered; navigation is not persistence"
+      },
+      {
+        "target": "cash",
+        "status": "registered; navigation is not persistence"
+      },
+      {
+        "target": "cash_report",
+        "status": "registered; navigation is not persistence"
+      },
+      {
+        "target": "reports",
+        "status": "registered; navigation is not persistence"
+      },
+      {
+        "target": "activity",
+        "status": "registered; navigation is not persistence"
+      },
+      {
+        "target": "profile",
+        "status": "registered; navigation is not persistence"
+      },
+      {
+        "target": "settings",
+        "status": "registered; navigation is not persistence"
+      },
+      {
+        "target": "personalizations",
+        "status": "registered; navigation is not persistence"
+      },
+      {
+        "target": "general_settings",
+        "status": "registered; navigation is not persistence"
+      },
+      {
+        "target": "wallet_settings",
+        "status": "registered; navigation is not persistence"
+      },
+      {
+        "target": "theme_settings",
+        "status": "registered; navigation is not persistence"
+      },
+      {
+        "target": "collaborators",
+        "status": "registered; navigation is not persistence"
+      },
+      {
+        "target": "membership_settings",
+        "status": "registered; navigation is not persistence"
+      },
+      {
+        "target": "membership_fees",
+        "status": "registered; navigation is not persistence"
+      },
+      {
+        "target": "devices",
+        "status": "registered; navigation is not persistence"
+      },
+      {
+        "target": "member_import",
+        "status": "registered; navigation is not persistence"
+      },
+      {
+        "target": "access_control",
+        "status": "registered; navigation is not persistence"
+      }
+    ],
+    "reads": [
+      {
+        "kind": "members",
+        "status": "registered authorized read; not individually live-provider verified"
+      },
+      {
+        "kind": "products",
+        "status": "registered authorized read; not individually live-provider verified"
+      },
+      {
+        "kind": "categories",
+        "status": "registered authorized read; not individually live-provider verified"
+      },
+      {
+        "kind": "stock",
+        "status": "registered authorized read; not individually live-provider verified"
+      },
+      {
+        "kind": "membership_plans",
+        "status": "registered authorized read; not individually live-provider verified"
+      },
+      {
+        "kind": "discounts",
+        "status": "registered authorized read; not individually live-provider verified"
+      },
+      {
+        "kind": "cash_sessions",
+        "status": "registered authorized read; not individually live-provider verified"
+      },
+      {
+        "kind": "suppliers",
+        "status": "registered authorized read; not individually live-provider verified"
+      },
+      {
+        "kind": "expenses",
+        "status": "registered authorized read; not individually live-provider verified"
+      },
+      {
+        "kind": "purchases",
+        "status": "registered authorized read; not individually live-provider verified"
+      },
+      {
+        "kind": "wallet_topups",
+        "status": "registered authorized read; not individually live-provider verified"
+      },
+      {
+        "kind": "collaborators",
+        "status": "registered authorized read; not individually live-provider verified"
+      }
+    ],
+    "execution": [
+      {
+        "action": "theme.set",
+        "permission": "admin",
+        "rpc": "snoop_voice_entity",
+        "confirmation": true,
+        "status": "registered; requires actual environment enablement, scoped backend, confirmation and receipt; not certified live"
+      },
+      {
+        "action": "collaborator.permissions.set",
+        "permission": "admin",
+        "rpc": "snoop_voice_entity",
+        "confirmation": true,
+        "status": "registered; requires actual environment enablement, scoped backend, confirmation and receipt; not certified live"
+      },
+      {
+        "action": "collaborator.revoke",
+        "permission": "admin",
+        "rpc": "snoop_voice_entity",
+        "confirmation": true,
+        "status": "registered; requires actual environment enablement, scoped backend, confirmation and receipt; not certified live"
+      },
+      {
+        "action": "wallet.topup.reverse",
+        "permission": "use_cash+manage_members+original_owner_or_admin",
+        "rpc": "socio_wallet_void_topup",
+        "confirmation": true,
+        "status": "registered; requires actual environment enablement, scoped backend, confirmation and receipt; not certified live"
+      },
+      {
+        "action": "finance.supplier.create",
+        "permission": "admin",
+        "rpc": "snoop_voice_entity",
+        "confirmation": true,
+        "status": "registered; requires actual environment enablement, scoped backend, confirmation and receipt; not certified live"
+      },
+      {
+        "action": "finance.expense.create",
+        "permission": "admin",
+        "rpc": "snoop_voice_entity",
+        "confirmation": true,
+        "status": "registered; requires actual environment enablement, scoped backend, confirmation and receipt; not certified live"
+      },
+      {
+        "action": "finance.expense.cancel",
+        "permission": "admin",
+        "rpc": "snoop_cancel_expense",
+        "confirmation": true,
+        "status": "registered; requires actual environment enablement, scoped backend, confirmation and receipt; not certified live"
+      },
+      {
+        "action": "finance.purchase.record",
+        "permission": "admin",
+        "rpc": "snoop_voice_entity",
+        "confirmation": true,
+        "status": "registered; requires actual environment enablement, scoped backend, confirmation and receipt; not certified live"
+      },
+      {
+        "action": "product.create",
+        "permission": "manage_products",
+        "rpc": "snoop_create_product_located",
+        "confirmation": true,
+        "status": "registered; requires actual environment enablement, scoped backend, confirmation and receipt; not certified live"
+      },
+      {
+        "action": "product.update",
+        "permission": "manage_products",
+        "rpc": "save_administrative_product_checked",
+        "confirmation": true,
+        "status": "registered; requires actual environment enablement, scoped backend, confirmation and receipt; not certified live"
+      },
+      {
+        "action": "stock.adjust",
+        "permission": "manage_products",
+        "rpc": "adjust_administrative_stock",
+        "confirmation": true,
+        "status": "registered; requires actual environment enablement, scoped backend, confirmation and receipt; not certified live"
+      },
+      {
+        "action": "wallet.topup",
+        "permission": "use_cash+manage_members",
+        "rpc": "socio_wallet_topup_with_method",
+        "confirmation": true,
+        "status": "registered; requires actual environment enablement, scoped backend, confirmation and receipt; not certified live"
+      },
+      {
+        "action": "wallet.configure",
+        "permission": "admin",
+        "rpc": "socio_wallet_set_club_enabled",
+        "confirmation": true,
+        "status": "registered; requires actual environment enablement, scoped backend, confirmation and receipt; not certified live"
+      },
+      {
+        "action": "member.create",
+        "permission": "manage_members",
+        "rpc": "confirm_membership_with_receipt",
+        "confirmation": true,
+        "status": "registered; requires actual environment enablement, scoped backend, confirmation and receipt; not certified live"
+      },
+      {
+        "action": "member_field.set",
+        "permission": "admin",
+        "rpc": "snoop_voice_entity",
+        "confirmation": true,
+        "status": "registered; requires actual environment enablement, scoped backend, confirmation and receipt; not certified live"
+      },
+      {
+        "action": "category.create",
+        "permission": "manage_products",
+        "rpc": "snoop_voice_entity",
+        "confirmation": true,
+        "status": "registered; requires actual environment enablement, scoped backend, confirmation and receipt; not certified live"
+      },
+      {
+        "action": "member.update",
+        "permission": "manage_members",
+        "rpc": "snoop_voice_entity",
+        "confirmation": true,
+        "status": "registered; requires actual environment enablement, scoped backend, confirmation and receipt; not certified live"
+      },
+      {
+        "action": "fee.create",
+        "permission": "admin",
+        "rpc": "snoop_voice_entity",
+        "confirmation": true,
+        "status": "registered; requires actual environment enablement, scoped backend, confirmation and receipt; not certified live"
+      },
+      {
+        "action": "fee.update",
+        "permission": "admin",
+        "rpc": "snoop_voice_entity",
+        "confirmation": true,
+        "status": "registered; requires actual environment enablement, scoped backend, confirmation and receipt; not certified live"
+      },
+      {
+        "action": "discount.create",
+        "permission": "admin",
+        "rpc": "snoop_voice_entity",
+        "confirmation": true,
+        "status": "registered; requires actual environment enablement, scoped backend, confirmation and receipt; not certified live"
+      },
+      {
+        "action": "discount.update",
+        "permission": "admin",
+        "rpc": "snoop_voice_entity",
+        "confirmation": true,
+        "status": "registered; requires actual environment enablement, scoped backend, confirmation and receipt; not certified live"
+      },
+      {
+        "action": "member.discount.set",
+        "permission": "admin",
+        "rpc": "snoop_voice_entity",
+        "confirmation": true,
+        "status": "registered; requires actual environment enablement, scoped backend, confirmation and receipt; not certified live"
+      },
+      {
+        "action": "member.discount.clear",
+        "permission": "admin",
+        "rpc": "snoop_voice_entity",
+        "confirmation": true,
+        "status": "registered; requires actual environment enablement, scoped backend, confirmation and receipt; not certified live"
+      },
+      {
+        "action": "cash.open",
+        "permission": "use_cash",
+        "rpc": "snoop_voice_entity",
+        "confirmation": true,
+        "status": "registered; requires actual environment enablement, scoped backend, confirmation and receipt; not certified live"
+      },
+      {
+        "action": "cash.close",
+        "permission": "use_cash",
+        "rpc": "snoop_voice_entity",
+        "confirmation": true,
+        "status": "registered; requires actual environment enablement, scoped backend, confirmation and receipt; not certified live"
+      },
+      {
+        "action": "access_control.set",
+        "permission": "admin",
+        "rpc": "snoop_set_club_access_control",
+        "confirmation": true,
+        "status": "registered; requires actual environment enablement, scoped backend, confirmation and receipt; not certified live"
+      },
+      {
+        "action": "category.update",
+        "permission": "manage_products",
+        "rpc": "manage_administrative_category",
+        "confirmation": true,
+        "status": "registered; requires actual environment enablement, scoped backend, confirmation and receipt; not certified live"
+      },
+      {
+        "action": "product.description",
+        "permission": "manage_products",
+        "rpc": "save_administrative_product_checked",
+        "confirmation": true,
+        "status": "registered; requires actual environment enablement, scoped backend, confirmation and receipt; not certified live"
+      },
+      {
+        "action": "member.renew",
+        "permission": "manage_members",
+        "rpc": "confirm_membership_with_receipt",
+        "confirmation": true,
+        "status": "registered; requires actual environment enablement, scoped backend, confirmation and receipt; not certified live"
+      }
+    ]
+  },
+  "directReads": [
+    "snoop_cash_today",
+    "snoop_cash_day",
+    "snoop_cash_openers_today",
+    "snoop_cash_period",
+    "snoop_catalog_search",
+    "snoop_genetics_information",
+    "snoop_member_requirements",
+    "snoop_inspect"
+  ],
+  "limits": [
+    "Human document/photo/signature workflows remain manual",
+    "Registered tools are not proof of complete end-to-end coverage",
+    "No production writes, deployment or REAL activation",
+    "Persistent learning must remain separately authorized",
+    "Current warehouse and dispensary operations must retain existing location-aware APIs"
+  ]
+}

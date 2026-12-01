@@ -14,11 +14,14 @@ import type { AccountAccess } from "../access-context.ts";
 import { voiceDestinationNames } from "./destinations.ts";
 import { actionDefinitions } from "./action-protocol.ts";
 import { madridToday } from "../member-administration.ts";
+import { gervisBrainPrompt } from "../gervis-snoop/brain.ts";
+import { gervisActionTools } from "../gervis-snoop/action-contract.ts";
 export function authorizeProposal(
   value: unknown,
   access: AccountAccess,
   vocabulary: CatalogVocabulary = EMPTY_CATALOG,
   declined: readonly string[] = [],
+  options: { preserveNewProductName?: boolean } = {},
 ) {
   const parsed = ConversationProposal.safeParse(value);
   if (!parsed.success)
@@ -40,7 +43,7 @@ export function authorizeProposal(
       };
     parsed.data.product.category = canonical;
   }
-  if (parsed.data.intent === "product" && parsed.data.product.name)
+  if (!options.preserveNewProductName && parsed.data.intent === "product" && parsed.data.product.name)
     parsed.data.product.name = canonicalGeneticOrProduct(parsed.data.product.name, vocabulary);
   if (parsed.data.intent === "search" && parsed.data.target === "products" && parsed.data.query)
     parsed.data.query =
@@ -121,6 +124,25 @@ export const proposalSchema = {
         },
       },
     },
+    surname_spelling: {
+      type: "object",
+      additionalProperties: false,
+      required: ["letters"],
+      properties: {
+        letters: {
+          type: "array",
+          items: {type:"string",description:"Exactly one explicitly spoken letter, not a word"},
+          minItems: 2,
+          maxItems: 60,
+        },
+      },
+      description: "GERVIS ONLY: replace the VOICE-OWNED surname on the active new-member form with letters EXPLICITLY spelled by the operator. Example M E C H A D => Mechad. Never invent letters or append to previous surname.",
+    },
+    email_correction: {
+      type: "string",
+      enum: ["remove_single_local_dot"],
+      description: "GERVIS ONLY: after the operator explicitly asks to remove the erroneous dot BEFORE @ from a previously VOICE-FILLED member email. Never use for domain dots, ambiguous positions, manual edits or without confirmation.",
+    },
     cash: {
       type: "object",
       additionalProperties: false,
@@ -146,6 +168,7 @@ export const proposalSchema = {
           "birth_date",
           "city",
           "phone",
+          "dni_number",
           "email",
           "address",
           "postal_code",
@@ -190,6 +213,7 @@ export function agentSettings(
   vocabulary: CatalogVocabulary = EMPTY_CATALOG,
   executionEnabled = false,
   walletEnabled = false,
+  gervisMode = false,
 ) {
   const settings = {
     type: "Settings",
@@ -205,10 +229,10 @@ export function agentSettings(
           type: "deepgram",
           version: "v2",
           model: "flux-general-multi",
-          // Use only the selected language. Advertising Spanish, Italian and
-          // English simultaneously caused unwanted code-switching and Spanish
-          // Flux TTS reading Italian text with a Spanish voice.
-          language_hints: [language],
+          // Gervis recognizes multilingual input, including names spoken in
+          // another language. The output voice and answer language remain fixed
+          // independently. Legacy Pilot retains its selected-language bias.
+          language_hints: gervisMode ? [...new Set([language, "es", "it", "en"])] : [language],
           // Confidence tuning, not a blanket delay. Keep the documented 5s silence backstop.
           eot_threshold: 0.85,
           eot_timeout_ms: 5000,
@@ -223,7 +247,7 @@ export function agentSettings(
           {
             name: "snoop_member_requirements",
             description:
-              "Before preparing a new member registration, read the actual club's required, optional and disabled fields. Ask only for missing required data, remember declined optional data and never ask for disabled fields. Human documents/signatures stay in the original manual flow. If registrationExecutionEligible is false, prepare only the existing form and explain the specific human input needed. Never claim registration completed from a draft.",
+              (gervisMode ? "Visible DNI/NIE number text may be dictated into the new-member draft; humanInput means final human review, NOT a disabled text field. Photos and signatures remain manual. " : "") + "Before preparing a new member registration, read the actual club's required, optional and disabled fields. Ask only for missing required data, remember declined optional data and never ask for disabled fields. Human documents/signatures stay in the original manual flow. If registrationExecutionEligible is false, prepare only the existing form and explain the specific human input needed. Never claim registration completed from a draft.",
             parameters: {
               type: "object",
               properties: {},
@@ -455,7 +479,7 @@ export function agentSettings(
           {
             name: "snoop_cash_period",
             description:
-              "Read actual authorized recorded receipts over an inclusive Europe/Madrid date interval, at most 366 calendar days. No opening balances, counted cash or invented payment methods. Use explicit ISO dates and clarify ambiguity. Admins may select a collaborator using only a reference returned by snoop_records_search collaborators; never guess an identity. Omit collaborator for the normal authorized club/own report.",
+              (gervisMode ? "For a spoken multi-day report, call ONCE, never navigate through days. Use last_days for a rolling inclusive period ending today, OR explicit from/to, never both. Speak the verified totals. " : "") + "Read actual authorized recorded receipts over an inclusive Europe/Madrid date interval, at most 366 calendar days. No opening balances, counted cash or invented payment methods. Use explicit ISO dates and clarify ambiguity. Admins may select a collaborator using only a reference returned by snoop_records_search collaborators; never guess an identity. Omit collaborator for the normal authorized club/own report.",
             parameters: {
               type: "object",
               additionalProperties: false,
@@ -463,8 +487,9 @@ export function agentSettings(
                 from: { type: "string", pattern: "^\\d{4}-\\d{2}-\\d{2}$" },
                 to: { type: "string", pattern: "^\\d{4}-\\d{2}-\\d{2}$" },
                 collaborator: { type: "string" },
+                ...(gervisMode ? {last_days:{type:"integer",minimum:1,maximum:366,description:"Inclusive count of Madrid calendar days ending today, alternative to from/to"}} : {}),
               },
-              required: ["from", "to"],
+              required: gervisMode ? [] : ["from", "to"],
             },
             defer_until_eot: true,
           },
@@ -510,11 +535,12 @@ export function agentSettings(
           {
             name: "snoop_cash_openers_today",
             description:
+              gervisMode ? "Read who opened the Caja on a requested Madrid calendar day (day YYYY-MM-DD); omit day only for today. Return verified authorized operators and timestamps. Do not navigate or calculate receipts." :
               "Read WHO opened the Caja today, using the current authenticated club's authorized shift ledger. Return only permitted operator names and exact opening timestamps. Read-only; no revenue calculations, no financial mutations. If none are available, say so instead of inventing a person. This is different from snoop_cash_today, which reads receipts.",
             parameters: {
               type: "object",
               additionalProperties: false,
-              properties: {},
+              properties: gervisMode ? {day:{type:"string",pattern:"^\\d{4}-\\d{2}-\\d{2}$",description:"Requested Madrid calendar day"}} : {},
               required: [],
             },
             defer_until_eot: true,
@@ -531,13 +557,12 @@ export function agentSettings(
             },
             defer_until_eot: true,
           },
-          {
+          ...(gervisMode ? gervisActionTools(walletEnabled) : [{
             name: "snoop_propose",
-            description:
-              "Open an authorized application screen or prepare a form. Await the actual application result; this tool never saves automatically.",
+            description: "Open an authorized application screen or prepare a form. Await the actual application result; this tool never saves automatically.",
             parameters: proposalSchema,
             defer_until_eot: true,
-          },
+          }]),
         ],
       },
       speak: {
@@ -564,5 +589,19 @@ export function agentSettings(
   settings.agent.think.prompt =
     `Current Europe/Madrid calendar date: ${madridToday()}. For any day other than today use snoop_cash_day with an explicit ISO calendar day; ask for clarification for ambiguous dates. Available navigation targets: ${voiceDestinationNames.join(", ")}. These targets only open existing screens and never imply that their forms were saved. ` +
     settings.agent.think.prompt;
+  // Gervis is a branch-isolated, opt-in alternative system prompt. It uses
+  // EXACTLY the existing Deepgram voice, provider, tools, authorizer, and
+  // manual confirmation protocol. No runtime change without the flag.
+  if (gervisMode) {
+    // Managed by Deepgram within the Standard tier; the legacy Pilot retains
+    // gpt-4o-mini. Validate actual model tool behavior in separate live tests.
+    settings.agent.think.provider.model = "gpt-4.1-mini";
+    settings.agent.think.prompt = gervisBrainPrompt({
+      language,
+      executionEnabled,
+      walletEnabled,
+      today: madridToday(),
+    }) + "\nNAME FIDELITY: the operator may pronounce names in a different language from the answer. Preserve a new personal or product name as dictated, never translate or approximate it to a familiar name. For existing records use verified lookup results; when ambiguous, request the missing letters, not the entire task again. Speech hints are not proof of identity. The selected answer language remains fixed.";
+  }
   return settings;
 }

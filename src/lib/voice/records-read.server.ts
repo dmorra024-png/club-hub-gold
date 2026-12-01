@@ -54,6 +54,7 @@ export async function voiceRecordsRead(
     access: AccountAccess;
     actor?: string;
     walletEnabled?: boolean;
+    includeProductPrices?: boolean;
     fetch?: typeof fetch;
   },
   input: unknown,
@@ -141,8 +142,9 @@ export async function voiceRecordsRead(
         : query.kind === "discounts"
           ? "member_discounts"
           : query.kind;
+  const projection = projections[query.kind] + (options.includeProductPrices && ["products","stock"].includes(query.kind) ? ",buy_price,sell_price" : "");
   const params = new URLSearchParams({
-    select: projections[query.kind],
+    select: projection,
     club_id: "eq." + access.clubId,
     limit: "7",
     order: "id",
@@ -214,7 +216,7 @@ export async function voiceRecordsRead(
     }
   }
   // Return only the requested projection, even if a malformed upstream sends more data.
-  const allowed = projections[query.kind].split(",");
+  const allowed = projection.split(",");
   const projected = rows
     .slice(0, 6)
     .map((r) =>
