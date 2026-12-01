@@ -13,7 +13,7 @@ try{
  mkdirSync(output,{recursive:true});
  for(const name of readdirSync(dist))if(/\.(?:js|mjs|wasm)$/.test(name))cpSync(join(dist,name),join(output,name));
  for(const name of ["LICENSE","LICENSE.txt","NOTICE"])if(existsSync(join(temp,"package",name)))cpSync(join(temp,"package",name),join(output,name));
- if(!existsSync(join(output,"transformers.web.min.js")))throw Error("Pinned browser bundle missing");
+ if(!existsSync(join(output,"transformers.min.js")))throw Error("Pinned self-contained browser bundle missing");
  if(!readdirSync(output).some(n=>n.endsWith(".wasm")))throw Error("Pinned WASM distribution missing");
  console.log("Prepared pinned local translator browser runtime.");
 }finally{rmSync(temp,{recursive:true,force:true});}

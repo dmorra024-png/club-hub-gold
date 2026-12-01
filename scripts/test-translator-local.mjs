@@ -21,6 +21,9 @@ try{
  for(const [label,provider] of [["Chromium",chromium],["WebKit",webkit]]){
   const browser=await provider.launch({headless:true});try{
    const context=await browser.newContext();const page=await context.newPage();
+   page.on("console",msg=>console.log(label+" browser: "+msg.text()));
+   page.on("pageerror",error=>console.error(label+" browser error: "+error.message));
+   page.on("requestfailed",req=>console.error(label+" request failed: "+new URL(req.url()).origin+new URL(req.url()).pathname+" "+req.failure()?.errorText));
    let afterPrepare=false,postPreparationRequests=[];
    await context.route("**/*",route=>{
     const u=new URL(route.request().url());
@@ -33,7 +36,7 @@ try{
     let sequence=0;
     window.callTranslator=(payload)=>new Promise((resolve,reject)=>{
      const id=++sequence,timeout=setTimeout(()=>reject(Error("translator timeout")),600000);
-     const cb=({data})=>{if(data.id!==id)return;if(data.type==="progress")return;clearTimeout(timeout);worker.removeEventListener("message",cb);data.type==="error"?reject(Error(data.code)):resolve(data.value)};
+     const cb=({data})=>{if(data.id!==id)return;if(data.type==="progress")return;clearTimeout(timeout);worker.removeEventListener("message",cb);data.type==="error"?reject(Error(data.code+" at "+(data.stage??"unknown"))):resolve(data.value)};
      worker.addEventListener("message",cb);worker.postMessage({...payload,id});
     });
     window.testAudio={};

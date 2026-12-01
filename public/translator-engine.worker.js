@@ -5,6 +5,7 @@ const nativeFetch=self.fetch.bind(self);
 const cacheName="snoop-translator-public-models-v1";
 let preparing=false,ready=false,busy=false,runtime,asr,preparedPair="";
 const models=new Map();
+let stage="idle";
 self.fetch=async (input,init)=>{
  const url=new URL(input instanceof Request?input.url:input,self.location.origin);
  const isAsset=url.origin===self.location.origin&&url.pathname.startsWith("/translator-runtime/");
@@ -30,14 +31,17 @@ async function prepare(id,a,b){
  if(!supported.has(a)||!supported.has(b)||a===b)throw Error("LANGUAGE_PAIR");
  preparing=true;
  try{
-  runtime??=await import("/translator-runtime/transformers.web.min.js");
+  stage="runtime_import";
+  runtime??=await import("/translator-runtime/transformers.min.js");
+  stage="runtime_configuration";
   runtime.env.allowLocalModels=false;runtime.env.useBrowserCache=true;
   runtime.env.backends.onnx.wasm.numThreads=1;
   runtime.env.backends.onnx.wasm.proxy=false;
   runtime.env.backends.onnx.wasm.wasmPaths=self.location.origin+"/translator-runtime/";
+  stage="speech_model";
   asr??=await load(id,"automatic-speech-recognition","Xenova/whisper-tiny");
   // Keep the memory footprint bounded. Prime model cache one direction at a time.
-  for(const key of directions(a,b)){const model=await load(id,"translation","Xenova/opus-mt-"+key);await model.dispose();}
+  for(const key of directions(a,b)){stage="translation_model_"+key;const model=await load(id,"translation","Xenova/opus-mt-"+key);await model.dispose();}
   preparedPair=pair(a,b);ready=true;
  }finally{preparing=false;}
 }
@@ -70,13 +74,19 @@ self.onmessage=async({data:m})=>{
  try{
   if(m.type==="prepare"){ready=false;await prepare(m.id,m.a,m.b);emit(m.id,"result");return;}
   if(m.type!=="translate"||!ready||preparedPair!==pair(m.a,m.b)||!(m.audio instanceof Float32Array)||m.audio.length<1600||m.audio.length>16*16000)throw Error("ENGINE_NOT_READY");
-  let source=m.forced;
+  stage="language_detection";
+ let source=m.forced;
   if(![m.a,m.b].includes(source))source=await languageOf(m.audio,m.a,m.b);
   const target=source===m.a?m.b:m.a;
-  const result=await asr(m.audio,{language:source,task:"transcribe",max_new_tokens:192});
+  stage="speech_recognition";
+ const result=await asr(m.audio,{language:source,task:"transcribe",max_new_tokens:192});
   const original=String(result?.text??"").trim();if(!original)throw Error("NO_SPEECH");
-  const translated=source==="en"||target==="en"?await translateStep(m.id,original,source,target):await translateStep(m.id,await translateStep(m.id,original,source,"en"),"en",target);
+  stage="text_translation";
+ const translated=source==="en"||target==="en"?await translateStep(m.id,original,source,target):await translateStep(m.id,await translateStep(m.id,original,source,"en"),"en",target);
   emit(m.id,"result",{value:{source,target,original,translated}});
- }catch(e){const code=String(e?.message||"");emit(m.id,"error",{code:/^[A-Z_]{3,48}$/.test(code)?code:"LOCAL_ENGINE_FAILED"});}
+ }catch(e){const code=String(e?.message||"");const safe=/^[A-Z_]{3,48}$/.test(code)?code:"LOCAL_ENGINE_FAILED";emit(m.id,"error",{code:safe,stage});
+ // Only public runtime/model preparation diagnostics, never conversation values.
+ if(m.type==="prepare")console.warn("Translator initialization stage:",stage,String(e?.message||"").slice(0,400));
+ }
  finally{busy=false;}
 };
