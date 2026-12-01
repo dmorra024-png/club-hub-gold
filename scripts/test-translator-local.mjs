@@ -17,6 +17,7 @@ const server=createServer((req,res)=>{
  res.end(readFileSync(file));
 });
 await new Promise(r=>server.listen(0,"127.0.0.1",r));const url="http://127.0.0.1:"+server.address().port;
+const failures=[];
 try{
  for(const [label,provider] of [["Chromium",chromium],["WebKit",webkit]]){
   const browser=await provider.launch({headless:true});try{
@@ -51,17 +52,27 @@ try{
    console.log(label+" preparing real public model files");
    await page.evaluate(()=>window.callTranslator({type:"prepare",a:"es",b:"en"}));
    afterPrepare=true;await context.setOffline(true);
-   for(const [source,target,expected] of [["es","en",/morning|hello|good/i],["en","es",/buenos|buen|hola/i]]){
-    const value=await page.evaluate(({source})=>window.callTranslator({type:"translate",a:"es",b:"en",forced:source,audio:window.testAudio[source]}),{source});
-    assert.equal(value.source,source);assert.equal(value.target,target);assert.match(value.translated,expected,JSON.stringify(value));
-    console.log(label+" OFFLINE "+source+" -> "+target+": "+JSON.stringify(value));
-   }
-   for(const source of ["es","en"]){
-    const value=await page.evaluate(source=>window.callTranslator({type:"translate",a:"es",b:"en",audio:window.testAudio[source]}),source);
-    assert.equal(value.source,source,"Automatic language identification failed");
+   const cases=[["es","en","Buenos días. ¿Cómo estás?",/buenos?\s+d[ií]as/i,/morning/i],["en","es","Good morning. How are you?",/good morning/i,/buenos?\s+d[ií]as/i]];
+   for(const [source,target,phrase,originalExpected,translatedExpected] of cases){
+    try{
+     const direct=await page.evaluate(({source,phrase})=>window.callTranslator({type:"translate_text",a:"es",b:"en",source,text:phrase}),{source,phrase});
+     console.log(label+" TEXT "+JSON.stringify(direct));
+     assert.equal(direct.target,target);assert.match(direct.translated,translatedExpected,JSON.stringify(direct));
+    }catch(error){failures.push(label+" text "+source+": "+error.message);}
+    for(const mode of ["forced","auto"]){
+     try{
+      const value=await page.evaluate(({source,mode})=>window.callTranslator({type:"translate",a:"es",b:"en",forced:mode==="forced"?source:undefined,audio:window.testAudio[source]}),{source,mode});
+      console.log(label+" OFFLINE "+mode+" "+source+" -> "+target+": "+JSON.stringify(value));
+      assert.equal(value.source,source);assert.equal(value.target,target);
+      assert.match(value.original,originalExpected,JSON.stringify(value));assert.match(value.translated,translatedExpected,JSON.stringify(value));
+     }catch(error){failures.push(label+" "+mode+" "+source+": "+error.message);}
+    }
    }
    assert.deepEqual(postPreparationRequests,[]);
-   console.log("PASS "+label+" local model recognition, bidirectional translation and automatic language routing offline.");
-  }finally{await browser.close();}
+   console.log(label+" completed real-model offline checks.");
+  }catch(error){failures.push(label+" initialization/privacy: "+error.message);}finally{await browser.close();}
  }
 }finally{await new Promise(r=>server.close(r));rmSync(folder,{recursive:true,force:true});}
+
+assert.deepEqual(failures,[],"Real-model failures:\n"+failures.join("\n"));
+console.log("PASS both browsers, both directions, text, forced and automatic speech offline.");
