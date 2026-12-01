@@ -106,7 +106,7 @@ const fake = `let providerCalls=0,authCalls=0,forbiddenCalls=0,tools=0,closeAtte
   p[1].addEventListener('message',e=>{if(typeof e.data==='string'){
    const m=JSON.parse(e.data);
    if(m.type==='Settings'){
-    const r=m.agent.listen.provider,s=JSON.stringify(m);if(m.agent.think.provider.model!=='${gervisMode ? "gpt-4.1-mini" : "gpt-4o-mini"}'||r.eot_threshold!==.85||r.eot_timeout_ms!==5000||!r.keyterms.includes('Amnesia Haze')||!r.keyterms.includes('Flores')||s.includes('${uid}')||s.includes('${club}')||s.includes('synthetic.authorized.token'))throw Error('Provider scope leaked');
+    const r=m.agent.listen.provider,s=JSON.stringify(m);if(m.agent.think.provider.model!=='${gervisMode ? "gpt-4.1-mini" : "gpt-4o-mini"}'||JSON.stringify(r.language_hints)!==JSON.stringify(${gervisMode ? "['it','es','en']" : "['it']"})||r.eot_threshold!==.85||r.eot_timeout_ms!==5000||!r.keyterms.includes('Amnesia Haze')||!r.keyterms.includes('Flores')||s.includes('${uid}')||s.includes('${club}')||s.includes('synthetic.authorized.token'))throw Error('Provider scope leaked');
     p[1].send(JSON.stringify({type:'SettingsApplied'}));
    }
    if(m.type==='FunctionCallResponse'){const r=JSON.parse(m.content);

@@ -229,10 +229,10 @@ export function agentSettings(
           type: "deepgram",
           version: "v2",
           model: "flux-general-multi",
-          // Use only the selected language. Advertising Spanish, Italian and
-          // English simultaneously caused unwanted code-switching and Spanish
-          // Flux TTS reading Italian text with a Spanish voice.
-          language_hints: [language],
+          // Gervis recognizes multilingual input, including names spoken in
+          // another language. The output voice and answer language remain fixed
+          // independently. Legacy Pilot retains its selected-language bias.
+          language_hints: gervisMode ? [...new Set([language, "es", "it", "en"])] : [language],
           // Confidence tuning, not a blanket delay. Keep the documented 5s silence backstop.
           eot_threshold: 0.85,
           eot_timeout_ms: 5000,
@@ -601,7 +601,7 @@ export function agentSettings(
       executionEnabled,
       walletEnabled,
       today: madridToday(),
-    });
+    }) + "\nNAME FIDELITY: the operator may pronounce names in a different language from the answer. Preserve a new personal or product name as dictated, never translate or approximate it to a familiar name. For existing records use verified lookup results; when ambiguous, request the missing letters, not the entire task again. Speech hints are not proof of identity. The selected answer language remains fixed.";
   }
   return settings;
 }

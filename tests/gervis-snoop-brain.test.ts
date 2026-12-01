@@ -16,7 +16,7 @@ test("Gervis capability vocabulary derives from existing registry, not made-up t
 test("Gervis is opt-in; existing Deepgram speech and read tools are unchanged, drafts use semantic tools", () => {
   const base = agentSettings("es", 16000);
   const gervis = agentSettings("es", 16000, undefined, false, false, true);
-  assert.deepEqual(gervis.agent.listen, base.agent.listen);
+  assert.deepEqual(gervis.agent.listen, {...base.agent.listen,provider:{...base.agent.listen.provider,language_hints:["es","it","en"]}});
   assert.deepEqual(gervis.agent.speak, base.agent.speak);
   assert.deepEqual(gervis.audio, base.audio);
   assert.equal(gervis.agent.think.functions.some(f=>f.name==="snoop_propose"),false);

@@ -106,6 +106,9 @@ export function DeepgramPilotVoice({
   }, []);
   const [consent, setConsent] = useState(false);
   const [lines, setLines] = useState<Entry[]>([]);
+  const [gervisSession,setGervisSession]=useState(false);
+  // Already-received session transcript only. No new storage or telemetry.
+  const lastHeard=[...lines].reverse().find(line=>line.role==="user");
   const [proposal, setProposal] = useState<ConversationProposalValue | null>(null);
   const [citations, setCitations] = useState<{ name: string; sources: string[] } | null>(null);
   const [verifiedCount, setVerifiedCount] = useState<number | null>(null);
@@ -316,6 +319,7 @@ export function DeepgramPilotVoice({
         }),
       );
       setLines([]);
+      setGervisSession(false);
       setProposal(null);
       setRunning(true);
       onPhaseChange?.("starting");
@@ -530,6 +534,7 @@ export function DeepgramPilotVoice({
               });
           } else if (message.type === "AppReady") {
             state.ready = true;
+            setGervisSession(message.gervis===true);
             const oldRequest = pendingExecution(
               window.sessionStorage,
               voiceOwner(auth.session!.user.id, accessRef.current.clubId!),
@@ -1295,6 +1300,11 @@ export function DeepgramPilotVoice({
         </details>
       )}
       {!running && verifiedCount !== null && <p>Categorie verificate: {verifiedCount}</p>}
+      {gervisSession && running && !compact && lastHeard && (
+        <p data-testid="gervis-last-heard" style={{fontSize:12,margin:"4px 0",overflowWrap:"anywhere"}}>
+          <b>{language==="es"?"Te he oído:":language==="it"?"Ho sentito:":"I heard:"}</b> {lastHeard.content}
+        </p>
+      )}
       <div
         hidden={compact}
         aria-live="polite"

@@ -464,7 +464,8 @@ export async function deepgramAppSocket(
         settings.agent.think.prompt +=
           " Restored dialogue is context, not a new command. Never replay tools from history; wait for a new user request. Conversation memory: " +
           JSON.stringify({ history, memory }) +
-          " Use only verified product and category labels. For a new category use intent category and target categories. Application results are authoritative: opened means a screen opened, prepared means draft fields only, and no data is saved unless a separate manual confirmation succeeds. Never describe an error or pending confirmation as success. Member details remain fictional unless privacy approval was explicitly enabled by the server.";
+          (gervisMode ? " New names must preserve the dictated spelling; existing record identities must come from verified lookups. Use the advertised semantic tools only, never construct legacy intent/target requests." : " Use only verified product and category labels. For a new category use intent category and target categories.") +
+          " Application results are authoritative: opened means a screen opened, prepared means draft fields only, and no data is saved unless a separate manual confirmation succeeds. Never describe an error or pending confirmation as success. Member details remain fictional unless privacy approval was explicitly enabled by the server.";
         const controller = new AbortController();
         connectionController = controller;
         const connectionDeadline = setTimeout(() => controller.abort(), 12000);
