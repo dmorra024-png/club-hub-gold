@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { ConversationProposal } from "../src/lib/snoop-conversation.ts";
 import { gervisTaskFeedback } from "../src/lib/gervis-snoop/task-feedback.ts";
+import { actionOutcome } from "../src/lib/voice/action-protocol.ts";
 
 const proposal = (intent:string,target:string|null) => ConversationProposal.parse({
   intent,target,member:{},product:{},query:null,declined:[],question:"",asking:null,
@@ -38,4 +39,20 @@ test("Gervis retains the rejection and does not invent a successful action",() =
   assert.equal(result.status,"rejected");
   assert.equal(result.ok,false);
   assert.match(result.next_step!,/changed screens/);
+});
+
+test("Gervis distinguishes skipped manual fields from an applied form patch", () => {
+  for (const [intent,target] of [["member","member_create"],["product","product_create"]] as const) {
+    const skipped=intent === "member" ? "email" : "sell_price";
+    const receipt=actionOutcome({type:"AppActionResult",id:"synthetic-manual-preserved",status:"prepared",applied:[],skipped:[skipped],code:"MANUAL_EDIT_PRESERVED"});
+    const result=gervisTaskFeedback(proposal(intent,target),receipt);
+    assert.deepEqual(result.applied,[]);
+    assert.deepEqual(result.skipped,[skipped]);
+    assert.match(result.next_step!,/No requested field was applied/i);
+    assert.match(result.next_step!,/manual/i);
+    assert.match(result.next_step!,/Do not claim/i);
+    const partial=gervisTaskFeedback(proposal(intent,target),{...receipt,applied:[intent === "member" ? "city" : "name"]});
+    assert.match(partial.next_step!,/Only the fields listed in applied/i);
+    assert.match(partial.next_step!,/skipped/i);
+  }
 });

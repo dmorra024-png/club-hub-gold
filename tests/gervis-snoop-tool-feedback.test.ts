@@ -36,3 +36,18 @@ test("Gervis never alters successful, malformed, or absent model tool results", 
     "untrusted",
   ]) assert.deepEqual(gervisToolFeedback(result),result);
 });
+
+test("Gervis preserves uncertain and persisted failure receipts instead of authorizing a blind retry", () => {
+  for (const receipt of [
+    {ok:false,status:"uncertain",persisted:false,code:"APP_RESULT_TIMEOUT"},
+    {ok:false,status:"uncertain",persisted:true,code:"APP_RESULT_TIMEOUT"},
+    {ok:false,status:"completed",persisted:true,code:"FOLLOWUP_FAILED"},
+  ]) {
+    const result=gervisToolFeedback(receipt) as Record<string,unknown>;
+    assert.equal(result.status,receipt.status);
+    assert.equal(result.persisted,receipt.persisted);
+    assert.equal(result.error_kind,"reconciliation");
+    assert.match(String(result.recovery),/Do not repeat/i);
+    assert.match(String(result.recovery),/authoritative/i);
+  }
+});
