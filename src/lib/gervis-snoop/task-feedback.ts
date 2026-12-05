@@ -35,6 +35,15 @@ export function gervisTaskFeedback(
         : "This step was not completed. Explain the real error, retain previous confirmed progress and ask for the next safe step.",
     };
   }
+  if (outcome.status === "prepared" && outcome.skipped?.length &&
+      ["member", "member_edit", "product", "administrative_draft", "cash_draft"].includes(proposal.intent)) {
+    return {
+      ...outcome,
+      next_step: outcome.applied?.length
+        ? "Only the fields listed in applied were updated in the form draft. Fields listed in skipped were NOT changed; preserve manual edits and do not claim those corrections succeeded. Keep the remaining draft and ask for manual review of the skipped fields. Nothing was saved."
+        : "No requested field was applied. Fields listed in skipped were preserved, including manual edits. Do not claim the requested correction succeeded or resend it blindly. Keep the draft and ask for manual review of the skipped fields. Nothing was saved.",
+    };
+  }
   if (proposal.intent === "search" && proposal.target === "members" && outcome.status === "opened") {
     return {...outcome, next_step: outcome.code === "MEMBER_AMBIGUOUS"
       ? "Multiple possible members were found. Ask the operator to choose in the existing member list; NEVER select a member by guess."
