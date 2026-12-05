@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { Upload, FileSpreadsheet, Loader2, Check, Download, ArrowLeft } from "lucide-react";
 import * as XLSX from "xlsx";
+import { csvRecord } from "@/lib/security/csv";
 
 export const Route = createFileRoute("/_authenticated/soci/importar")({
   component: ImportarSocios,
@@ -262,7 +263,7 @@ function ImportarSocios() {
     if (!result) return;
     const lines = ["fila,motivo,datos"];
     for (const s of result.skipped) {
-      lines.push(`${s.row},"${s.reason.replace(/"/g, '""')}","${JSON.stringify(s.data).replace(/"/g, '""')}"`);
+      lines.push(csvRecord([s.row, s.reason, JSON.stringify(s.data)]));
     }
     const blob = new Blob([lines.join("\n")], { type: "text/csv;charset=utf-8" });
     const url = URL.createObjectURL(blob);

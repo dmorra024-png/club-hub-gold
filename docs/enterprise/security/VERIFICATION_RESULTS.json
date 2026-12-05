@@ -1,0 +1,33 @@
+{
+  "sourceBase": "b8db6eb",
+  "data": "synthetic only",
+  "productionChanged": false,
+  "tests": [
+    {
+      "name": "existing import CSV handler / prior implementation",
+      "result": "EXPECTED FAIL",
+      "failure": "=1+1 was not marked as spreadsheet literal"
+    },
+    {
+      "name": "existing import CSV handler / hardened implementation",
+      "result": "PASS",
+      "cases": "8 dangerous prefixes and UTF-8/quotes/multiline preservation via XLSX parser"
+    },
+    {
+      "name": "TypeScript main and tests projects",
+      "result": "PASS"
+    },
+    {
+      "name": "backup/restore security fixture",
+      "result": "PASS",
+      "resultFile": "BACKUP_RESTORE_RESULTS.json"
+    }
+  ],
+  "notVerified": [
+    "Physical spreadsheet applications",
+    "Production Supabase backup",
+    "Supabase Auth/Storage restoration",
+    "Full latest production schema and binary objects",
+    "RGPD legal compliance"
+  ]
+}
