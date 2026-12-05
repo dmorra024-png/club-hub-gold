@@ -2925,3 +2925,74 @@ body.snoop-management-ui :is(.snoop-premium-sheet,.snoop-premium-drawer) :is(h1,
 body[data-snoop-keyboard="true"] .premium-shell.snoop-unified-shell .premium-main:not(.snoop-approved-home) {
   padding-bottom:calc(24px + var(--snoop-keyboard-inset,0px));
 }
+
+/* Enterprise visual preview — existing data and actions untouched.
+   Scoped to explicit build opt-in; no effects on Socio, Auth or platform admin. */
+.premium-shell.snoop-unified-shell.snoop-enterprise-preview{
+ --enterprise-edge:color-mix(in srgb,var(--snoop-border) 84%,var(--snoop-accent));
+ --enterprise-card:linear-gradient(145deg,color-mix(in srgb,var(--snoop-elevated) 42%,var(--snoop-panel)),var(--snoop-panel) 80%);
+ --snoop-ui-edge:var(--enterprise-edge);
+ --snoop-ui-surface:var(--enterprise-card);
+ --snoop-ui-shadow:0 6px 18px #00000014,inset 0 1px 0 color-mix(in srgb,var(--snoop-foreground) 7%,transparent);
+ --snoop-ui-icon-shadow:none;
+ background:radial-gradient(ellipse at 75% 0%,color-mix(in srgb,var(--snoop-electric) 9%,transparent),transparent 43%),var(--snoop-canvas)!important;
+}
+.premium-shell.snoop-enterprise-preview::before{display:none!important}
+.premium-shell.snoop-enterprise-preview .snoop-reference-waves{opacity:.13}
+.premium-shell.snoop-enterprise-preview .snoop-reference-waves-bottom{display:none}
+.premium-shell.snoop-enterprise-preview .premium-header-brand{filter:drop-shadow(0 0 4px color-mix(in srgb,var(--snoop-accent) 24%,transparent))}
+.premium-shell.snoop-enterprise-preview .premium-header-brand::after{display:none}
+.premium-shell.snoop-enterprise-preview .premium-topbar{height:76px!important}
+.premium-shell.snoop-enterprise-preview .premium-header-button{filter:none;min-height:44px}
+.premium-shell.snoop-enterprise-preview .premium-header-button svg{filter:none}
+.premium-shell.snoop-enterprise-preview .premium-main:not(.snoop-approved-home){padding-top:calc(94px + env(safe-area-inset-top,0px))}
+.premium-shell.snoop-enterprise-preview .premium-page-heading{margin-bottom:20px;padding-bottom:16px;border-color:var(--enterprise-edge)}
+.premium-shell.snoop-enterprise-preview .premium-page-heading h1{font-family:var(--font-body),system-ui,sans-serif;font-weight:650;letter-spacing:-.035em;font-size:clamp(23px,5.6vw,32px)}
+.premium-shell.snoop-enterprise-preview .premium-menu,.premium-shell.snoop-enterprise-preview .snoop-desktop-rail{background:var(--snoop-panel);border-color:var(--enterprise-edge);box-shadow:none}
+.premium-shell.snoop-enterprise-preview .premium-main.snoop-approved-home{padding-top:calc(94px + env(safe-area-inset-top,0px))!important}
+.premium-shell.snoop-enterprise-preview .snoop-approved-welcome{align-items:flex-start;text-align:left!important;margin:0 0 20px!important}
+.premium-shell.snoop-enterprise-preview .snoop-approved-welcome h1{font-family:var(--font-body),system-ui,sans-serif!important;font-size:clamp(19px,5.5vw,29px)!important;font-weight:650;text-align:left;letter-spacing:-.025em;text-transform:none;text-shadow:none;overflow-wrap:anywhere}
+.premium-shell.snoop-enterprise-preview .snoop-approved-welcome h1 span{text-shadow:none}
+.premium-shell.snoop-enterprise-preview .snoop-approved-cash{
+ display:grid;grid-template-columns:42px minmax(0,1fr) 36px;gap:12px;
+ justify-items:start;min-height:126px;margin:0 0 24px;padding:18px;
+ border:1px solid var(--enterprise-edge);border-radius:18px;
+ background:var(--enterprise-card);box-shadow:var(--snoop-ui-shadow);
+}
+.premium-shell.snoop-enterprise-preview .snoop-approved-cash::before,.premium-shell.snoop-enterprise-preview .snoop-approved-cash::after{display:none}
+.premium-shell.snoop-enterprise-preview .snoop-approved-cash-icon{width:42px;height:42px;min-height:0;border:0;border-radius:12px;background:color-mix(in srgb,var(--snoop-accent) 10%,var(--snoop-panel));filter:none}
+.premium-shell.snoop-enterprise-preview .snoop-approved-cash-icon svg{width:27px;height:27px}
+.premium-shell.snoop-enterprise-preview .snoop-approved-cash h2{font-family:var(--font-body),system-ui,sans-serif!important;font-size:13px!important;font-weight:550;letter-spacing:0;text-transform:none;color:var(--snoop-muted);white-space:normal;margin-bottom:6px}
+.premium-shell.snoop-enterprise-preview .snoop-approved-cash strong{font-family:"Snoop Cash",system-ui,sans-serif;font-size:clamp(23px,7vw,39px)!important;letter-spacing:-.035em;white-space:normal;overflow-wrap:anywhere}
+.premium-shell.snoop-enterprise-preview .snoop-approved-cash-trend{width:34px;height:34px;margin:0;filter:none;opacity:.7}
+.premium-shell.snoop-enterprise-preview .snoop-enterprise-quick-title{font:650 15px/1.3 var(--font-body),system-ui,sans-serif;color:var(--snoop-foreground);margin:0 0 12px}
+.premium-shell.snoop-enterprise-preview .snoop-approved-shortcuts{gap:9px;margin:0 0 24px}
+.premium-shell.snoop-enterprise-preview .snoop-approved-shortcuts:empty{display:none}
+.premium-shell.snoop-enterprise-preview .snoop-approved-shortcuts a{min-height:82px;padding:10px 4px;gap:8px;border:1px solid var(--enterprise-edge);border-radius:14px;background:var(--enterprise-card);box-shadow:none;font-family:var(--font-body),system-ui,sans-serif;font-size:clamp(10px,2.7vw,13px)}
+.premium-shell.snoop-enterprise-preview .snoop-approved-shortcuts a::after{display:none}
+.premium-shell.snoop-enterprise-preview .snoop-approved-shortcuts a .snoop-gold-icon{width:29px!important;height:29px!important;filter:none}
+.premium-shell.snoop-enterprise-preview .snoop-approved-shortcuts a:hover,.premium-shell.snoop-enterprise-preview .snoop-approved-shortcuts a:focus-visible{border-color:var(--snoop-accent)}
+.premium-shell.snoop-enterprise-preview .snoop-approved-activity .premium-activities{padding:14px;border:1px solid var(--enterprise-edge);border-radius:18px;background:var(--enterprise-card);box-shadow:var(--snoop-ui-shadow)}
+.premium-shell.snoop-enterprise-preview .snoop-approved-activity .premium-section-heading::before{display:none}
+.premium-shell.snoop-enterprise-preview .snoop-approved-activity .premium-section-heading h2{font-family:var(--font-body),system-ui,sans-serif!important;font-size:15px!important;font-weight:650;text-transform:none;white-space:normal;letter-spacing:-.025em}
+.premium-shell.snoop-enterprise-preview .snoop-approved-activity .premium-see-all{font:550 12px/1.2 var(--font-body),system-ui,sans-serif}
+.premium-shell.snoop-enterprise-preview .snoop-approved-activity .premium-activity-icon{border:0;background:color-mix(in srgb,var(--snoop-accent) 8%,var(--snoop-panel));box-shadow:none}
+.premium-shell.snoop-enterprise-preview .snoop-approved-activity .premium-activity-list li+li{border-color:var(--enterprise-edge)}
+.premium-shell.snoop-enterprise-preview .snoop-approved-activity .premium-activity-copy>span:first-child{font-family:var(--font-body),system-ui,sans-serif;font-size:13px;font-weight:550}
+.premium-shell.snoop-enterprise-preview .premium-bottom-nav{border-color:var(--enterprise-edge);background:var(--snoop-panel);box-shadow:0 -6px 24px #0002;border-radius:18px 18px 0 0}
+.premium-shell.snoop-enterprise-preview .premium-bottom-nav>:is(a,button):before{display:none}
+.premium-shell.snoop-enterprise-preview .premium-bottom-nav>:is(a,button){font-family:var(--font-body),system-ui,sans-serif;font-weight:550}
+.premium-shell.snoop-enterprise-preview .premium-bottom-nav .snoop-dock-icon{filter:none}
+.premium-shell.snoop-enterprise-preview .premium-bottom-nav>.premium-dock-voice>.snoop-approved-assistant-mark{transform:none;box-shadow:0 0 0 3px color-mix(in srgb,var(--snoop-accent) 14%,transparent),0 0 14px color-mix(in srgb,var(--snoop-electric) 19%,transparent)}
+.premium-shell.snoop-enterprise-preview .premium-bottom-nav>:is(a,button)[aria-current="page"]::after{box-shadow:none}
+@media(max-width:370px){.premium-shell.snoop-enterprise-preview .snoop-approved-cash{grid-template-columns:34px minmax(0,1fr) 28px;padding:13px;gap:8px}.premium-shell.snoop-enterprise-preview .snoop-approved-cash-icon{width:34px;height:34px}.premium-shell.snoop-enterprise-preview .snoop-approved-cash-trend{width:28px;height:28px}}
+@media(min-width:1024px){
+ .premium-shell.snoop-enterprise-preview .premium-main.snoop-approved-home{padding:104px 36px 60px!important;max-width:1180px}
+ .premium-shell.snoop-enterprise-preview .snoop-approved-cash{grid-template-columns:54px minmax(0,1fr) 44px;min-height:150px;max-width:none;padding:26px}
+ .premium-shell.snoop-enterprise-preview .snoop-approved-cash-icon{width:54px;height:54px}
+ .premium-shell.snoop-enterprise-preview .snoop-approved-shortcuts{max-width:none;gap:14px}
+ .premium-shell.snoop-enterprise-preview .snoop-approved-shortcuts a{min-height:106px;flex-direction:row;gap:14px;font-size:15px}
+ .premium-shell.snoop-enterprise-preview .snoop-approved-activity{max-width:none}
+ .premium-shell.snoop-enterprise-preview .snoop-approved-activity .premium-activities{padding:22px}
+ .premium-shell.snoop-enterprise-preview .premium-bottom-nav{border-radius:16px}
+}

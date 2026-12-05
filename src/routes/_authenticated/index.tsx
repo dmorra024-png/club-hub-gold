@@ -109,6 +109,7 @@ function Home() {
         </div>
         {canSeeCash&&cashError&&<button type="button" className="snoop-ref-retry" onClick={retryCash}>Reintentar</button>}
       </section>
+      {import.meta.env.VITE_SNOOP_DESIGN_PREVIEW==="true"&&(can("manage_members")||can("use_cash")||can("manage_products"))&&<h2 className="snoop-enterprise-quick-title">Accesos rápidos</h2>}
       <nav className="snoop-approved-shortcuts" aria-label="Accesos rápidos">
         {can("manage_members")&&<Link to="/soci"><SnoopGoldIcon kind="socios"/><span>Socios</span></Link>}
         {can("use_cash")&&<Link to="/soci/gestisci"><SnoopGoldIcon kind="pedidos"/><span>Pedidos</span></Link>}

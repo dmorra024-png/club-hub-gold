@@ -116,7 +116,7 @@ export function SnoopLayout({
   };
   return (
     <div
-      className={`premium-shell snoop-unified-shell ${home ? "premium-shell-home" : ""}`}
+      className={`premium-shell snoop-unified-shell ${home ? "premium-shell-home" : ""}${import.meta.env.VITE_SNOOP_DESIGN_PREVIEW==="true"?" snoop-enterprise-preview":""}`}
       data-keyboard-open={keyboard}
       data-menu-open={open}
     >
