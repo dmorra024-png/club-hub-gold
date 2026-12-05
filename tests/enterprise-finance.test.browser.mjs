@@ -14,7 +14,7 @@ test("Finanzas rendered component isolates club snapshots and distinguishes erro
  const stubs={
   "@tanstack/react-router":'export const createFileRoute=()=>x=>x;const nav=()=>{};export const useNavigate=()=>nav;',
   "@/components/SnoopLayout":'import React from "react";export function SnoopLayout(p){return React.createElement("main",null,React.createElement("h1",null,p.title),p.children)}',
-  "@/hooks/useVoiceToolPort":'export const useVoiceToolPort=()=>{};',
+  "@/hooks/useVoiceToolPort":'export const useVoiceToolPort=(name,port)=>{window.__refresh=port.refresh};',
   "@/hooks/useAuth":'import {useSyncExternalStore} from "react";export function useAuth(){return useSyncExternalStore(cb=>{window.__listeners.add(cb);return()=>window.__listeners.delete(cb)},()=>window.__auth)}',
   "@/integrations/supabase/client":'export const supabase={from(table){let club;const q={select(){return q},eq(k,v){if(k==="club_id")club=v;return q},order(){return q},limit(){return q},then(a,b){return window.__read(table,club).then(a,b)}};return q}};',
  };
@@ -40,8 +40,12 @@ test("Finanzas rendered component isolates club snapshots and distinguishes erro
    await page.getByRole('button',{name:'Contabilidad',exact:true}).click();
    await page.getByRole('status').filter({hasText:'Cargando resumen'}).waitFor();
    assert(!(await page.locator('body').innerText()).includes('0,00'));
-   await page.evaluate(()=>window.__switch('club-b','admin-b'));
+   await page.evaluate(()=>{window.__oldRefresh=window.__refresh;window.__switch('club-b','admin-b')});
    await page.waitForFunction(()=>window.__held.filter(q=>q.club==='club-b').length===3);
+   // A previous mutation's completion can still hold the old page port/closure.
+   // It must not invalidate an in-flight read for the newly authenticated scope.
+   await page.evaluate(()=>{void window.__oldRefresh()});
+   assert.equal(await page.evaluate(()=>window.__held.filter(q=>q.club==='club-a').length),3,'Stale A refresh must not launch reads or invalidate B');
    await page.evaluate(()=>window.__release('club-b','ready'));
    await page.getByText('23,00',{exact:false}).first().waitFor();
    await page.evaluate(()=>window.__release('club-a','ready'));
@@ -63,7 +67,7 @@ test("Finanzas rendered component isolates club snapshots and distinguishes erro
    assert.equal(await page.getByRole('alert').count(),0);
    assert.deepEqual(errors,[]);
    assert.equal(await page.evaluate(()=>window.__writes),0);
-   results.push({browser:name,result:'PASS',component:'actual Finanzas route',syntheticAuthAndData:true,fullAppStylingVerified:false,scopeSwitch:true,outOfOrder:true,errorNotZero:true,retry:true,writes:0});
+   results.push({browser:name,result:'PASS',component:'actual Finanzas route',syntheticAuthAndData:true,fullAppStylingVerified:false,scopeSwitch:true,outOfOrder:true,staleScopeRefresh:true,errorNotZero:true,retry:true,writes:0});
   }finally{await browser.close()}
  }
  await writeFile('docs/enterprise/finance/browser-results.json',JSON.stringify(results,null,2)+'\n');

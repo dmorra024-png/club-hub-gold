@@ -63,7 +63,7 @@ function Finanzas(){
  async function reload(){
   const clubId=access.clubId;
   const requestScope=scope;
-  if(!clubId||!requestScope)return;
+  if(!clubId||!requestScope||scopeRef.current!==requestScope)return;
   await reads.current.load(requestScope,async()=>{
    const [s,e,p]=await Promise.all([
     db.from("snoop_suppliers").select("id,name,contact,notes").eq("club_id",clubId).order("name").limit(500),

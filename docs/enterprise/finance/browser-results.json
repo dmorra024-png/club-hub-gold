@@ -7,6 +7,7 @@
     "fullAppStylingVerified": false,
     "scopeSwitch": true,
     "outOfOrder": true,
+    "staleScopeRefresh": true,
     "errorNotZero": true,
     "retry": true,
     "writes": 0
@@ -19,6 +20,7 @@
     "fullAppStylingVerified": false,
     "scopeSwitch": true,
     "outOfOrder": true,
+    "staleScopeRefresh": true,
     "errorNotZero": true,
     "retry": true,
     "writes": 0

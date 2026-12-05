@@ -28,6 +28,12 @@ npm run typecheck
 
 The browser test is intentionally a separate explicit command, outside the default `tests/*.test.mjs` unit-test glob. Install the project's pinned Chromium/WebKit browsers before running it. `TEST_WEBKIT_EXECUTABLE_PATH` can select an existing compatible WebKit installation.
 
+## Independent QA follow-up: stale refresh closure
+
+Independent AI/QA review found that an old async mutation completion could retain `reload()` from club A and invoke it after the active scope changed to B. The publish guard correctly hid A, but the coordinator's new A request could invalidate B and leave it loading. An initial active-scope check now rejects that obsolete closure **before** it can create a read generation.
+
+The component browser test retains the actual old `finance.page.refresh` port, starts B's suspended read, then invokes A's old port. Before the fix it fails (`6 !== 3` A requests); afterward it asserts no new A request is issued, B completes, and A's older response remains hidden. Both Chromium and WebKit pass. This uses synthetic auth/data and does not execute a financial mutation.
+
 ## Audited gaps, not completed features
 
 - Finanzas has no administrative CSV/PDF export or official ledger export; the page itself labels reconciliation/exports as future work. A follow-up should define authorized fields, period, cancellation handling, CSV formula-injection protection, truncation/pagination and privacy before implementation.
