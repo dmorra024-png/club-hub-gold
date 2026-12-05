@@ -1,0 +1,26 @@
+[
+  {
+    "browser": "samsung",
+    "result": "PASS",
+    "component": "actual Finanzas route",
+    "syntheticAuthAndData": true,
+    "fullAppStylingVerified": false,
+    "scopeSwitch": true,
+    "outOfOrder": true,
+    "errorNotZero": true,
+    "retry": true,
+    "writes": 0
+  },
+  {
+    "browser": "iphone-webkit",
+    "result": "PASS",
+    "component": "actual Finanzas route",
+    "syntheticAuthAndData": true,
+    "fullAppStylingVerified": false,
+    "scopeSwitch": true,
+    "outOfOrder": true,
+    "errorNotZero": true,
+    "retry": true,
+    "writes": 0
+  }
+]

@@ -2,9 +2,10 @@ import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { SnoopLayout } from "@/components/SnoopLayout";
 import { useAuth } from "@/hooks/useAuth";
 import { supabase } from "@/integrations/supabase/client";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ReceiptText, Truck, ChartNoAxesCombined, Plus, AlertTriangle } from "lucide-react";
 import { useVoiceToolPort } from "@/hooks/useVoiceToolPort";
+import { FinanceReadCoordinator, currentFinanceState, financeScope, type FinanceLoadState } from "@/lib/finance-load-state";
 
 export const Route = createFileRoute("/_authenticated/ajustes/finanzas")({
   component: Finanzas,
@@ -13,6 +14,7 @@ export const Route = createFileRoute("/_authenticated/ajustes/finanzas")({
 type Supplier = { id:string; name:string; contact:string; notes:string };
 type Expense = { id:string; category:string; description:string; amount_cents:number; payment_method:string; occurred_on:string; created_at:string; supplier_id:string|null; cancelled_at:string|null; cancel_reason:string|null };
 type Purchase = { id:string; supplier_id:string; reference:string; description:string; amount_cents:number; status:string; created_at:string };
+type FinanceData = { suppliers:Supplier[]; expenses:Expense[]; purchases:Purchase[] };
 type Tab = "gastos"|"proveedores"|"compras"|"contabilidad";
 const categories=[["alquiler","Alquiler"],["suministros","Suministros"],["personal","Personal"],["mantenimiento","Mantenimiento"],["compras","Compras"],["otros","Otros"]] as const;
 const euros=(n:number)=>new Intl.NumberFormat("es-ES",{style:"currency",currency:"EUR"}).format(n/100);
@@ -29,11 +31,18 @@ function Finanzas(){
  const {isAdmin,loading,access,user}=useAuth();
  const nav=useNavigate();
  const [tab,setTab]=useState<Tab>("gastos");
- const [suppliers,setSuppliers]=useState<Supplier[]>([]);
- const [expenses,setExpenses]=useState<Expense[]>([]);
- const [purchases,setPurchases]=useState<Purchase[]>([]);
+ const [snapshot,setSnapshot]=useState<FinanceLoadState<FinanceData>|null>(null);
+ const reads=useRef(new FinanceReadCoordinator<FinanceData>());
+ const scope=financeScope(user?.id,access.clubId,isAdmin);
+ const scopeRef=useRef(scope);
+ scopeRef.current=scope;
+ const current=currentFinanceState(snapshot,scope);
+ const suppliers=current?.status==="ready"?current.data.suppliers:[];
+ const expenses=current?.status==="ready"?current.data.expenses:[];
+ const purchases=current?.status==="ready"?current.data.purchases:[];
+ const loadingRows=!current||current.status==="loading";
+ const loadError=current?.status==="error"?current.error:"";
  const [busy,setBusy]=useState(false);
- const [loadingRows,setLoadingRows]=useState(true);
  const [error,setError]=useState("");
  const [notice,setNotice]=useState("");
  const [supplierName,setSupplierName]=useState("");
@@ -52,21 +61,24 @@ function Finanzas(){
  useVoiceToolPort("finance.page",{refresh:reload});
  useEffect(()=>{if(!loading&&!isAdmin) void nav({to:"/ajustes"});},[loading,isAdmin,nav]);
  async function reload(){
-  if(!access.clubId||!isAdmin)return;
-  setLoadingRows(true);
-  try {
+  const clubId=access.clubId;
+  const requestScope=scope;
+  if(!clubId||!requestScope)return;
+  await reads.current.load(requestScope,async()=>{
    const [s,e,p]=await Promise.all([
-    db.from("snoop_suppliers").select("id,name,contact,notes").eq("club_id",access.clubId).order("name").limit(500),
-    db.from("snoop_expenses").select("id,category,description,amount_cents,payment_method,occurred_on,created_at,supplier_id,cancelled_at,cancel_reason").eq("club_id",access.clubId).order("created_at",{ascending:false}).limit(500),
-    db.from("snoop_purchases").select("id,supplier_id,reference,description,amount_cents,status,created_at").eq("club_id",access.clubId).order("created_at",{ascending:false}).limit(500),
+    db.from("snoop_suppliers").select("id,name,contact,notes").eq("club_id",clubId).order("name").limit(500),
+    db.from("snoop_expenses").select("id,category,description,amount_cents,payment_method,occurred_on,created_at,supplier_id,cancelled_at,cancel_reason").eq("club_id",clubId).order("created_at",{ascending:false}).limit(500),
+    db.from("snoop_purchases").select("id,supplier_id,reference,description,amount_cents,status,created_at").eq("club_id",clubId).order("created_at",{ascending:false}).limit(500),
    ]);
-   const fail=s.error||e.error||p.error;
-   if(fail)throw Error("No se pudieron cargar Finanzas. Revisa los permisos o la instalación del módulo.");
-   setSuppliers(s.data??[]);setExpenses(e.data??[]);setPurchases(p.data??[]);
-  } catch(e){setError(e instanceof Error?e.message:"Error de conexión");}
-  finally{setLoadingRows(false);}
+   if(s.error||e.error||p.error)throw Error("FINANCE_READ_FAILED");
+   return {suppliers:s.data??[],expenses:e.data??[],purchases:p.data??[]};
+  },next=>{if(scopeRef.current===requestScope)setSnapshot(next);});
  }
- useEffect(()=>{if(isAdmin&&access.clubId)void reload();},[isAdmin,access.clubId]);
+ useEffect(()=>{
+  if(scope)void reload();
+  else reads.current.invalidate();
+  return ()=>reads.current.invalidate();
+ },[scope]);
  async function submit(write:()=>Promise<void>){
   if(busy||!access.clubId||!isAdmin)return;
   setBusy(true);setError("");setNotice("");
@@ -94,6 +106,7 @@ function Finanzas(){
       <Icon size={19} className="mx-auto mb-1 text-neon"/><span className="text-xs sm:text-sm">{label}</span>
     </button>)}
    </div>
+   {loadError&&<div role="alert" className="rounded-xl border border-destructive p-3 text-sm text-destructive"><p>{loadError}</p><button type="button" className={btn+" mt-2"} onClick={()=>void reload()}>Reintentar carga</button></div>}
    {error&&<p role="alert" className="rounded-xl border border-destructive p-3 text-sm text-destructive">{error}</p>}
    {notice&&<p role="status" className="rounded-xl border border-neon/30 p-3 text-sm">{notice}</p>}
    {tab==="proveedores"&&<section className="space-y-4">
@@ -108,7 +121,7 @@ function Finanzas(){
      <button className={btn} type="submit" disabled={busy}>Guardar proveedor</button>
     </form>
     <h2 className="font-display text-lg">Proveedores registrados</h2>
-    {loadingRows?<p>Cargando…</p>:suppliers.length===0?<p className="text-muted-foreground">No hay proveedores.</p>:suppliers.map(s=><div key={s.id} className="rounded-xl border border-neon/20 bg-card/40 p-3"><b>{s.name}</b><p className="text-sm text-muted-foreground">{s.contact}</p>{s.notes&&<p className="text-xs">{s.notes}</p>}</div>)}
+    {loadingRows?<p>Cargando…</p>:loadError?null:suppliers.length===0?<p className="text-muted-foreground">No hay proveedores.</p>:suppliers.map(s=><div key={s.id} className="rounded-xl border border-neon/20 bg-card/40 p-3"><b>{s.name}</b><p className="text-sm text-muted-foreground">{s.contact}</p>{s.notes&&<p className="text-xs">{s.notes}</p>}</div>)}
    </section>}
    {tab==="gastos"&&<section className="space-y-4">
     <form className="rounded-2xl border border-neon/25 bg-card/40 p-4 space-y-3" onSubmit={e=>{e.preventDefault();void submit(async()=>{
@@ -125,7 +138,7 @@ function Finanzas(){
      <button className={btn} disabled={busy} type="submit">Registrar gasto</button>
     </form>
     <h2 className="font-display text-lg">Historial de gastos</h2>
-    {loadingRows?<p>Cargando…</p>:expenses.length===0?<p className="text-muted-foreground">Sin gastos registrados.</p>:expenses.map(e=><div key={e.id} className="flex items-center justify-between gap-2 rounded-xl border border-neon/20 bg-card/40 p-3">
+    {loadingRows?<p>Cargando…</p>:loadError?null:expenses.length===0?<p className="text-muted-foreground">Sin gastos registrados.</p>:expenses.map(e=><div key={e.id} className="flex items-center justify-between gap-2 rounded-xl border border-neon/20 bg-card/40 p-3">
      <div><b>{e.description}</b><p className="text-xs text-muted-foreground">{e.category} · {name(e.supplier_id)} · {e.occurred_on} · {e.payment_method}{e.cancelled_at?" · ANULADO":""}</p>{!e.cancelled_at&&<button type="button" disabled={busy} className="mt-1 text-xs underline text-muted-foreground" onClick={()=>{const reason=window.prompt("Motivo de anulación (5-500 caracteres)");if(!reason||reason.trim().length<5||reason.length>500)return; if(!window.confirm("¿Anular este gasto? Se conservará el historial."))return;void submit(async()=>{const {error}=await db.rpc("snoop_cancel_expense",{p_id:e.id,p_reason:reason.trim()});if(error)throw Error("No se pudo anular el gasto");});}}>Anular con motivo</button>}</div><b className="whitespace-nowrap">{euros(e.amount_cents)}</b>
     </div>)}
    </section>}
@@ -143,17 +156,17 @@ function Finanzas(){
      <button type="submit" className={btn} disabled={busy||!suppliers.length}>Guardar compra pendiente</button>
     </form>
     <h2 className="font-display text-lg">Compras registradas</h2>
-    {loadingRows?<p>Cargando…</p>:purchases.length===0?<p className="text-muted-foreground">Sin compras registradas.</p>:purchases.map(p=><div key={p.id} className="flex items-center justify-between gap-2 rounded-xl border border-neon/20 bg-card/40 p-3">
+    {loadingRows?<p>Cargando…</p>:loadError?null:purchases.length===0?<p className="text-muted-foreground">Sin compras registradas.</p>:purchases.map(p=><div key={p.id} className="flex items-center justify-between gap-2 rounded-xl border border-neon/20 bg-card/40 p-3">
      <div><b>{p.description}</b><p className="text-xs text-muted-foreground">{name(p.supplier_id)} · {p.reference||"Sin referencia"} · {p.status}</p></div><b className="whitespace-nowrap">{euros(p.amount_cents)}</b>
     </div>)}
    </section>}
    {tab==="contabilidad"&&<section className="space-y-4">
     <p className="text-sm text-muted-foreground">Resumen administrativo de registros capturados en este módulo. No es un balance contable oficial ni incluye ingresos de Caja.</p>
-    <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+    {loadingRows?<p role="status">Cargando resumen…</p>:loadError?null:<div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
      <div className="rounded-xl border border-neon/25 bg-card/50 p-4"><p className="text-sm text-muted-foreground">Gastos pagados (declarados)</p><p className="font-display text-2xl">{euros(totalPaid)}</p></div>
      <div className="rounded-xl border border-neon/25 bg-card/50 p-4"><p className="text-sm text-muted-foreground">Gastos pendientes</p><p className="font-display text-2xl">{euros(totalDue)}</p></div>
      <div className="rounded-xl border border-neon/25 bg-card/50 p-4"><p className="text-sm text-muted-foreground">Compras registradas (no pagadas)</p><p className="font-display text-2xl">{euros(purchased)}</p></div>
-    </div>
+    </div>}
     <p className="text-xs text-muted-foreground">El cierre de Caja, el libro mayor, las exportaciones fiscales y las transferencias automáticas de stock requieren una conciliación posterior.</p>
    </section>}
   </div>
