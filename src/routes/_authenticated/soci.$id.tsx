@@ -1,3 +1,4 @@
+import { ImportedMemberReview } from "@/components/ImportedMemberReview";
 import { isMemberCardPath } from "@/lib/voice/application-ports";
 import { useVoiceToolPort } from "@/hooks/useVoiceToolPort";
 import { MemberDiscounts } from "@/components/MemberDiscounts";
@@ -37,6 +38,7 @@ type Plan = {
 type Member = {
   id: string;
   member_number: string;
+  registration_pending?: boolean;
   first_name: string;
   last_name: string;
   avalador_first_name: string | null;
@@ -61,7 +63,11 @@ function SocioDetail() {
   const nav = useNavigate();
   const location = useLocation();
   const memberCardVisible = isMemberCardPath(location.pathname);
-  const { isAdmin } = useAuth();
+  const { isAdmin, access, user } = useAuth();
+  const generation=useRef(0);
+  const [loadError,setLoadError]=useState(false);
+  const scope=access.clubId;
+  const [loadedFor,setLoadedFor]=useState("");
   const [member, setMember] = useState<Member | null>(null);
   const [plan, setPlan] = useState<Plan | null>(null);
   const [plans, setPlans] = useState<Plan[]>([]);
@@ -156,6 +162,7 @@ function SocioDetail() {
         email: form.email?.trim() || null,
       })
       .eq("id", member.id)
+      .eq("club_id", scope!)
       .select("id")
       .maybeSingle();
     setSavingEdit(false);
@@ -167,33 +174,42 @@ function SocioDetail() {
   }
 
   async function load() {
-    const { data: m } = await supabase.from("members").select("*").eq("id", id).maybeSingle();
-    if (!m) return;
-    setMember(m as any);
-    setNewPlanId((m as any).plan_id ?? "");
-    if ((m as any).plan_id) {
-      const { data: p } = await supabase
-        .from("membership_plans")
-        .select("*")
-        .eq("id", (m as any).plan_id)
-        .maybeSingle();
-      setPlan(p as any);
-    }
-    if ((m as any).dni_photo_path)
-      setDniUrl(await signedUrl((m as any).dni_photo_path).catch(() => ""));
-    if ((m as any).signature_path)
-      setSigUrl(await signedUrl((m as any).signature_path).catch(() => ""));
+    const version=++generation.current;
+    setLoadError(false);
+    if(!scope || !user?.id) return;
+    const { data: m, error } = await supabase.from("members").select("*").eq("club_id",scope).eq("id", id).maybeSingle();
+    if(version!==generation.current)return;
+    if(error || !m){setMember(null); setLoadError(true);return;}
+    const current=m as unknown as Member;
+    setMember(current);
+    setLoadedFor(user.id+scope);
+    setNewPlanId(current.plan_id ?? "");
+    setPlan(null);
+    setDniUrl("");
+    setSigUrl("");
+    const [plan,photo,signature]=await Promise.all([
+      current.plan_id ? supabase.from("membership_plans").select("*").eq("club_id",scope).eq("id",current.plan_id).maybeSingle():null,
+      current.dni_photo_path ? signedUrl(current.dni_photo_path).catch(()=>""):"",
+      current.signature_path ? signedUrl(current.signature_path).catch(()=>""):"",
+    ]);
+    if(version!==generation.current)return;
+    setPlan(plan?.data ?? null);
+    setDniUrl(photo);
+    setSigUrl(signature);
   }
   useEffect(() => {
-    load();
-    supabase
-      .from("membership_plans")
-      .select("*")
-      .eq("active", true)
-      .order("sort_order")
-      .then(({ data }) => setPlans((data as any) ?? []));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [id]);
+    setEditing(false);
+    setForm({});
+    setMember(null);
+    setPlans([]);
+    setPaymentOpen(false);
+    renewalRequest.current=null;
+    void load();
+    let live=true;
+    if(scope) void supabase.from("membership_plans").select("*").eq("club_id",scope)
+      .eq("active", true).order("sort_order").then(({data})=>{if(live)setPlans(data??[]);});
+    return ()=>{live=false;generation.current++;};
+  }, [id,scope,user?.id]);
 
   async function renew(confirmedCents?: number) {
     if (renewingRef.current || !navigator.onLine) return;
@@ -267,10 +283,10 @@ function SocioDetail() {
 
   if (location.pathname.endsWith("/pedido")) return <Outlet />;
 
-  if (!member) {
+  if (!member || member.id!==id || !scope || !user || loadedFor!==user.id+scope) {
     return (
       <SnoopLayout title="Socio">
-        <div className="text-muted-foreground">Cargando...</div>
+        {loadError ? <p role="alert">No se pudo consultar la ficha en este club. <button className="text-neon" onClick={()=>void load()}>Reintentar</button></p> : <div className="text-muted-foreground">Cargando...</div>}
       </SnoopLayout>
     );
   }
@@ -331,6 +347,8 @@ function SocioDetail() {
               </div>
             </div>
 
+            {!isAdult(member.birth_date) && <p role="alert" className="mt-4 text-sm text-destructive">Edad sin verificar. Corrige la fecha de nacimiento con el documento original.</p>}
+            {member.registration_pending && !editing && <ImportedMemberReview key={member.id} member={member} club={scope} onVerified={load}/>}
             {editing ? (
               <div className="mt-6 grid min-w-0 grid-cols-2 gap-3 [&>*]:min-w-0">
                 <EditField
@@ -390,7 +408,7 @@ function SocioDetail() {
               </div>
             ) : (
               <div className="grid min-w-0 grid-cols-2 md:grid-cols-3 gap-x-3 gap-y-5 mt-6 text-sm [&>*]:min-w-0">
-                <Stat label="F. nacimiento" value={member.birth_date} />
+                <Stat label="F. nacimiento" value={isAdult(member.birth_date)?member.birth_date:"Sin verificar"} />
                 <Stat label="Ciudad" value={member.city ?? "—"} />
                 <Stat label="Teléfono" value={member.phone ?? "—"} />
                 <Stat label="Email" value={member.email ?? "—"} />

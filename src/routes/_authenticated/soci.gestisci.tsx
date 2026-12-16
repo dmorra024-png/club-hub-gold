@@ -24,6 +24,8 @@ type Row = {
   first_name: string;
   last_name: string;
   dni_number: string;
+  email?:string|null;
+  registration_pending?:boolean;
   city: string | null;
   expires_at: string;
   plan?: { name: string } | null;
@@ -55,21 +57,34 @@ function GestisciSoci() {
   const rowsRef = useRef<Row[]>([]);
   rowsRef.current = rows;
 
+  const readVersion = useRef(0);
+  const [failed,setFailed]=useState(false);
+  const [limit,setLimit]=useState(60);
   async function load() {
+    const token=++readVersion.current;
     setLoading(true);
-    const { data } = await supabase
-      .from("members")
-      .select(
-        "id, member_number, first_name, last_name, dni_number, city, expires_at, plan:membership_plans!members_plan_id_fkey(name)",
-      )
-      .eq("club_id", routeContext.access.clubId!)
-      .order("member_number");
-    setRows((data as any) ?? []);
+    setFailed(false);
+    const all:Row[]=[];
+    const pageSize=500;
+    for(;;){
+      const {data,error}=await supabase.from("members").select(
+        "id, member_number, first_name, last_name, dni_number, email, city, expires_at, registration_pending, plan:membership_plans!members_plan_id_fkey(name)",
+      ).eq("club_id", routeContext.access.clubId!).order("member_number").range(all.length,all.length+pageSize-1);
+      if(token!==readVersion.current)return;
+      if(error||!data||(data.length && all.at(-1)?.id===data[data.length-1].id)){
+        setRows([]);setFailed(true);setLoading(false);return;
+      }
+      all.push(...data as unknown as Row[]);
+      if(data.length<pageSize)break;
+    }
+    setRows(all);
     setLoading(false);
   }
   useEffect(() => {
-    load();
-  }, []);
+    setRows([]);setRemoteVoiceMatches([]);setQ("");void load();
+    return ()=>{readVersion.current++;};
+  }, [routeContext.access.clubId,routeContext.user.id]);
+  useEffect(()=>setLimit(60),[q]);
 
   function openByMemberNumber(num: string) {
     const match = rowsRef.current.find((r) => r.member_number === num);
@@ -100,7 +115,7 @@ function GestisciSoci() {
     const norm = normalizeAdministrativeSearch;
     const tokens = norm(memberQuery).split(/\s+/).filter(Boolean);
     const local = rowsRef.current.filter((r) => {
-      const hay = norm(`${r.first_name} ${r.last_name}`);
+      const hay = norm(`${r.first_name} ${r.last_name} ${r.dni_number} ${r.email??""}`);
       return tokens.length > 0 && tokens.every((t) => hay.includes(t));
     });
     if (local.length === 1) {
@@ -185,7 +200,7 @@ function GestisciSoci() {
     const query = normalizeAdministrativeSearch(q);
     if (!query) return true;
     const haystack = normalizeAdministrativeSearch(
-      `${r.first_name} ${r.last_name} ${r.dni_number} ${r.member_number} ${r.city ?? ""}`,
+      `${r.first_name} ${r.last_name} ${r.dni_number} ${r.member_number} ${r.email??""} ${r.city ?? ""}`,
     );
     const tokens = query.split(/\s+/).filter(Boolean);
     return tokens.every((t) => haystack.includes(t));
@@ -228,7 +243,7 @@ function GestisciSoci() {
           </div>
         </section>
       )}
-      {loading ? (
+      {failed ? <p role="alert">No se pudo cargar el listado. <button className="text-neon" onClick={()=>void load()}>Reintentar</button></p> : loading ? (
         <div className="text-muted-foreground text-sm">Cargando...</div>
       ) : filtered.length === 0 ? (
         <div className="bg-card/60 border border-border rounded-2xl p-12 text-center">
@@ -236,7 +251,7 @@ function GestisciSoci() {
         </div>
       ) : (
         <div className="grid grid-cols-1 min-w-0 gap-3">
-          {filtered.map((r) => {
+          {filtered.slice(0,limit).map((r) => {
             const badge = expiryBadge(r.expires_at);
             return (
               <Link
@@ -258,6 +273,7 @@ function GestisciSoci() {
                       {r.first_name} {r.last_name}
                     </span>
                   </div>
+                  {r.registration_pending && <div className="text-xs text-primary">Verificación pendiente</div>}
                   <div className="text-xs text-muted-foreground truncate">
                     {r.dni_number}
                     {r.city && ` · ${r.city}`}
@@ -272,6 +288,7 @@ function GestisciSoci() {
               </Link>
             );
           })}
+          {filtered.length>limit && <button className="rounded-xl border border-border p-3" onClick={()=>setLimit(n=>n+60)}>Mostrar más · {filtered.length-limit} pendientes</button>}
         </div>
       )}
 

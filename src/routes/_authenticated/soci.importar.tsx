@@ -1,262 +1,110 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { SnoopLayout } from "@/components/SnoopLayout";
-import { useRef, useState } from "react";
+import { useRef, useState, useEffect } from "react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
-import { Upload, FileSpreadsheet, Loader2, Check, Download, ArrowLeft } from "lucide-react";
-import * as XLSX from "xlsx";
+import { Upload, FileSpreadsheet, Check, Download, ArrowLeft } from "lucide-react";
+
 import { csvRecord } from "@/lib/security/csv";
 
 export const Route = createFileRoute("/_authenticated/soci/importar")({
   component: ImportarSocios,
 });
 
-type FieldKey =
-  | "ignore"
-  | "full_name"
-  | "first_name"
-  | "last_name"
-  | "birth_date"
-  | "dni_number"
-  | "email"
-  | "phone"
-  | "city"
-  | "address"
-  | "postal_code";
+import { useAuth } from "@/hooks/useAuth";
+import { excludeExisting, FIELD_OPTIONS, guessMapping, parseMemberFile, previewMembers, type FieldKey, type Mapping, type ParsedFile, type Preview } from "@/lib/member-import";
 
-const FIELD_OPTIONS: Array<{ key: FieldKey; label: string }> = [
-  { key: "ignore", label: "— Ignorar —" },
-  { key: "full_name", label: "Nombre completo" },
-  { key: "first_name", label: "Nombre" },
-  { key: "last_name", label: "Apellidos" },
-  { key: "birth_date", label: "Fecha de nacimiento" },
-  { key: "dni_number", label: "DNI / NIE" },
-  { key: "email", label: "Email" },
-  { key: "phone", label: "Teléfono" },
-  { key: "city", label: "Ciudad" },
-  { key: "address", label: "Dirección" },
-  { key: "postal_code", label: "Código postal" },
-];
-
-function guessMapping(header: string): FieldKey {
-  const h = header.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim();
-  if (/(nombre completo|full.?name|nome completo)/.test(h)) return "full_name";
-  if (/(^nombre|first.?name|^nome$)/.test(h)) return "first_name";
-  if (/(apellid|last.?name|cognom|surname)/.test(h)) return "last_name";
-  if (/(nacim|birth|nascita|dob|fecha.*nac)/.test(h)) return "birth_date";
-  if (/(dni|nie|documento|document)/.test(h)) return "dni_number";
-  if (/(email|correo|e.?mail)/.test(h)) return "email";
-  if (/(tel|phone|movil|cell)/.test(h)) return "phone";
-  if (/(ciudad|city|citta|localidad)/.test(h)) return "city";
-  if (/(direcc|address|via|calle)/.test(h)) return "address";
-  if (/(cp|c\.p|postal|zip|codice postale)/.test(h)) return "postal_code";
-  return "ignore";
-}
-
-function parseDate(v: any): string | null {
-  if (v == null || v === "") return null;
-  if (v instanceof Date && !isNaN(v.getTime())) {
-    return v.toISOString().slice(0, 10);
-  }
-  if (typeof v === "number") {
-    // Excel serial date
-    const d = XLSX.SSF.parse_date_code(v);
-    if (d) {
-      return `${d.y.toString().padStart(4, "0")}-${d.m.toString().padStart(2, "0")}-${d.d.toString().padStart(2, "0")}`;
-    }
-  }
-  const s = String(v).trim();
-  // ISO yyyy-mm-dd
-  const iso = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
-  if (iso) return `${iso[1]}-${iso[2].padStart(2, "0")}-${iso[3].padStart(2, "0")}`;
-  // dd/mm/yyyy or dd-mm-yyyy
-  const eu = s.match(/^(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{2,4})/);
-  if (eu) {
-    let y = eu[3];
-    if (y.length === 2) y = (Number(y) > 30 ? "19" : "20") + y;
-    return `${y}-${eu[2].padStart(2, "0")}-${eu[1].padStart(2, "0")}`;
-  }
-  return null;
-}
-
-function cleanStr(v: any): string {
-  if (v == null) return "";
-  return String(v).trim();
-}
-
-type ParsedFile = {
-  headers: string[];
-  rows: Record<string, any>[];
-};
-
-type ImportResult = {
-  ok: number;
-  skipped: Array<{ row: number; reason: string; data: Record<string, any> }>;
-};
+type Batch = {request_id:string;created_at:string;quantity:number};
+type Review = Preview & {club:string;request:string};
 
 function ImportarSocios() {
+  const {access, can, accessError} = useAuth();
+  const club = access.clubId;
+  if (!club || !can("manage_members") || accessError) {
+    return <SnoopLayout title="Importar socios"><p role="alert">No se puede importar con esta cuenta.</p></SnoopLayout>;
+  }
+  return <ClubImport key={club} club={club}/>;
+}
+
+function ClubImport({club}:{club:string}) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [step, setStep] = useState<1 | 2 | 3>(1);
   const [parsed, setParsed] = useState<ParsedFile | null>(null);
-  const [mapping, setMapping] = useState<Record<string, FieldKey>>({});
+  const [mapping, setMapping] = useState<Mapping>({});
   const [busy, setBusy] = useState(false);
-  const [progress, setProgress] = useState({ done: 0, total: 0 });
-  const [result, setResult] = useState<ImportResult | null>(null);
+  const [review,setReview]=useState<Review|null>(null);
+  const [result,setResult]=useState<{ok:number;skipped:Preview["skipped"]}|null>(null);
+  const [history,setHistory]=useState<Batch[]>([]);
+  const [historyError,setHistoryError]=useState(false);
+  const [error,setError]=useState("");
+  const lock=useRef(false);
+  const sequence=useRef(0);
 
-  async function handleFile(file: File) {
-    try {
-      const buf = await file.arrayBuffer();
-      const wb = XLSX.read(buf, { type: "array", cellDates: true });
-      const ws = wb.Sheets[wb.SheetNames[0]];
-      const rows = XLSX.utils.sheet_to_json<Record<string, any>>(ws, { defval: "", raw: false });
-      if (rows.length === 0) {
-        toast.error("El archivo está vacío");
-        return;
-      }
-      const headers = Object.keys(rows[0]);
-      const map: Record<string, FieldKey> = {};
-      for (const h of headers) map[h] = guessMapping(h);
-      setParsed({ headers, rows });
-      setMapping(map);
+  async function rpc(action:string,request?:string,rows?:unknown) {
+    const {data,error}=await (supabase as any).rpc("snoop_member_import",{p_action:action,p_club:club,p_request:request??null,p_rows:rows??null});
+    if(error){
+      if(error.code==="42501") throw Error("No tienes permiso para esta operación en el club.");
+      if(error.code==="23505") throw Error("El lote o un documento ya existe. Vuelve a verificar los datos.");
+      if(error.code==="23503"||error.code==="23514") throw Error(action==="undo"?"Hay fichas modificadas o vinculadas. No se ha eliminado ninguna.":"Revisa las fechas, el documento y la edad.");
+      throw Error("No se pudo confirmar la operación. Revisa el historial antes de reintentar.");
+    }
+    return data;
+  }
+
+  async function loadHistory(){
+    const token=++sequence.current;
+    try{
+      const data=await rpc("history");
+      if(!Array.isArray(data)) throw Error();
+      if(token===sequence.current){setHistory(data);setHistoryError(false);}
+    }catch{if(token===sequence.current)setHistoryError(true);}
+  }
+  useEffect(()=>{void loadHistory();return ()=>{sequence.current++;};},[club]);
+
+  async function once(task:()=>Promise<void>){
+    if(lock.current)return;
+    lock.current=true;setBusy(true);setError("");
+    try{await task();}catch(e){setError(e instanceof Error?e.message:"No se pudo completar la operación.");}
+    finally{lock.current=false;setBusy(false);}
+  }
+  function handleFile(file:File){
+    return once(async()=>{
+      if(file.size>8*1024*1024 || !/\.(xlsx?|csv)$/i.test(file.name)) throw Error("Usa CSV, XLS o XLSX de hasta 8 MB.");
+      const parsed=parseMemberFile(await file.arrayBuffer());
+      setParsed(parsed);setMapping(Object.fromEntries(parsed.headers.map(h=>[h,guessMapping(h)])));
       setStep(2);
-    } catch (e: any) {
-      toast.error("No se pudo leer el archivo: " + e.message);
-    }
-  }
-
-  function onDrop(e: React.DragEvent) {
-    e.preventDefault();
-    const f = e.dataTransfer.files?.[0];
-    if (f) handleFile(f);
-  }
-
-  async function runImport() {
-    if (!parsed) return;
-    const { getCurrentClubId } = await import("@/lib/club");
-    const clubId = await getCurrentClubId();
-    if (!clubId) {
-      toast.error("Sin club asignado");
-      return;
-    }
-
-    const usedFields = new Set(Object.values(mapping));
-    const hasName =
-      usedFields.has("full_name") || (usedFields.has("first_name") && usedFields.has("last_name"));
-    if (!hasName) {
-      toast.error("Mapea al menos 'Nombre completo' o 'Nombre' + 'Apellidos'");
-      return;
-    }
-    if (!usedFields.has("dni_number")) {
-      toast.error("Debes mapear la columna del DNI / NIE");
-      return;
-    }
-
-    setBusy(true);
-    setStep(3);
-    const skipped: ImportResult["skipped"] = [];
-    let ok = 0;
-    const seenDni = new Set<string>();
-    setProgress({ done: 0, total: parsed.rows.length });
-
-    // Build rows to insert
-    const toInsert: any[] = [];
-    parsed.rows.forEach((row, idx) => {
-      const rec: Record<string, string> = {};
-      for (const [col, field] of Object.entries(mapping)) {
-        if (field === "ignore") continue;
-        const raw = row[col];
-        if (field === "birth_date") {
-          const d = parseDate(raw);
-          if (d) rec.birth_date = d;
-        } else {
-          rec[field] = cleanStr(raw);
-        }
-      }
-      // Handle full_name split
-      if (rec.full_name && (!rec.first_name || !rec.last_name)) {
-        const parts = rec.full_name.split(/\s+/).filter(Boolean);
-        if (parts.length >= 2) {
-          rec.first_name = rec.first_name || parts[0];
-          rec.last_name = rec.last_name || parts.slice(1).join(" ");
-        } else if (parts.length === 1) {
-          rec.first_name = rec.first_name || parts[0];
-          rec.last_name = rec.last_name || "-";
-        }
-      }
-      delete rec.full_name;
-
-      if (!rec.first_name || !rec.last_name) {
-        skipped.push({ row: idx + 2, reason: "Falta nombre o apellidos", data: row });
-        return;
-      }
-      const dni = (rec.dni_number || "").replace(/\s+/g, "").toUpperCase();
-      if (!dni) {
-        skipped.push({ row: idx + 2, reason: "Falta DNI / NIE", data: row });
-        return;
-      }
-      if (seenDni.has(dni)) {
-        skipped.push({ row: idx + 2, reason: "DNI duplicado en el archivo", data: row });
-        return;
-      }
-      seenDni.add(dni);
-
-      const today = new Date().toISOString().slice(0, 10);
-      const expires = new Date(Date.now() + 365 * 86400000).toISOString().slice(0, 10);
-
-      toInsert.push({
-        _row: idx + 2,
-        _raw: row,
-        payload: {
-          club_id: clubId,
-          first_name: rec.first_name.trim(),
-          last_name: rec.last_name.trim(),
-          birth_date: rec.birth_date || "1900-01-01",
-          dni_number: dni,
-          email: rec.email?.toLowerCase() || null,
-          phone: rec.phone || null,
-          city: rec.city || null,
-          address: rec.address || null,
-          postal_code: rec.postal_code || null,
-          dni_photo_path: "",
-          signature_path: "",
-          contract_version: "",
-          joined_at: today,
-          expires_at: expires,
-          imported_at: new Date().toISOString(),
-        },
-      });
     });
-
-    // Insert in batches
-    const BATCH = 25;
-    for (let i = 0; i < toInsert.length; i += BATCH) {
-      const chunk = toInsert.slice(i, i + BATCH);
-      // Try batch insert first
-      const { error } = await supabase.from("members").insert(chunk.map((c) => c.payload));
-      if (error) {
-        // Fallback: one-by-one to capture per-row errors
-        for (const c of chunk) {
-          const { error: e2 } = await supabase.from("members").insert(c.payload);
-          if (e2) {
-            const reason = /duplicate|unique/i.test(e2.message)
-              ? "DNI ya existe en la base de datos"
-              : e2.message;
-            skipped.push({ row: c._row, reason, data: c._raw });
-          } else {
-            ok++;
-          }
-          setProgress((p) => ({ ...p, done: p.done + 1 }));
-        }
-      } else {
-        ok += chunk.length;
-        setProgress((p) => ({ ...p, done: p.done + chunk.length }));
-      }
-    }
-
-    setResult({ ok, skipped });
-    setBusy(false);
-    if (ok > 0) toast.success(`${ok} socios importados`);
-    if (skipped.length > 0) toast.warning(`${skipped.length} filas saltadas`);
+  }
+  function onDrop(e:React.DragEvent){
+    e.preventDefault();
+    const file=e.dataTransfer.files[0];if(file)void handleFile(file);
+  }
+  function verify(){
+    return once(async()=>{
+      if(!parsed)return;
+      const preview=previewMembers(parsed,mapping);
+      const existing=await rpc("check",undefined,preview.accepted.map(r=>r.payload.dni_number));
+      if(!Array.isArray(existing)||!existing.every(v=>typeof v==="string")) throw Error("No se pudieron verificar los duplicados.");
+      setReview({...excludeExisting(preview,existing),club,request:crypto.randomUUID()});
+    });
+  }
+  function runImport(){
+    return once(async()=>{
+      if(!review || review.club!==club || !review.accepted.length)return;
+      const receipt=await rpc("import",review.request,review.accepted.map(r=>r.payload));
+      if(receipt?.request_id!==review.request || receipt.inserted!==review.accepted.length) throw Error("Resultado sin confirmar. Revisa el historial.");
+      setResult({ok:receipt.inserted,skipped:review.skipped});setStep(3);
+      setParsed(null);setReview(null);
+      await loadHistory();
+    });
+  }
+  function undo(batch:Batch){
+    if(!window.confirm(`¿Deshacer la importación de ${batch.quantity} socios? Solo se eliminarán las fichas intactas de este lote. Si alguna ha cambiado, se conservará el lote completo.`))return;
+    return once(async()=>{
+      const receipt=await rpc("undo",batch.request_id);
+      if(receipt?.request_id!==batch.request_id||receipt.undone!==batch.quantity)throw Error("Restauración sin confirmar. Comprueba el historial.");
+      reset();await loadHistory();toast.success("Importación deshecha.");
+    });
   }
 
   function downloadErrorLog() {
@@ -279,7 +127,7 @@ function ImportarSocios() {
     setParsed(null);
     setMapping({});
     setResult(null);
-    setProgress({ done: 0, total: 0 });
+    setReview(null);setError("");
     if (inputRef.current) inputRef.current.value = "";
   }
 
@@ -293,8 +141,17 @@ function ImportarSocios() {
           <ArrowLeft className="w-3 h-3" /> Volver
         </Link>
 
+        {error && <p role="alert" className="mb-4 rounded-lg border border-destructive/50 bg-destructive/10 p-3 text-sm">{error}</p>}
+        {step!==2 && historyError && <p role="alert" className="mb-4 text-sm">No se pudo cargar el historial. <button className="text-neon" onClick={()=>void loadHistory()}>Reintentar</button></p>}
+        {step!==2 && history.length>0 && <section aria-label="Últimas importaciones" className="mb-5 space-y-3 rounded-xl border border-border bg-card p-4">
+          <h2 className="font-semibold">Últimas importaciones</h2>
+          {history.map(b=><div className="flex flex-wrap items-center justify-between gap-3 text-sm" key={b.request_id}>
+            <span>{new Date(b.created_at).toLocaleString("es-ES")} · {b.quantity} socios</span>
+            <button disabled={busy} className="rounded-lg border border-border px-3 py-2 text-neon" onClick={()=>undo(b)}>Deshacer lote</button>
+          </div>)}
+        </section>}
         {/* Stepper */}
-        <div className="flex items-center gap-2 mb-6 text-[10px] uppercase tracking-[0.25em]">
+        <div className="flex items-center flex-wrap gap-2 mb-6 text-xs font-medium">
           {["Subir archivo", "Mapear columnas", "Importar"].map((label, i) => {
             const n = (i + 1) as 1 | 2 | 3;
             const active = step === n;
@@ -321,6 +178,7 @@ function ImportarSocios() {
 
         {step === 1 && (
           <div
+            role="button" tabIndex={0} onKeyDown={e=>{if(e.key==="Enter" || e.key===" "){e.preventDefault();inputRef.current?.click();}}}
             onDragOver={(e) => e.preventDefault()}
             onDrop={onDrop}
             className="rounded-2xl border-2 border-dashed border-neon/30 bg-card/40 backdrop-blur p-10 md:p-16 text-center hover:border-neon/60 transition cursor-pointer"
@@ -333,7 +191,7 @@ function ImportarSocios() {
               className="hidden"
               onChange={(e) => {
                 const f = e.target.files?.[0];
-                if (f) handleFile(f);
+                if (f) void handleFile(f); e.target.value="";
               }}
             />
             <div className="w-16 h-16 mx-auto rounded-full border border-neon/40 flex items-center justify-center mb-4">
@@ -359,7 +217,7 @@ function ImportarSocios() {
                 </div>
               </div>
 
-              <div className="text-[11px] uppercase tracking-[0.25em] text-neon-dim mb-3">Anteprima (5 filas)</div>
+              <div className="text-[11px] uppercase tracking-[0.25em] text-neon-dim mb-3">Muestra del archivo</div>
               <div className="overflow-x-auto rounded-lg border border-neon/15">
                 <table className="min-w-full text-xs">
                   <thead className="bg-card/80">
@@ -395,10 +253,10 @@ function ImportarSocios() {
                       <div className="text-xs text-muted-foreground uppercase tracking-widest">Columna</div>
                       <div className="text-sm text-foreground truncate">{h}</div>
                     </div>
-                    <select
+                    <select aria-label={`Asignar ${h}`} disabled={busy || !!review}
                       value={mapping[h]}
                       onChange={(e) => setMapping((m) => ({ ...m, [h]: e.target.value as FieldKey }))}
-                      className="bg-input border border-neon/25 rounded-lg px-3 py-2 text-sm text-foreground focus:border-neon focus:outline-none"
+                      className="min-w-0 max-w-[60%] bg-input border border-neon/25 rounded-lg px-3 py-2 text-sm text-foreground focus:border-neon focus:outline-none"
                     >
                       {FIELD_OPTIONS.map((o) => (
                         <option key={o.key} value={o.key}>
@@ -411,44 +269,33 @@ function ImportarSocios() {
               </div>
               <div className="mt-4 text-[11px] text-muted-foreground">
                 Obligatorio: <strong className="text-foreground">Nombre completo</strong> (o Nombre + Apellidos) y{" "}
-                <strong className="text-foreground">DNI / NIE</strong>. Los duplicados se saltarán automáticamente.
+                <strong className="text-foreground">DNI, nacimiento y vencimiento</strong>. Fechas DD/MM/AAAA o AAAA-MM-DD. Los duplicados, los menores y las cuotas caducadas quedan fuera del lote.
               </div>
             </div>
 
-            <div className="flex justify-between">
-              <button
-                onClick={reset}
-                className="px-4 py-2 rounded-lg border border-neon/25 text-sm text-muted-foreground hover:text-neon hover:border-neon/60"
-              >
-                Cancelar
-              </button>
-              <button
-                onClick={runImport}
-                disabled={busy}
-                className="flex items-center gap-2 px-6 py-2.5 rounded-lg bg-gradient-neon text-primary-foreground font-display uppercase tracking-[0.2em] text-xs glow-neon disabled:opacity-50"
-              >
-                Confirmar e importar
+            {review && <section className="space-y-3 rounded-2xl border border-border bg-card p-4" aria-live="polite">
+              <h2 className="font-display text-lg">Revisión del lote</h2>
+              <p>{review.accepted.length} listos · {review.skipped.length} excluidos</p>
+              <p className="text-sm text-muted-foreground">Se conservarán los vencimientos originales. El acceso queda pendiente de comprobar el documento y la firma. No se cobra ninguna cuota.</p>
+              {review.accepted.length>0&&<div className="max-h-60 overflow-auto"><table className="w-full text-left text-sm whitespace-nowrap">
+                <thead><tr>{["Fila","Socio","Documento","Nacimiento","Vencimiento"].map(h=><th key={h} className="p-2">{h}</th>)}</tr></thead>
+                <tbody>{review.accepted.map(({row,payload:r})=><tr key={row} className="border-t border-border"><td className="p-2">{row}</td><td className="p-2">{r.first_name} {r.last_name}</td><td className="p-2">{r.dni_number}</td><td className="p-2">{r.birth_date}</td><td className="p-2">{r.expires_at}</td></tr>)}</tbody>
+              </table></div>}
+              {review.skipped.length>0&&<ul className="max-h-40 overflow-auto text-sm">{review.skipped.map(({row,reason})=><li key={row}>Fila {row} · {reason}</li>)}</ul>}
+            </section>}
+            <div className="flex flex-wrap justify-between gap-3">
+              <button onClick={reset} disabled={busy} className="rounded-lg border border-border px-4 py-2 text-sm">Cancelar</button>
+              {review && <button className="px-3 text-sm text-neon" disabled={busy} onClick={()=>setReview(null)}>Editar columnas</button>}
+              <button disabled={busy || review?.accepted.length===0} onClick={review?runImport:verify} className="rounded-lg bg-gradient-neon text-primary-foreground px-5 py-3 font-semibold disabled:opacity-50">
+                {busy?"Comprobando…":review?`Confirmar e importar (${review.accepted.length})`:"Verificar y previsualizar"}
               </button>
             </div>
           </div>
         )}
 
         {step === 3 && (
-          <div className="rounded-2xl border border-neon/25 bg-card/60 backdrop-blur p-6 md:p-8">
-            {busy ? (
-              <div className="flex flex-col items-center py-8">
-                <Loader2 className="w-8 h-8 text-neon animate-spin mb-4" />
-                <div className="text-sm text-foreground mb-2">
-                  Importando {progress.done} / {progress.total}
-                </div>
-                <div className="w-full max-w-md h-2 rounded-full bg-neon/10 overflow-hidden">
-                  <div
-                    className="h-full bg-gradient-neon transition-all"
-                    style={{ width: `${progress.total ? (progress.done / progress.total) * 100 : 0}%` }}
-                  />
-                </div>
-              </div>
-            ) : result ? (
+          <div className="rounded-2xl border border-border bg-card p-5">
+            {result ? (
               <div className="space-y-6">
                 <div className="grid md:grid-cols-2 gap-4">
                   <div className="rounded-xl border border-neon/40 bg-neon/5 p-5">

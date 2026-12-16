@@ -322,6 +322,8 @@ export type Database = {
           expires_at: string
           first_name: string
           id: string
+          imported_at: string | null
+          registration_pending: boolean
           joined_at: string
           last_name: string
           member_number: string
@@ -347,6 +349,8 @@ export type Database = {
           expires_at: string
           first_name: string
           id?: string
+          imported_at?: string | null
+          registration_pending?: boolean
           joined_at?: string
           last_name: string
           member_number?: string
@@ -372,6 +376,8 @@ export type Database = {
           expires_at?: string
           first_name?: string
           id?: string
+          imported_at?: string | null
+          registration_pending?: boolean
           joined_at?: string
           last_name?: string
           member_number?: string
@@ -809,6 +815,10 @@ export type Database = {
         Args: { target: string; permission?: Database["public"]["Enums"]["app_permission"] }
         Returns: boolean
       }
+      snoop_member_import: { Args: { p_action: string; p_club: string; p_request?: string | null; p_rows?: Json }; Returns: Json }
+      snoop_record_access: { Args: { p_member: string; p_request: string; p_document: string }; Returns: Json }
+      snoop_access_totals: { Args: Record<PropertyKey, never>; Returns: Json }
+      snoop_confirm_import: { Args: { p_member: string; p_birth: string; p_document: string; p_version: string }; Returns: string }
       snoop_access_context: { Args: Record<PropertyKey, never>; Returns: Json }
       lookup_receipt_members: {
         Args: { p_club_id: string; p_query: string }

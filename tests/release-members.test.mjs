@@ -1,0 +1,217 @@
+import { gramLine } from "./helpers/accounting-db.mjs";
+import { test, before, after } from "node:test";
+import assert from "node:assert/strict";
+import { releaseDatabase } from "./helpers/release-db.mjs";
+import { uid } from "./helpers/separation-db.mjs";
+
+let db;
+const club = uid(101),
+  member = uid(501);
+const row = {
+  first_name: "Ana",
+  last_name: "Díaz",
+  dni_number: "AA-001",
+  birth_date: "1998-06-14",
+  expires_at: "2099-12-30",
+};
+before(async () => {
+  db = await releaseDatabase();
+});
+after(async () => {
+  await db?.close();
+});
+const actor = (n, sql, args = []) =>
+  db.transaction(async (tx) => {
+    await tx.exec("set local role authenticated");
+    await tx.query("select set_config('request.jwt.claim.sub',$1,true)", [uid(n)]);
+    return (await tx.query(sql, args)).rows;
+  });
+const call = async (n, sql, params) =>
+  (await actor(n, "select " + sql + " as result", params))[0].result;
+const batch = (action, num, rows, user = 1, c = club) =>
+  call(user, "public.snoop_member_import($1,$2,$3,$4)", [
+    action,
+    c,
+    uid(num),
+    rows ? JSON.stringify(rows) : null,
+  ]);
+const scan = (id, req, dni = "synthetic-a", actor = 1) =>
+  call(actor, "public.snoop_record_access($1,$2,$3)", [id, uid(req), dni]);
+
+test("registration and edits enforce calendar age, document uniqueness and club isolation", async () => {
+  for (const date of ["1900-01-01", "infinity", "-infinity", null, "2024-01-01", "2023-02-29"]) {
+    await assert.rejects(actor(1, "update members set birth_date=$1 where id=$2", [date, member]), {
+      code: /^(23514|22008)$/,
+    });
+    await assert.rejects(
+      actor(
+        1,
+        "insert into members(club_id,first_name,last_name,birth_date,dni_number,expires_at) values($1,'A','B',$2,'X1',current_date+1)",
+        [club, date],
+      ),
+      { code: /^(23514|22008)$/ },
+    );
+  }
+  assert.equal((await actor(2, "select * from members where id=$1", [member])).length, 0);
+  assert.equal((await actor(4, "select * from members")).length, 0);
+  await assert.rejects(
+    actor(
+      1,
+      "insert into members(club_id,first_name,last_name,birth_date,dni_number,expires_at) values($1,'A','B','1999-02-01',' synthetic . a ',current_date+1)",
+      [club],
+    ),
+    { code: "23505" },
+  );
+  await assert.rejects(actor(1, "update members set club_id=$1 where id=$2", [uid(102), member]), {
+    code: "42501",
+  });
+});
+
+test("registration works with the released fee signature and a retry is charged once", async () => {
+  const plan = uid(803),
+    key = uid(804);
+  await db.query(
+    "insert into membership_plans(id,club_id,name,price_cents,duration_days) values($1,$2,'Trial',1900,30)",
+    [plan, club],
+  );
+  const signup = (price, date) =>
+    call(1, "snoop_register_member_with_avalador($1,$2,'cash',$3,$4)", [
+      JSON.stringify({ ...row, id: key, club_id: club, dni_number: "FEE-001", birth_date: date }),
+      plan,
+      key,
+      price,
+    ]);
+  await assert.rejects(signup(2000, row.birth_date), /cuota ha cambiado/);
+  await assert.rejects(signup(1900, "1900-01-01"), /nacimiento/);
+  assert.equal(await signup(1900, row.birth_date), key);
+  assert.equal(await signup(1900, row.birth_date), key);
+  assert.deepEqual(
+    await actor(1, "select amount_cents from membership_receipts where member_id=$1", [key]),
+    [{ amount_cents: 1900 }],
+  );
+  await assert.rejects(scan(key, 831, "fee001"), { code: "23514" });
+  const [old] = await actor(1, "select expires_at::text from members where id=$1", [key]);
+  const renew = (req) =>
+    call(1, "confirm_membership_with_receipt($1,$2,'cash',$3,true,$4,1900)", [
+      JSON.stringify({ id: key }),
+      plan,
+      uid(req),
+      old.expires_at,
+    ]);
+  assert.equal(await renew(805), key);
+  assert.equal(await renew(805), key);
+  await assert.rejects(renew(806), { code: "40001" });
+  assert.equal(
+    (await actor(1, "select * from membership_receipts where member_id=$1", [key])).length,
+    2,
+  );
+});
+
+test("imports are scoped, atomic, replayable and undo only untouched batches", async () => {
+  for (const birth_date of ["1900-01-01", "2021-01-01", "2024-02-31", "", null]) {
+    await assert.rejects(batch("import", 801, [row, { ...row, dni_number: "BB002", birth_date }]), {
+      code: /^(23514|22023|22008)$/,
+    });
+  }
+  await assert.rejects(batch("import", 801, [{ ...row, expires_at: "2020-01-01" }]), {
+    code: "22023",
+  });
+  await assert.rejects(batch("import", 801, [row, { ...row, dni_number: "aa 001" }]), {
+    code: "23505",
+  });
+  await assert.rejects(batch("import", 801, [row], 2), { code: "42501" });
+  await assert.rejects(batch("import", 801, [row], 4), { code: "42501" });
+  assert.deepEqual(await batch("check", 801, ["aa001", "syntheticA", "syntheticB"]), [
+    "syntheticA",
+  ]);
+  const receipt = { request_id: uid(801), inserted: 1 };
+  assert.deepEqual(await batch("import", 801, [row]), receipt);
+  assert.deepEqual(await batch("import", 801, [row]), receipt);
+  assert.equal((await batch("history", 801))[0].quantity, 1);
+  await assert.rejects(batch("undo", 801, null, 3), { code: "42501" });
+  await assert.rejects(batch("undo", 801, null, 2), { code: "42501" });
+  assert.deepEqual(await batch("undo", 801), { request_id: uid(801), undone: 1 });
+  assert.equal((await batch("undo", 801)).undone, 1);
+  assert.deepEqual(await batch("check", 801, ["aa001"]), []);
+  await assert.rejects(batch("import", 801, [row]), { code: "23505" });
+  await batch("import", 802, [row, { ...row, dni_number: "BB002" }]);
+  const [{ id }] = await actor(
+    1,
+    "update members set city='Madrid' where dni_number='AA001' returning id",
+  );
+  await assert.rejects(batch("undo", 802), { code: "23514" });
+  assert.equal((await batch("check", 802, ["aa001", "BB002"])).length, 2);
+  await assert.rejects(
+    actor(1, "update members set registration_pending=false where id=$1", [id]),
+    { code: "42501" },
+  );
+  await assert.rejects(scan(id, 820, "AA001"), { code: "23514" });
+  await assert.rejects(
+    actor(1, "insert into orders(member_id,club_id) values($1,$2)", [id, club]),
+    { code: "42501" },
+  );
+  await assert.rejects(
+    call(1, "create_order_with_items_and_payment($1,null,$2,'cash',$3)", [
+      id,
+      JSON.stringify([gramLine]),
+      uid(880),
+    ]),
+    /mayoría de edad/,
+  );
+  const review = () =>
+    call(1, "snoop_confirm_import($1,$2,$3,'version1')", [id, row.birth_date, row.dni_number]);
+  await assert.rejects(review(), /documento o la firma/);
+  for (const file of ["dni.jpg", "signature.png"])
+    await db.query("insert into storage.objects(bucket_id,name) values('snoop-docs',$1)", [
+      `clubs/${club}/members/${id}/${file}`,
+    ]);
+  assert.equal(await review(), id);
+  assert.equal((await scan(id, 821, row.dni_number)).direction, "in");
+});
+
+test("manual and signed access verify scope, evidence, status and stable receipts", async () => {
+  await assert.rejects(
+    actor(1, "insert into check_ins(club_id,member_id,direction) values($1,$2,'in')", [
+      club,
+      member,
+    ]),
+    { code: "42501" },
+  );
+  await assert.rejects(scan(member, 811, "bad"), { code: "23514" });
+  await assert.rejects(scan(member, 811, "synthetic-a", 2), { code: "23514" });
+  await assert.rejects(scan(member, 811, "synthetic-a", 4), { code: "42501" });
+  await db.query("update clubs set access_control_enabled=false where id=$1", [club]);
+  await assert.rejects(scan(member, 811), { code: "42501" });
+  await db.query("update clubs set access_control_enabled=true where id=$1", [club]);
+  await db.query("update members set expires_at=current_date-1 where id=$1", [member]);
+  await assert.rejects(scan(member, 811), { code: "23514" });
+  await db.query("update members set expires_at=current_date+30 where id=$1", [member]);
+  const result = await scan(member, 811);
+  assert.equal(result.direction, "in");
+  assert.deepEqual(await scan(member, 811), result);
+  await assert.rejects(scan(member, 812), { code: "23505" });
+  const totals = await call(1, "snoop_access_totals()");
+  assert.equal(totals.inside, totals.entries);
+  await db.query(
+    "insert into socio_member_cards(club_id,member_id,club_name,member_number,active) values($1,$2,'A','1',true)",
+    [club, member],
+  );
+  const nonce = () =>
+    call(1, "socio_staff_consume_qr($1,$2,'synthetic-scanner-00001')", [club, member]);
+  assert.equal(await nonce(), true);
+  assert.equal(await nonce(), false);
+  await db.query("update socio_member_cards set revoked_at=now() where member_id=$1", [member]);
+  assert.equal(await nonce(), false);
+  await assert.rejects(
+    actor(1, "insert into orders(member_id,club_id) values($1,$2)", [member, club]),
+    { code: "42501" },
+  );
+  await assert.rejects(
+    call(1, "create_order_with_items_and_payment($1,null,$2,'cash',$3)", [
+      member,
+      JSON.stringify([gramLine]),
+      uid(880),
+    ]),
+    /mayoría de edad/,
+  );
+});

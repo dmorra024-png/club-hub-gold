@@ -22,3 +22,10 @@ Nella macchina di lavoro, caricare `source /tmp/snoop-env` prima dei test. La bu
 - Aggiunte le migrazioni locali 20261216065227 e 20261216065708. Nessuna riscrittura dello storico. La verifica richiede 18 anni compiuti nel fuso di Madrid. Gli accessi manuali richiedono riscontro del documento e hanno identificativi di richiesta, lock di riga e rilevamento letture ravvicinate.
 - Corretto l'ordine degli argomenti della quota con avalador per entrambi gli schemi supportati. Prove PGlite su schema combinato in tests/helpers/release-db.mjs, 4 gruppi su 4 superati con iscrizione, rinnovo, QR, rifiuto accesso, importazione e ripristino. Test app socio iniziali 101 su 101.
 - Da completare il collegamento della nuova procedura di importazione all'interfaccia, il collaudo browser integrato, la verifica CI e la revisione finale. Lo schema di integrazione necessita anche degli script elencati dal bootstrap contabile.
+
+## Interfaccia e aggiornamenti
+
+- Le versioni congelate nel lockfile precedente producevano 66 segnalazioni di produzione, di cui 4 critiche. Dopo aggiornamento di TanStack Start, Zod 4, SheetJS e dipendenze correlate, bun audit --prod non segnala vulnerabilità. La compilazione di produzione è riuscita. Il controllo non equivale a una certificazione di sicurezza.
+- Collegati anteprima, mappatura, controlli delle scadenze e dei duplicati del club, revisione e annullamento dei lotti. Esclusi record scaduti o senza prova di età. Le nuove iscrizioni importate restano in attesa di verifica. I test su CSV, Excel, età e log sono 13 su 13.
+- Test di concorrenza PostgreSQL 17 in Docker senza rete su annullamenti, restituzioni, trasferimento, ordine e monedero superati. Risultati in docs/FINANCIAL_CONCURRENCY_RESULTS.json.
+- In corso nuova verifica browser dopo gli aggiornamenti, correzioni di regressioni WebKit e verifica del traduttore offline. Nessun uso di microfono fisico o provider voce reale.

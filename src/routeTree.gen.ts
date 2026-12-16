@@ -9,64 +9,49 @@
 // Additionally, you should also exclude this file from your linter and/or formatter to prevent it from being checked or modified.
 
 import { Route as rootRouteImport } from './routes/__root'
-import { Route as UnsubscribeRouteImport } from './routes/unsubscribe'
-import { Route as ResetPasswordRouteImport } from './routes/reset-password'
-import { Route as AuthRouteImport } from './routes/auth'
 import { Route as ClubSlugRouteImport } from './routes/$clubSlug'
 import { Route as AuthenticatedRouteRouteImport } from './routes/_authenticated/route'
+import { Route as AuthRouteImport } from './routes/auth'
+import { Route as ResetPasswordRouteImport } from './routes/reset-password'
+import { Route as UnsubscribeRouteImport } from './routes/unsubscribe'
 import { Route as AuthenticatedIndexRouteImport } from './routes/_authenticated/index'
-import { Route as EmailUnsubscribeRouteImport } from './routes/email/unsubscribe'
-import { Route as AuthenticatedSnoopDemoRouteImport } from './routes/_authenticated/snoop-demo'
-import { Route as AuthenticatedSnoopAdminRouteImport } from './routes/_authenticated/snoop-admin'
-import { Route as AuthenticatedProductosRouteImport } from './routes/_authenticated/productos'
-import { Route as AuthenticatedPerfilRouteImport } from './routes/_authenticated/perfil'
-import { Route as AuthenticatedGeneticasRouteImport } from './routes/_authenticated/geneticas'
-import { Route as AuthenticatedCuotasRouteImport } from './routes/_authenticated/cuotas'
-import { Route as AuthenticatedControlAccesoRouteImport } from './routes/_authenticated/control-acceso'
-import { Route as AuthenticatedClubStatusRouteImport } from './routes/_authenticated/club-status'
-import { Route as AuthenticatedCajaRouteImport } from './routes/_authenticated/caja'
 import { Route as AuthenticatedActividadesRouteImport } from './routes/_authenticated/actividades'
-import { Route as AuthenticatedSociIndexRouteImport } from './routes/_authenticated/soci.index'
+import { Route as AuthenticatedCajaRouteImport } from './routes/_authenticated/caja'
+import { Route as AuthenticatedClubStatusRouteImport } from './routes/_authenticated/club-status'
+import { Route as AuthenticatedControlAccesoRouteImport } from './routes/_authenticated/control-acceso'
+import { Route as AuthenticatedCuotasRouteImport } from './routes/_authenticated/cuotas'
+import { Route as AuthenticatedGeneticasRouteImport } from './routes/_authenticated/geneticas'
+import { Route as AuthenticatedPerfilRouteImport } from './routes/_authenticated/perfil'
+import { Route as AuthenticatedProductosRouteImport } from './routes/_authenticated/productos'
+import { Route as AuthenticatedSnoopAdminRouteImport } from './routes/_authenticated/snoop-admin'
+import { Route as AuthenticatedSnoopDemoRouteImport } from './routes/_authenticated/snoop-demo'
+import { Route as EmailUnsubscribeRouteImport } from './routes/email/unsubscribe'
 import { Route as AuthenticatedAjustesIndexRouteImport } from './routes/_authenticated/ajustes.index'
-import { Route as LovableEmailSuppressionRouteImport } from './routes/lovable/email/suppression'
-import { Route as ApiWebhooksMemberMailRouteImport } from './routes/api/webhooks/member-mail'
-import { Route as AuthenticatedSociNuovoRouteImport } from './routes/_authenticated/soci.nuovo'
-import { Route as AuthenticatedSociImportarRouteImport } from './routes/_authenticated/soci.importar'
-import { Route as AuthenticatedSociGestisciRouteImport } from './routes/_authenticated/soci.gestisci'
-import { Route as AuthenticatedSociIdRouteImport } from './routes/_authenticated/soci.$id'
-import { Route as AuthenticatedAjustesTemaVisualRouteImport } from './routes/_authenticated/ajustes.tema-visual'
-import { Route as AuthenticatedAjustesSociosRouteImport } from './routes/_authenticated/ajustes.socios'
-import { Route as AuthenticatedAjustesPersonalizacionesRouteImport } from './routes/_authenticated/ajustes.personalizaciones'
-import { Route as AuthenticatedAjustesMonederoRouteImport } from './routes/_authenticated/ajustes.monedero'
-import { Route as AuthenticatedAjustesInformesRouteImport } from './routes/_authenticated/ajustes.informes'
-import { Route as AuthenticatedAjustesGeneralesRouteImport } from './routes/_authenticated/ajustes.generales'
-import { Route as AuthenticatedAjustesFinanzasRouteImport } from './routes/_authenticated/ajustes.finanzas'
-import { Route as AuthenticatedAjustesDispositivosRouteImport } from './routes/_authenticated/ajustes.dispositivos'
-import { Route as AuthenticatedAjustesCuotasRouteImport } from './routes/_authenticated/ajustes.cuotas'
 import { Route as AuthenticatedAjustesColaboradoresRouteImport } from './routes/_authenticated/ajustes.colaboradores'
-import { Route as LovableEmailTransactionalSendRouteImport } from './routes/lovable/email/transactional/send'
-import { Route as LovableEmailTransactionalPreviewRouteImport } from './routes/lovable/email/transactional/preview'
-import { Route as LovableEmailQueueProcessRouteImport } from './routes/lovable/email/queue/process'
-import { Route as LovableEmailAuthWebhookRouteImport } from './routes/lovable/email/auth/webhook'
-import { Route as LovableEmailAuthPreviewRouteImport } from './routes/lovable/email/auth/preview'
-import { Route as ApiPublicQrCodeRouteImport } from './routes/api/public/qr.$code'
+import { Route as AuthenticatedAjustesCuotasRouteImport } from './routes/_authenticated/ajustes.cuotas'
+import { Route as AuthenticatedAjustesDispositivosRouteImport } from './routes/_authenticated/ajustes.dispositivos'
+import { Route as AuthenticatedAjustesFinanzasRouteImport } from './routes/_authenticated/ajustes.finanzas'
+import { Route as AuthenticatedAjustesGeneralesRouteImport } from './routes/_authenticated/ajustes.generales'
+import { Route as AuthenticatedAjustesInformesRouteImport } from './routes/_authenticated/ajustes.informes'
+import { Route as AuthenticatedAjustesMonederoRouteImport } from './routes/_authenticated/ajustes.monedero'
+import { Route as AuthenticatedAjustesPersonalizacionesRouteImport } from './routes/_authenticated/ajustes.personalizaciones'
+import { Route as AuthenticatedAjustesSociosRouteImport } from './routes/_authenticated/ajustes.socios'
+import { Route as AuthenticatedAjustesTemaVisualRouteImport } from './routes/_authenticated/ajustes.tema-visual'
+import { Route as AuthenticatedSociIndexRouteImport } from './routes/_authenticated/soci.index'
+import { Route as AuthenticatedSociIdRouteImport } from './routes/_authenticated/soci.$id'
+import { Route as AuthenticatedSociGestisciRouteImport } from './routes/_authenticated/soci.gestisci'
+import { Route as AuthenticatedSociImportarRouteImport } from './routes/_authenticated/soci.importar'
+import { Route as AuthenticatedSociNuovoRouteImport } from './routes/_authenticated/soci.nuovo'
+import { Route as ApiWebhooksMemberMailRouteImport } from './routes/api/webhooks/member-mail'
+import { Route as LovableEmailSuppressionRouteImport } from './routes/lovable/email/suppression'
 import { Route as AuthenticatedSociIdPedidoRouteImport } from './routes/_authenticated/soci.$id.pedido'
+import { Route as ApiPublicQrCodeRouteImport } from './routes/api/public/qr.$code'
+import { Route as LovableEmailAuthPreviewRouteImport } from './routes/lovable/email/auth/preview'
+import { Route as LovableEmailAuthWebhookRouteImport } from './routes/lovable/email/auth/webhook'
+import { Route as LovableEmailQueueProcessRouteImport } from './routes/lovable/email/queue/process'
+import { Route as LovableEmailTransactionalPreviewRouteImport } from './routes/lovable/email/transactional/preview'
+import { Route as LovableEmailTransactionalSendRouteImport } from './routes/lovable/email/transactional/send'
 
-const UnsubscribeRoute = UnsubscribeRouteImport.update({
-  id: '/unsubscribe',
-  path: '/unsubscribe',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const ResetPasswordRoute = ResetPasswordRouteImport.update({
-  id: '/reset-password',
-  path: '/reset-password',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const AuthRoute = AuthRouteImport.update({
-  id: '/auth',
-  path: '/auth',
-  getParentRoute: () => rootRouteImport,
-} as any)
 const ClubSlugRoute = ClubSlugRouteImport.update({
   id: '/$clubSlug',
   path: '/$clubSlug',
@@ -76,60 +61,24 @@ const AuthenticatedRouteRoute = AuthenticatedRouteRouteImport.update({
   id: '/_authenticated',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AuthRoute = AuthRouteImport.update({
+  id: '/auth',
+  path: '/auth',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ResetPasswordRoute = ResetPasswordRouteImport.update({
+  id: '/reset-password',
+  path: '/reset-password',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const UnsubscribeRoute = UnsubscribeRouteImport.update({
+  id: '/unsubscribe',
+  path: '/unsubscribe',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const AuthenticatedIndexRoute = AuthenticatedIndexRouteImport.update({
   id: '/',
   path: '/',
-  getParentRoute: () => AuthenticatedRouteRoute,
-} as any)
-const EmailUnsubscribeRoute = EmailUnsubscribeRouteImport.update({
-  id: '/email/unsubscribe',
-  path: '/email/unsubscribe',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const AuthenticatedSnoopDemoRoute = AuthenticatedSnoopDemoRouteImport.update({
-  id: '/snoop-demo',
-  path: '/snoop-demo',
-  getParentRoute: () => AuthenticatedRouteRoute,
-} as any)
-const AuthenticatedSnoopAdminRoute = AuthenticatedSnoopAdminRouteImport.update({
-  id: '/snoop-admin',
-  path: '/snoop-admin',
-  getParentRoute: () => AuthenticatedRouteRoute,
-} as any)
-const AuthenticatedProductosRoute = AuthenticatedProductosRouteImport.update({
-  id: '/productos',
-  path: '/productos',
-  getParentRoute: () => AuthenticatedRouteRoute,
-} as any)
-const AuthenticatedPerfilRoute = AuthenticatedPerfilRouteImport.update({
-  id: '/perfil',
-  path: '/perfil',
-  getParentRoute: () => AuthenticatedRouteRoute,
-} as any)
-const AuthenticatedGeneticasRoute = AuthenticatedGeneticasRouteImport.update({
-  id: '/geneticas',
-  path: '/geneticas',
-  getParentRoute: () => AuthenticatedRouteRoute,
-} as any)
-const AuthenticatedCuotasRoute = AuthenticatedCuotasRouteImport.update({
-  id: '/cuotas',
-  path: '/cuotas',
-  getParentRoute: () => AuthenticatedRouteRoute,
-} as any)
-const AuthenticatedControlAccesoRoute =
-  AuthenticatedControlAccesoRouteImport.update({
-    id: '/control-acceso',
-    path: '/control-acceso',
-    getParentRoute: () => AuthenticatedRouteRoute,
-  } as any)
-const AuthenticatedClubStatusRoute = AuthenticatedClubStatusRouteImport.update({
-  id: '/club-status',
-  path: '/club-status',
-  getParentRoute: () => AuthenticatedRouteRoute,
-} as any)
-const AuthenticatedCajaRoute = AuthenticatedCajaRouteImport.update({
-  id: '/caja',
-  path: '/caja',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
 const AuthenticatedActividadesRoute =
@@ -138,101 +87,61 @@ const AuthenticatedActividadesRoute =
     path: '/actividades',
     getParentRoute: () => AuthenticatedRouteRoute,
   } as any)
-const AuthenticatedSociIndexRoute = AuthenticatedSociIndexRouteImport.update({
-  id: '/soci/',
-  path: '/soci/',
+const AuthenticatedCajaRoute = AuthenticatedCajaRouteImport.update({
+  id: '/caja',
+  path: '/caja',
   getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
+const AuthenticatedClubStatusRoute = AuthenticatedClubStatusRouteImport.update({
+  id: '/club-status',
+  path: '/club-status',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
+const AuthenticatedControlAccesoRoute =
+  AuthenticatedControlAccesoRouteImport.update({
+    id: '/control-acceso',
+    path: '/control-acceso',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
+const AuthenticatedCuotasRoute = AuthenticatedCuotasRouteImport.update({
+  id: '/cuotas',
+  path: '/cuotas',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
+const AuthenticatedGeneticasRoute = AuthenticatedGeneticasRouteImport.update({
+  id: '/geneticas',
+  path: '/geneticas',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
+const AuthenticatedPerfilRoute = AuthenticatedPerfilRouteImport.update({
+  id: '/perfil',
+  path: '/perfil',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
+const AuthenticatedProductosRoute = AuthenticatedProductosRouteImport.update({
+  id: '/productos',
+  path: '/productos',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
+const AuthenticatedSnoopAdminRoute = AuthenticatedSnoopAdminRouteImport.update({
+  id: '/snoop-admin',
+  path: '/snoop-admin',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
+const AuthenticatedSnoopDemoRoute = AuthenticatedSnoopDemoRouteImport.update({
+  id: '/snoop-demo',
+  path: '/snoop-demo',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
+const EmailUnsubscribeRoute = EmailUnsubscribeRouteImport.update({
+  id: '/email/unsubscribe',
+  path: '/email/unsubscribe',
+  getParentRoute: () => rootRouteImport,
 } as any)
 const AuthenticatedAjustesIndexRoute =
   AuthenticatedAjustesIndexRouteImport.update({
     id: '/ajustes/',
     path: '/ajustes/',
-    getParentRoute: () => AuthenticatedRouteRoute,
-  } as any)
-const LovableEmailSuppressionRoute = LovableEmailSuppressionRouteImport.update({
-  id: '/lovable/email/suppression',
-  path: '/lovable/email/suppression',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const ApiWebhooksMemberMailRoute = ApiWebhooksMemberMailRouteImport.update({
-  id: '/api/webhooks/member-mail',
-  path: '/api/webhooks/member-mail',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const AuthenticatedSociNuovoRoute = AuthenticatedSociNuovoRouteImport.update({
-  id: '/soci/nuovo',
-  path: '/soci/nuovo',
-  getParentRoute: () => AuthenticatedRouteRoute,
-} as any)
-const AuthenticatedSociImportarRoute =
-  AuthenticatedSociImportarRouteImport.update({
-    id: '/soci/importar',
-    path: '/soci/importar',
-    getParentRoute: () => AuthenticatedRouteRoute,
-  } as any)
-const AuthenticatedSociGestisciRoute =
-  AuthenticatedSociGestisciRouteImport.update({
-    id: '/soci/gestisci',
-    path: '/soci/gestisci',
-    getParentRoute: () => AuthenticatedRouteRoute,
-  } as any)
-const AuthenticatedSociIdRoute = AuthenticatedSociIdRouteImport.update({
-  id: '/soci/$id',
-  path: '/soci/$id',
-  getParentRoute: () => AuthenticatedRouteRoute,
-} as any)
-const AuthenticatedAjustesTemaVisualRoute =
-  AuthenticatedAjustesTemaVisualRouteImport.update({
-    id: '/ajustes/tema-visual',
-    path: '/ajustes/tema-visual',
-    getParentRoute: () => AuthenticatedRouteRoute,
-  } as any)
-const AuthenticatedAjustesSociosRoute =
-  AuthenticatedAjustesSociosRouteImport.update({
-    id: '/ajustes/socios',
-    path: '/ajustes/socios',
-    getParentRoute: () => AuthenticatedRouteRoute,
-  } as any)
-const AuthenticatedAjustesPersonalizacionesRoute =
-  AuthenticatedAjustesPersonalizacionesRouteImport.update({
-    id: '/ajustes/personalizaciones',
-    path: '/ajustes/personalizaciones',
-    getParentRoute: () => AuthenticatedRouteRoute,
-  } as any)
-const AuthenticatedAjustesMonederoRoute =
-  AuthenticatedAjustesMonederoRouteImport.update({
-    id: '/ajustes/monedero',
-    path: '/ajustes/monedero',
-    getParentRoute: () => AuthenticatedRouteRoute,
-  } as any)
-const AuthenticatedAjustesInformesRoute =
-  AuthenticatedAjustesInformesRouteImport.update({
-    id: '/ajustes/informes',
-    path: '/ajustes/informes',
-    getParentRoute: () => AuthenticatedRouteRoute,
-  } as any)
-const AuthenticatedAjustesGeneralesRoute =
-  AuthenticatedAjustesGeneralesRouteImport.update({
-    id: '/ajustes/generales',
-    path: '/ajustes/generales',
-    getParentRoute: () => AuthenticatedRouteRoute,
-  } as any)
-const AuthenticatedAjustesFinanzasRoute =
-  AuthenticatedAjustesFinanzasRouteImport.update({
-    id: '/ajustes/finanzas',
-    path: '/ajustes/finanzas',
-    getParentRoute: () => AuthenticatedRouteRoute,
-  } as any)
-const AuthenticatedAjustesDispositivosRoute =
-  AuthenticatedAjustesDispositivosRouteImport.update({
-    id: '/ajustes/dispositivos',
-    path: '/ajustes/dispositivos',
-    getParentRoute: () => AuthenticatedRouteRoute,
-  } as any)
-const AuthenticatedAjustesCuotasRoute =
-  AuthenticatedAjustesCuotasRouteImport.update({
-    id: '/ajustes/cuotas',
-    path: '/ajustes/cuotas',
     getParentRoute: () => AuthenticatedRouteRoute,
   } as any)
 const AuthenticatedAjustesColaboradoresRoute =
@@ -241,10 +150,122 @@ const AuthenticatedAjustesColaboradoresRoute =
     path: '/ajustes/colaboradores',
     getParentRoute: () => AuthenticatedRouteRoute,
   } as any)
-const LovableEmailTransactionalSendRoute =
-  LovableEmailTransactionalSendRouteImport.update({
-    id: '/lovable/email/transactional/send',
-    path: '/lovable/email/transactional/send',
+const AuthenticatedAjustesCuotasRoute =
+  AuthenticatedAjustesCuotasRouteImport.update({
+    id: '/ajustes/cuotas',
+    path: '/ajustes/cuotas',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
+const AuthenticatedAjustesDispositivosRoute =
+  AuthenticatedAjustesDispositivosRouteImport.update({
+    id: '/ajustes/dispositivos',
+    path: '/ajustes/dispositivos',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
+const AuthenticatedAjustesFinanzasRoute =
+  AuthenticatedAjustesFinanzasRouteImport.update({
+    id: '/ajustes/finanzas',
+    path: '/ajustes/finanzas',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
+const AuthenticatedAjustesGeneralesRoute =
+  AuthenticatedAjustesGeneralesRouteImport.update({
+    id: '/ajustes/generales',
+    path: '/ajustes/generales',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
+const AuthenticatedAjustesInformesRoute =
+  AuthenticatedAjustesInformesRouteImport.update({
+    id: '/ajustes/informes',
+    path: '/ajustes/informes',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
+const AuthenticatedAjustesMonederoRoute =
+  AuthenticatedAjustesMonederoRouteImport.update({
+    id: '/ajustes/monedero',
+    path: '/ajustes/monedero',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
+const AuthenticatedAjustesPersonalizacionesRoute =
+  AuthenticatedAjustesPersonalizacionesRouteImport.update({
+    id: '/ajustes/personalizaciones',
+    path: '/ajustes/personalizaciones',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
+const AuthenticatedAjustesSociosRoute =
+  AuthenticatedAjustesSociosRouteImport.update({
+    id: '/ajustes/socios',
+    path: '/ajustes/socios',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
+const AuthenticatedAjustesTemaVisualRoute =
+  AuthenticatedAjustesTemaVisualRouteImport.update({
+    id: '/ajustes/tema-visual',
+    path: '/ajustes/tema-visual',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
+const AuthenticatedSociIndexRoute = AuthenticatedSociIndexRouteImport.update({
+  id: '/soci/',
+  path: '/soci/',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
+const AuthenticatedSociIdRoute = AuthenticatedSociIdRouteImport.update({
+  id: '/soci/$id',
+  path: '/soci/$id',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
+const AuthenticatedSociGestisciRoute =
+  AuthenticatedSociGestisciRouteImport.update({
+    id: '/soci/gestisci',
+    path: '/soci/gestisci',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
+const AuthenticatedSociImportarRoute =
+  AuthenticatedSociImportarRouteImport.update({
+    id: '/soci/importar',
+    path: '/soci/importar',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
+const AuthenticatedSociNuovoRoute = AuthenticatedSociNuovoRouteImport.update({
+  id: '/soci/nuovo',
+  path: '/soci/nuovo',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
+const ApiWebhooksMemberMailRoute = ApiWebhooksMemberMailRouteImport.update({
+  id: '/api/webhooks/member-mail',
+  path: '/api/webhooks/member-mail',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const LovableEmailSuppressionRoute = LovableEmailSuppressionRouteImport.update({
+  id: '/lovable/email/suppression',
+  path: '/lovable/email/suppression',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AuthenticatedSociIdPedidoRoute =
+  AuthenticatedSociIdPedidoRouteImport.update({
+    id: '/pedido',
+    path: '/pedido',
+    getParentRoute: () => AuthenticatedSociIdRoute,
+  } as any)
+const ApiPublicQrCodeRoute = ApiPublicQrCodeRouteImport.update({
+  id: '/api/public/qr/$code',
+  path: '/api/public/qr/$code',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const LovableEmailAuthPreviewRoute = LovableEmailAuthPreviewRouteImport.update({
+  id: '/lovable/email/auth/preview',
+  path: '/lovable/email/auth/preview',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const LovableEmailAuthWebhookRoute = LovableEmailAuthWebhookRouteImport.update({
+  id: '/lovable/email/auth/webhook',
+  path: '/lovable/email/auth/webhook',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const LovableEmailQueueProcessRoute =
+  LovableEmailQueueProcessRouteImport.update({
+    id: '/lovable/email/queue/process',
+    path: '/lovable/email/queue/process',
     getParentRoute: () => rootRouteImport,
   } as any)
 const LovableEmailTransactionalPreviewRoute =
@@ -253,32 +274,11 @@ const LovableEmailTransactionalPreviewRoute =
     path: '/lovable/email/transactional/preview',
     getParentRoute: () => rootRouteImport,
   } as any)
-const LovableEmailQueueProcessRoute =
-  LovableEmailQueueProcessRouteImport.update({
-    id: '/lovable/email/queue/process',
-    path: '/lovable/email/queue/process',
+const LovableEmailTransactionalSendRoute =
+  LovableEmailTransactionalSendRouteImport.update({
+    id: '/lovable/email/transactional/send',
+    path: '/lovable/email/transactional/send',
     getParentRoute: () => rootRouteImport,
-  } as any)
-const LovableEmailAuthWebhookRoute = LovableEmailAuthWebhookRouteImport.update({
-  id: '/lovable/email/auth/webhook',
-  path: '/lovable/email/auth/webhook',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const LovableEmailAuthPreviewRoute = LovableEmailAuthPreviewRouteImport.update({
-  id: '/lovable/email/auth/preview',
-  path: '/lovable/email/auth/preview',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const ApiPublicQrCodeRoute = ApiPublicQrCodeRouteImport.update({
-  id: '/api/public/qr/$code',
-  path: '/api/public/qr/$code',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const AuthenticatedSociIdPedidoRoute =
-  AuthenticatedSociIdPedidoRouteImport.update({
-    id: '/pedido',
-    path: '/pedido',
-    getParentRoute: () => AuthenticatedSociIdRoute,
   } as any)
 
 export interface FileRoutesByFullPath {
@@ -564,27 +564,6 @@ export interface RootRouteChildren {
 
 declare module '@tanstack/react-router' {
   interface FileRoutesByPath {
-    '/unsubscribe': {
-      id: '/unsubscribe'
-      path: '/unsubscribe'
-      fullPath: '/unsubscribe'
-      preLoaderRoute: typeof UnsubscribeRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/reset-password': {
-      id: '/reset-password'
-      path: '/reset-password'
-      fullPath: '/reset-password'
-      preLoaderRoute: typeof ResetPasswordRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/auth': {
-      id: '/auth'
-      path: '/auth'
-      fullPath: '/auth'
-      preLoaderRoute: typeof AuthRouteImport
-      parentRoute: typeof rootRouteImport
-    }
     '/$clubSlug': {
       id: '/$clubSlug'
       path: '/$clubSlug'
@@ -599,81 +578,32 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedRouteRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/auth': {
+      id: '/auth'
+      path: '/auth'
+      fullPath: '/auth'
+      preLoaderRoute: typeof AuthRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/reset-password': {
+      id: '/reset-password'
+      path: '/reset-password'
+      fullPath: '/reset-password'
+      preLoaderRoute: typeof ResetPasswordRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/unsubscribe': {
+      id: '/unsubscribe'
+      path: '/unsubscribe'
+      fullPath: '/unsubscribe'
+      preLoaderRoute: typeof UnsubscribeRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/_authenticated/': {
       id: '/_authenticated/'
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof AuthenticatedIndexRouteImport
-      parentRoute: typeof AuthenticatedRouteRoute
-    }
-    '/email/unsubscribe': {
-      id: '/email/unsubscribe'
-      path: '/email/unsubscribe'
-      fullPath: '/email/unsubscribe'
-      preLoaderRoute: typeof EmailUnsubscribeRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/_authenticated/snoop-demo': {
-      id: '/_authenticated/snoop-demo'
-      path: '/snoop-demo'
-      fullPath: '/snoop-demo'
-      preLoaderRoute: typeof AuthenticatedSnoopDemoRouteImport
-      parentRoute: typeof AuthenticatedRouteRoute
-    }
-    '/_authenticated/snoop-admin': {
-      id: '/_authenticated/snoop-admin'
-      path: '/snoop-admin'
-      fullPath: '/snoop-admin'
-      preLoaderRoute: typeof AuthenticatedSnoopAdminRouteImport
-      parentRoute: typeof AuthenticatedRouteRoute
-    }
-    '/_authenticated/productos': {
-      id: '/_authenticated/productos'
-      path: '/productos'
-      fullPath: '/productos'
-      preLoaderRoute: typeof AuthenticatedProductosRouteImport
-      parentRoute: typeof AuthenticatedRouteRoute
-    }
-    '/_authenticated/perfil': {
-      id: '/_authenticated/perfil'
-      path: '/perfil'
-      fullPath: '/perfil'
-      preLoaderRoute: typeof AuthenticatedPerfilRouteImport
-      parentRoute: typeof AuthenticatedRouteRoute
-    }
-    '/_authenticated/geneticas': {
-      id: '/_authenticated/geneticas'
-      path: '/geneticas'
-      fullPath: '/geneticas'
-      preLoaderRoute: typeof AuthenticatedGeneticasRouteImport
-      parentRoute: typeof AuthenticatedRouteRoute
-    }
-    '/_authenticated/cuotas': {
-      id: '/_authenticated/cuotas'
-      path: '/cuotas'
-      fullPath: '/cuotas'
-      preLoaderRoute: typeof AuthenticatedCuotasRouteImport
-      parentRoute: typeof AuthenticatedRouteRoute
-    }
-    '/_authenticated/control-acceso': {
-      id: '/_authenticated/control-acceso'
-      path: '/control-acceso'
-      fullPath: '/control-acceso'
-      preLoaderRoute: typeof AuthenticatedControlAccesoRouteImport
-      parentRoute: typeof AuthenticatedRouteRoute
-    }
-    '/_authenticated/club-status': {
-      id: '/_authenticated/club-status'
-      path: '/club-status'
-      fullPath: '/club-status'
-      preLoaderRoute: typeof AuthenticatedClubStatusRouteImport
-      parentRoute: typeof AuthenticatedRouteRoute
-    }
-    '/_authenticated/caja': {
-      id: '/_authenticated/caja'
-      path: '/caja'
-      fullPath: '/caja'
-      preLoaderRoute: typeof AuthenticatedCajaRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
     '/_authenticated/actividades': {
@@ -683,123 +613,81 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedActividadesRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
-    '/_authenticated/soci/': {
-      id: '/_authenticated/soci/'
-      path: '/soci'
-      fullPath: '/soci/'
-      preLoaderRoute: typeof AuthenticatedSociIndexRouteImport
+    '/_authenticated/caja': {
+      id: '/_authenticated/caja'
+      path: '/caja'
+      fullPath: '/caja'
+      preLoaderRoute: typeof AuthenticatedCajaRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/club-status': {
+      id: '/_authenticated/club-status'
+      path: '/club-status'
+      fullPath: '/club-status'
+      preLoaderRoute: typeof AuthenticatedClubStatusRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/control-acceso': {
+      id: '/_authenticated/control-acceso'
+      path: '/control-acceso'
+      fullPath: '/control-acceso'
+      preLoaderRoute: typeof AuthenticatedControlAccesoRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/cuotas': {
+      id: '/_authenticated/cuotas'
+      path: '/cuotas'
+      fullPath: '/cuotas'
+      preLoaderRoute: typeof AuthenticatedCuotasRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/geneticas': {
+      id: '/_authenticated/geneticas'
+      path: '/geneticas'
+      fullPath: '/geneticas'
+      preLoaderRoute: typeof AuthenticatedGeneticasRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/perfil': {
+      id: '/_authenticated/perfil'
+      path: '/perfil'
+      fullPath: '/perfil'
+      preLoaderRoute: typeof AuthenticatedPerfilRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/productos': {
+      id: '/_authenticated/productos'
+      path: '/productos'
+      fullPath: '/productos'
+      preLoaderRoute: typeof AuthenticatedProductosRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/snoop-admin': {
+      id: '/_authenticated/snoop-admin'
+      path: '/snoop-admin'
+      fullPath: '/snoop-admin'
+      preLoaderRoute: typeof AuthenticatedSnoopAdminRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/snoop-demo': {
+      id: '/_authenticated/snoop-demo'
+      path: '/snoop-demo'
+      fullPath: '/snoop-demo'
+      preLoaderRoute: typeof AuthenticatedSnoopDemoRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/email/unsubscribe': {
+      id: '/email/unsubscribe'
+      path: '/email/unsubscribe'
+      fullPath: '/email/unsubscribe'
+      preLoaderRoute: typeof EmailUnsubscribeRouteImport
+      parentRoute: typeof rootRouteImport
     }
     '/_authenticated/ajustes/': {
       id: '/_authenticated/ajustes/'
       path: '/ajustes'
       fullPath: '/ajustes/'
       preLoaderRoute: typeof AuthenticatedAjustesIndexRouteImport
-      parentRoute: typeof AuthenticatedRouteRoute
-    }
-    '/lovable/email/suppression': {
-      id: '/lovable/email/suppression'
-      path: '/lovable/email/suppression'
-      fullPath: '/lovable/email/suppression'
-      preLoaderRoute: typeof LovableEmailSuppressionRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/api/webhooks/member-mail': {
-      id: '/api/webhooks/member-mail'
-      path: '/api/webhooks/member-mail'
-      fullPath: '/api/webhooks/member-mail'
-      preLoaderRoute: typeof ApiWebhooksMemberMailRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/_authenticated/soci/nuovo': {
-      id: '/_authenticated/soci/nuovo'
-      path: '/soci/nuovo'
-      fullPath: '/soci/nuovo'
-      preLoaderRoute: typeof AuthenticatedSociNuovoRouteImport
-      parentRoute: typeof AuthenticatedRouteRoute
-    }
-    '/_authenticated/soci/importar': {
-      id: '/_authenticated/soci/importar'
-      path: '/soci/importar'
-      fullPath: '/soci/importar'
-      preLoaderRoute: typeof AuthenticatedSociImportarRouteImport
-      parentRoute: typeof AuthenticatedRouteRoute
-    }
-    '/_authenticated/soci/gestisci': {
-      id: '/_authenticated/soci/gestisci'
-      path: '/soci/gestisci'
-      fullPath: '/soci/gestisci'
-      preLoaderRoute: typeof AuthenticatedSociGestisciRouteImport
-      parentRoute: typeof AuthenticatedRouteRoute
-    }
-    '/_authenticated/soci/$id': {
-      id: '/_authenticated/soci/$id'
-      path: '/soci/$id'
-      fullPath: '/soci/$id'
-      preLoaderRoute: typeof AuthenticatedSociIdRouteImport
-      parentRoute: typeof AuthenticatedRouteRoute
-    }
-    '/_authenticated/ajustes/tema-visual': {
-      id: '/_authenticated/ajustes/tema-visual'
-      path: '/ajustes/tema-visual'
-      fullPath: '/ajustes/tema-visual'
-      preLoaderRoute: typeof AuthenticatedAjustesTemaVisualRouteImport
-      parentRoute: typeof AuthenticatedRouteRoute
-    }
-    '/_authenticated/ajustes/socios': {
-      id: '/_authenticated/ajustes/socios'
-      path: '/ajustes/socios'
-      fullPath: '/ajustes/socios'
-      preLoaderRoute: typeof AuthenticatedAjustesSociosRouteImport
-      parentRoute: typeof AuthenticatedRouteRoute
-    }
-    '/_authenticated/ajustes/personalizaciones': {
-      id: '/_authenticated/ajustes/personalizaciones'
-      path: '/ajustes/personalizaciones'
-      fullPath: '/ajustes/personalizaciones'
-      preLoaderRoute: typeof AuthenticatedAjustesPersonalizacionesRouteImport
-      parentRoute: typeof AuthenticatedRouteRoute
-    }
-    '/_authenticated/ajustes/monedero': {
-      id: '/_authenticated/ajustes/monedero'
-      path: '/ajustes/monedero'
-      fullPath: '/ajustes/monedero'
-      preLoaderRoute: typeof AuthenticatedAjustesMonederoRouteImport
-      parentRoute: typeof AuthenticatedRouteRoute
-    }
-    '/_authenticated/ajustes/informes': {
-      id: '/_authenticated/ajustes/informes'
-      path: '/ajustes/informes'
-      fullPath: '/ajustes/informes'
-      preLoaderRoute: typeof AuthenticatedAjustesInformesRouteImport
-      parentRoute: typeof AuthenticatedRouteRoute
-    }
-    '/_authenticated/ajustes/generales': {
-      id: '/_authenticated/ajustes/generales'
-      path: '/ajustes/generales'
-      fullPath: '/ajustes/generales'
-      preLoaderRoute: typeof AuthenticatedAjustesGeneralesRouteImport
-      parentRoute: typeof AuthenticatedRouteRoute
-    }
-    '/_authenticated/ajustes/finanzas': {
-      id: '/_authenticated/ajustes/finanzas'
-      path: '/ajustes/finanzas'
-      fullPath: '/ajustes/finanzas'
-      preLoaderRoute: typeof AuthenticatedAjustesFinanzasRouteImport
-      parentRoute: typeof AuthenticatedRouteRoute
-    }
-    '/_authenticated/ajustes/dispositivos': {
-      id: '/_authenticated/ajustes/dispositivos'
-      path: '/ajustes/dispositivos'
-      fullPath: '/ajustes/dispositivos'
-      preLoaderRoute: typeof AuthenticatedAjustesDispositivosRouteImport
-      parentRoute: typeof AuthenticatedRouteRoute
-    }
-    '/_authenticated/ajustes/cuotas': {
-      id: '/_authenticated/ajustes/cuotas'
-      path: '/ajustes/cuotas'
-      fullPath: '/ajustes/cuotas'
-      preLoaderRoute: typeof AuthenticatedAjustesCuotasRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
     '/_authenticated/ajustes/colaboradores': {
@@ -809,32 +697,130 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedAjustesColaboradoresRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
-    '/lovable/email/transactional/send': {
-      id: '/lovable/email/transactional/send'
-      path: '/lovable/email/transactional/send'
-      fullPath: '/lovable/email/transactional/send'
-      preLoaderRoute: typeof LovableEmailTransactionalSendRouteImport
+    '/_authenticated/ajustes/cuotas': {
+      id: '/_authenticated/ajustes/cuotas'
+      path: '/ajustes/cuotas'
+      fullPath: '/ajustes/cuotas'
+      preLoaderRoute: typeof AuthenticatedAjustesCuotasRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/ajustes/dispositivos': {
+      id: '/_authenticated/ajustes/dispositivos'
+      path: '/ajustes/dispositivos'
+      fullPath: '/ajustes/dispositivos'
+      preLoaderRoute: typeof AuthenticatedAjustesDispositivosRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/ajustes/finanzas': {
+      id: '/_authenticated/ajustes/finanzas'
+      path: '/ajustes/finanzas'
+      fullPath: '/ajustes/finanzas'
+      preLoaderRoute: typeof AuthenticatedAjustesFinanzasRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/ajustes/generales': {
+      id: '/_authenticated/ajustes/generales'
+      path: '/ajustes/generales'
+      fullPath: '/ajustes/generales'
+      preLoaderRoute: typeof AuthenticatedAjustesGeneralesRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/ajustes/informes': {
+      id: '/_authenticated/ajustes/informes'
+      path: '/ajustes/informes'
+      fullPath: '/ajustes/informes'
+      preLoaderRoute: typeof AuthenticatedAjustesInformesRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/ajustes/monedero': {
+      id: '/_authenticated/ajustes/monedero'
+      path: '/ajustes/monedero'
+      fullPath: '/ajustes/monedero'
+      preLoaderRoute: typeof AuthenticatedAjustesMonederoRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/ajustes/personalizaciones': {
+      id: '/_authenticated/ajustes/personalizaciones'
+      path: '/ajustes/personalizaciones'
+      fullPath: '/ajustes/personalizaciones'
+      preLoaderRoute: typeof AuthenticatedAjustesPersonalizacionesRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/ajustes/socios': {
+      id: '/_authenticated/ajustes/socios'
+      path: '/ajustes/socios'
+      fullPath: '/ajustes/socios'
+      preLoaderRoute: typeof AuthenticatedAjustesSociosRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/ajustes/tema-visual': {
+      id: '/_authenticated/ajustes/tema-visual'
+      path: '/ajustes/tema-visual'
+      fullPath: '/ajustes/tema-visual'
+      preLoaderRoute: typeof AuthenticatedAjustesTemaVisualRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/soci/': {
+      id: '/_authenticated/soci/'
+      path: '/soci'
+      fullPath: '/soci/'
+      preLoaderRoute: typeof AuthenticatedSociIndexRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/soci/$id': {
+      id: '/_authenticated/soci/$id'
+      path: '/soci/$id'
+      fullPath: '/soci/$id'
+      preLoaderRoute: typeof AuthenticatedSociIdRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/soci/gestisci': {
+      id: '/_authenticated/soci/gestisci'
+      path: '/soci/gestisci'
+      fullPath: '/soci/gestisci'
+      preLoaderRoute: typeof AuthenticatedSociGestisciRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/soci/importar': {
+      id: '/_authenticated/soci/importar'
+      path: '/soci/importar'
+      fullPath: '/soci/importar'
+      preLoaderRoute: typeof AuthenticatedSociImportarRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/soci/nuovo': {
+      id: '/_authenticated/soci/nuovo'
+      path: '/soci/nuovo'
+      fullPath: '/soci/nuovo'
+      preLoaderRoute: typeof AuthenticatedSociNuovoRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/api/webhooks/member-mail': {
+      id: '/api/webhooks/member-mail'
+      path: '/api/webhooks/member-mail'
+      fullPath: '/api/webhooks/member-mail'
+      preLoaderRoute: typeof ApiWebhooksMemberMailRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/lovable/email/transactional/preview': {
-      id: '/lovable/email/transactional/preview'
-      path: '/lovable/email/transactional/preview'
-      fullPath: '/lovable/email/transactional/preview'
-      preLoaderRoute: typeof LovableEmailTransactionalPreviewRouteImport
+    '/lovable/email/suppression': {
+      id: '/lovable/email/suppression'
+      path: '/lovable/email/suppression'
+      fullPath: '/lovable/email/suppression'
+      preLoaderRoute: typeof LovableEmailSuppressionRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/lovable/email/queue/process': {
-      id: '/lovable/email/queue/process'
-      path: '/lovable/email/queue/process'
-      fullPath: '/lovable/email/queue/process'
-      preLoaderRoute: typeof LovableEmailQueueProcessRouteImport
-      parentRoute: typeof rootRouteImport
+    '/_authenticated/soci/$id/pedido': {
+      id: '/_authenticated/soci/$id/pedido'
+      path: '/pedido'
+      fullPath: '/soci/$id/pedido'
+      preLoaderRoute: typeof AuthenticatedSociIdPedidoRouteImport
+      parentRoute: typeof AuthenticatedSociIdRoute
     }
-    '/lovable/email/auth/webhook': {
-      id: '/lovable/email/auth/webhook'
-      path: '/lovable/email/auth/webhook'
-      fullPath: '/lovable/email/auth/webhook'
-      preLoaderRoute: typeof LovableEmailAuthWebhookRouteImport
+    '/api/public/qr/$code': {
+      id: '/api/public/qr/$code'
+      path: '/api/public/qr/$code'
+      fullPath: '/api/public/qr/$code'
+      preLoaderRoute: typeof ApiPublicQrCodeRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/lovable/email/auth/preview': {
@@ -844,19 +830,33 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof LovableEmailAuthPreviewRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/api/public/qr/$code': {
-      id: '/api/public/qr/$code'
-      path: '/api/public/qr/$code'
-      fullPath: '/api/public/qr/$code'
-      preLoaderRoute: typeof ApiPublicQrCodeRouteImport
+    '/lovable/email/auth/webhook': {
+      id: '/lovable/email/auth/webhook'
+      path: '/lovable/email/auth/webhook'
+      fullPath: '/lovable/email/auth/webhook'
+      preLoaderRoute: typeof LovableEmailAuthWebhookRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/_authenticated/soci/$id/pedido': {
-      id: '/_authenticated/soci/$id/pedido'
-      path: '/pedido'
-      fullPath: '/soci/$id/pedido'
-      preLoaderRoute: typeof AuthenticatedSociIdPedidoRouteImport
-      parentRoute: typeof AuthenticatedSociIdRoute
+    '/lovable/email/queue/process': {
+      id: '/lovable/email/queue/process'
+      path: '/lovable/email/queue/process'
+      fullPath: '/lovable/email/queue/process'
+      preLoaderRoute: typeof LovableEmailQueueProcessRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/lovable/email/transactional/preview': {
+      id: '/lovable/email/transactional/preview'
+      path: '/lovable/email/transactional/preview'
+      fullPath: '/lovable/email/transactional/preview'
+      preLoaderRoute: typeof LovableEmailTransactionalPreviewRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/lovable/email/transactional/send': {
+      id: '/lovable/email/transactional/send'
+      path: '/lovable/email/transactional/send'
+      fullPath: '/lovable/email/transactional/send'
+      preLoaderRoute: typeof LovableEmailTransactionalSendRouteImport
+      parentRoute: typeof rootRouteImport
     }
   }
 }
