@@ -1,3 +1,6 @@
+import { LanguageContext } from "./speech-language.ts";
+import { orderArgs, orderReply } from "../voice/order-draft.ts";
+import type { CatalogAlias } from "../voice/catalog-aliases.ts";
 import type { AccountAccess } from "../access-context.ts";
 import { accessRedirect } from "../access-context.ts";
 import { voiceDestinations } from "../voice/destinations.ts";
@@ -21,15 +24,64 @@ type Pending = {
   timer: ReturnType<typeof setTimeout>;
   turn: number;
   access: AccountAccess;
-  next?: Language;
-  speak?: boolean;
-  prompt?: boolean;
 };
 const failure = (reason: string) => ({ ok: false, reason, status: "rejected" });
 export class SessionBridge {
   private pending?: Pending;
   private current: Language;
+  private locale = new LanguageContext();
+  private changedTurn = -1;
+  private queued?: Language;
+  private changing?: {
+    language: Language;
+    turn: number;
+    speak: boolean;
+    prompt: boolean;
+    call?: Call;
+    expired?: boolean;
+    timer: ReturnType<typeof setTimeout>;
+  };
+  get language() {
+    return this.current;
+  }
+  observe(text: string, access: AccountAccess) {
+    if (!mayUseSession(access, "snoop_language")) return;
+    const target = this.locale.decide(text, this.current, this.io.turn());
+    if (!target) return;
+    if (this.changing) {
+      this.queued = target === this.changing.language ? undefined : target;
+    } else if (target !== this.current) this.switchLanguage(target);
+  }
+  private switchLanguage(language: Language, call?: Call) {
+    // Voice Agent ACKs have no request ID. Serialize updates independently
+    // of form receipts so an in-flight language change never loses a draft.
+    const turn = this.io.turn();
+    this.changing = {
+      language,
+      call,
+      turn,
+      speak: false,
+      prompt: false,
+      timer: setTimeout(() => {
+        if (!this.changing) return;
+        if (this.changing.call) this.reject(this.changing.call, "outcome_unverified");
+        this.changing.call = undefined;
+        this.changing.expired = true;
+        this.io.app({ type: "AppLanguageUnverified" });
+        // Drain any delayed ACKs before starting another change.
+      }, 5000),
+    };
+    try {
+      this.io.change(language);
+    } catch {
+      clearTimeout(this.changing.timer);
+      this.changing = undefined;
+      if (call) this.reject(call, "unavailable");
+      this.io.app({ type: "AppLanguageUnverified" });
+    }
+  }
   private readonly io: {
+    aliases?: () => readonly CatalogAlias[];
     app: Send;
     provider: Send;
     turn: () => number;
@@ -54,10 +106,14 @@ export class SessionBridge {
   private finish(result: Record<string, unknown>) {
     const active = this.pending;
     if (!active) return;
-    this.dispose();
+    clearTimeout(active.timer);
+    this.pending = undefined;
     this.answer(active.call, result);
   }
   dispose() {
+    clearTimeout(this.changing?.timer);
+    this.changing = undefined;
+    this.queued = undefined;
     clearTimeout(this.pending?.timer);
     this.pending = undefined;
   }
@@ -65,30 +121,47 @@ export class SessionBridge {
     this.answer(call, failure(reason));
   }
   start(call: Call, text: string, access: AccountAccess) {
-    if (this.pending) return this.reject(call, "still_waiting");
+    if (this.pending && call.name !== "snoop_language") return this.reject(call, "still_waiting");
     if (!mayUseSession(access, call.name)) return this.reject(call, "permission");
     try {
       const args = JSON.parse(call.arguments);
       const id = crypto.randomUUID();
-      const wait = (operation: string, next?: Language) => {
+      const wait = (operation: string) => {
         this.pending = {
           id,
           call,
           operation,
           access,
-          next,
           turn: this.io.turn(),
-          timer: setTimeout(() => this.finish(failure("outcome_unverified")), 5000),
+          timer: setTimeout(
+            () => this.finish(failure("outcome_unverified")),
+            operation === "order" ? 14000 : 5000,
+          ),
         };
       };
       if (call.name === "snoop_language") {
         const { language } = languageArgs.parse(args);
         if (!explicitLanguage(text, language))
           return this.reject(call, "explicit_request_required");
+        if (this.changing) {
+          if (this.changing.expired) return this.reject(call, "outcome_unverified");
+          if (this.changing.language === language && !this.changing.call) {
+            this.changing.call = call;
+            return;
+          }
+          return this.reject(call, "still_waiting");
+        }
         if (language === this.current)
-          return this.answer(call, { ok: true, status: "unchanged", language });
-        wait("language", language);
-        this.io.change(language);
+          return this.answer(call, {
+            ok: true,
+            status: this.changedTurn === this.io.turn() ? "applied" : "unchanged",
+            language,
+          });
+        this.switchLanguage(language, call);
+      } else if (call.name === "snoop_order_draft") {
+        const query = orderArgs.parse(args);
+        wait("order");
+        this.io.app({ type: "AppOrderDraft", id, query, aliases: this.io.aliases?.() ?? [] });
       } else if (call.name === "snoop_translator") {
         const pair = translationPair(args, this.current);
         wait("translator");
@@ -101,24 +174,35 @@ export class SessionBridge {
         this.io.app({ type: "AppWorkspace", id, query });
       } else this.reject(call, "unsupported");
     } catch {
-      if (this.pending) this.finish(failure("unavailable"));
+      if (this.pending?.call.id === call.id) this.finish(failure("unavailable"));
       else this.reject(call, "format");
     }
   }
   providerUpdate(type: string) {
-    const p = this.pending;
-    if (!p || !p.next) return;
+    const p = this.changing;
+    if (!p) return;
     if (type === "SpeakUpdated") p.speak = true;
     if (type === "PromptUpdated") p.prompt = true;
-    if (p.speak && p.prompt) {
-      this.current = p.next;
-      this.io.app({ type: "AppLanguage", language: this.current });
-      this.finish({ ok: true, status: "applied", language: this.current });
-    }
+    if (!p.speak || !p.prompt) return;
+    clearTimeout(p.timer);
+    this.changing = undefined;
+    this.current = p.language;
+    this.changedTurn = p.turn;
+    this.io.app({ type: "AppLanguage", language: this.current });
+    if (p.call) this.answer(p.call, { ok: true, status: "applied", language: this.current });
+    const next = this.queued;
+    this.queued = undefined;
+    if (next && next !== this.current) this.switchLanguage(next);
   }
   receive(input: unknown) {
     const p = this.pending;
     if (!p) return;
+    if (p.operation === "order") {
+      const receipt = orderReply.safeParse(input);
+      if (!receipt.success || receipt.data.id !== p.id) return;
+      if (this.io.turn() !== p.turn) return this.finish(failure("superseded"));
+      return this.finish(receipt.data.result);
+    }
     const response =
       p.operation === "translator"
         ? translatorReply.safeParse(input)

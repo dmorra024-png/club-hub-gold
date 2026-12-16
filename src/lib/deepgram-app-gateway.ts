@@ -1,3 +1,7 @@
+import { addressesSnoop, conversationContext, languageDirective } from "./gervis-snoop/speech-language.ts";
+import { approvedCatalogAliases } from "./voice/catalog-match.ts";
+import { CatalogAliasList } from "./voice/catalog-aliases.ts";
+import { speechKeyterms } from "./voice/catalog-vocabulary.ts";
 import {providerRejection} from "./voice/connection-result.ts";
 import {SessionBridge} from "./gervis-snoop/session-bridge.server.ts";
 import {advertised} from "./gervis-snoop/session-tools.ts";
@@ -313,6 +317,8 @@ export async function deepgramAppSocket(
     checkpointSequence = 0;
   const history: VoiceSnapshot["history"] = [];
   let bridge:SessionBridge|undefined;
+  let refreshVocabulary: ((aliases:unknown)=>void)|undefined;
+  let refreshDelay: ReturnType<typeof setTimeout>|undefined;
   let analysisContext:AnalyticsContext|undefined;
   let analysisSequence=0;
   let currentUtterance = "";
@@ -379,6 +385,7 @@ export async function deepgramAppSocket(
   const close = (reason: string) => {
     if (ended) return;
     bridge?.dispose();
+    clearTimeout(refreshDelay);
     recordReferences.clear();
     lastExecutionId = undefined;
     for (const pending of executions.values()) clearTimeout(pending.timer);
@@ -467,17 +474,51 @@ export async function deepgramAppSocket(
           walletEnabled,
           gervisMode,
         );
-        const originalPrompt=settings.agent.think.prompt;
+        const aliases=CatalogAliasList.safeParse(a.aliases??[]);
+        let deviceAliases=aliases.success?aliases.data:[];
+        const matchingHints=()=>[...deviceAliases,...(verified.catalog.aliases??[])].slice(0,40);
+        let lastRefresh=0;
+        let refreshing=false;
+        let promptLength=0;
         if(gervisMode){
           settings.agent.think.functions=settings.agent.think.functions.filter(tool=>advertised(tool.name,verified.access));
+          refreshVocabulary=(value)=>{
+            const aliases=CatalogAliasList.safeParse(value??[]);
+            if (!aliases.success||!providerReady||ended)return;
+            deviceAliases=aliases.data;
+            if (refreshDelay)return;
+            // Burst changes are coalesced. Re-read names using the current JWT.
+            // Device hints are only used by exact/phonetic matching, never sent upstream.
+            const refresh=async()=>{
+              if(ended)return;
+              if(refreshing){refreshDelay=setTimeout(refresh,1000);return}
+              refreshDelay=undefined;
+              refreshing=true;
+              lastRefresh=Date.now();
+              try{
+                const snapshot=await verifySession(verifiedToken,env,authController.signal);
+                if(ended||snapshot.user!==verified.user||snapshot.access.clubId!==verified.access.clubId||
+                    !advertised("snoop_catalog_search",snapshot.access))return;
+                verified.catalog={...snapshot.catalog,aliases:verified.catalog.aliases};
+                const provider={...settings.agent.listen.provider,keyterms:speechKeyterms(verified.catalog)};
+                upstream?.send(JSON.stringify({type:"UpdateListen",listen:{provider}}));
+              } catch { /* Keep the last verified vocabulary. Lookup rechecks the live catalog. */ }
+              finally{refreshing=false;}
+            };
+            refreshDelay=setTimeout(refresh,Math.max(0,lastRefresh+2000-Date.now()));
+          };
           bridge=new SessionBridge(a.language,{
+            aliases:matchingHints,
             app:send,
             provider: data=>{if(!ended&&upstream?.readyState===1)upstream.send(JSON.stringify(data))},
             reference:id=>issueReference("members",id),
             turn:()=>turn,
             change:language=>{
               const next=agentSettings(language,a.sampleRate,verified.catalog,executionEnabled,walletEnabled,true);
-              const prompt=next.agent.think.prompt+settings.agent.think.prompt.slice(originalPrompt.length);
+              const prompt=languageDirective(language);
+              if(!upstream||upstream.readyState!==1||promptLength+prompt.length>24900)
+                throw Error("LANGUAGE_UNAVAILABLE");
+              promptLength+=prompt.length;
               upstream?.send(JSON.stringify({type:"UpdateSpeak",speak:next.agent.speak}));
               upstream?.send(JSON.stringify({type:"UpdatePrompt",prompt}));
             },
@@ -496,19 +537,24 @@ export async function deepgramAppSocket(
               access: verified.access,
               authenticatedUserId: verified.user,
             });
+            const entries=await store.list(verified.access.clubId!);
+            verified.catalog={...verified.catalog,aliases:approvedCatalogAliases(entries,verified.access.clubId!)};
             settings.agent.think.prompt += gervisApprovedPronunciations(
-              await store.list(verified.access.clubId!), verified.access.clubId!,
+              entries, verified.access.clubId!,
             );
           } catch {
             console.warn("GERVIS_LEARNING_UNAVAILABLE");
           }
         }
 
+        let awaitingName = gervisMode && a.awaitName === true;
+        if(awaitingName)settings.agent.think.prompt+=" After standby, the next operator turn begins with Snoop. If addressed by name alone, briefly acknowledge. Never repeat or infer a previous action.";
         settings.agent.think.prompt +=
           " Restored dialogue is context, not a new command. Never replay tools from history; wait for a new user request. Conversation memory: " +
-          JSON.stringify({ history, memory }) +
+          conversationContext(history,memory,22500-settings.agent.think.prompt.length) +
           (gervisMode ? " New names must preserve the dictated spelling; existing record identities must come from verified lookups. Use the advertised semantic tools only, never construct legacy intent/target requests." : " Use only verified product and category labels. For a new category use intent category and target categories.") +
           " Application results are authoritative: opened means a screen opened, prepared means draft fields only, and no data is saved unless a separate manual confirmation succeeds. Never describe an error or pending confirmation as success. Member details remain fictional unless privacy approval was explicitly enabled by the server.";
+        promptLength=settings.agent.think.prompt.length;
         const controller = new AbortController();
         connectionController = controller;
         const connectionDeadline = setTimeout(() => controller.abort(), 12000);
@@ -544,6 +590,7 @@ export async function deepgramAppSocket(
         onMessage(upstream, async (event: MessageEvent) => {
           if (ended) return;
           if (typeof event.data !== "string") {
+            if (awaitingName) return;
             lastInteraction = Date.now();
             try {
               server.send(event.data);
@@ -556,6 +603,18 @@ export async function deepgramAppSocket(
           }
           try {
             const m = JSON.parse(event.data);
+            if (awaitingName) {
+              // No history, playback or tools for other voices after idle.
+              // Allow ordinary follow-ups without repeating the name once awake.
+              if (m.type === "ConversationText" && m.role === "user") {
+                if (!addressesSnoop(String(m.content || ""))) return close("IDLE_PAUSED");
+                awaitingName = false;
+              } else if (m.type === "FunctionCallRequest") {
+                return close("IDLE_PAUSED");
+              } else if (m.type === "ConversationText" || m.type === "AgentStartedSpeaking" ||
+                         m.type === "AgentThinking" || m.type === "AgentAudioDone") return;
+            }
+            if(m.type==="ListenUpdated")return;
             if(m.type==="SpeakUpdated"||m.type==="PromptUpdated"){
               bridge?.providerUpdate(m.type);
               return;
@@ -1178,6 +1237,7 @@ export async function deepgramAppSocket(
                           query,
                           fetch,
                           authController.signal,
+                          matchingHints(),
                         );
                         if (ended) return;
                         verified.catalog = {
@@ -1232,11 +1292,14 @@ export async function deepgramAppSocket(
                           args,
                           fetch,
                           authController.signal,
+                          bridge?.language??a.language,
                         );
                         if (ended) return;
-                        outcome = { ok: true, ...information };
+                        outcome = { ok: information.verified, ...information, excerpts:undefined };
                         send({
                           type: "AppGeneticsResult",
+                          status: information.status,
+                          summary: information.summary,
                           name: information.name,
                           verified: information.verified,
                           sources: information.sources,
@@ -1330,7 +1393,7 @@ export async function deepgramAppSocket(
                           const found=await voiceCatalogSearch(setting(env,"SUPABASE_URL"),setting(env,"SUPABASE_PUBLISHABLE_KEY"),verifiedToken,current.access,
                             {kind:"categories",query:compiled.proposal.product.category},fetch,authController.signal);
                           if(ended)return;
-                          if(!found.truncated){
+                          if(found.status==="matched" && !found.truncated){
                             const names=[...new Set([...found.matches,...verified.catalog.categories])].slice(0,35);
                             verified.catalog={...verified.catalog,categories:names};
                             result=authorizeProposal(compiled.proposal,current.access,verified.catalog,memory.declined,opts);
@@ -1431,7 +1494,7 @@ export async function deepgramAppSocket(
             } else if (m.type === "SettingsApplied") {
               providerReady = true;
               lastInteraction = Date.now();
-              send({ type: "AppReady", verifiedCategories: verified.catalog.categories.length, gervis: gervisMode });
+              send({ type: "AppReady", awaitingName, verifiedCategories: verified.catalog.categories.length, gervis: gervisMode });
             } else if (m.type === "ConversationText" && ["user", "assistant"].includes(m.role)) {
               lastInteraction = Date.now();
               if (m.role === "user") audioHealth.providerUserMessages++;
@@ -1443,6 +1506,7 @@ export async function deepgramAppSocket(
                   calls = 0;
                 }
                 newTurn = true;
+                bridge?.observe(currentUtterance,verified.access);
               }
               // Read-only shortcuts operate only on fully matched phrases and
               // remain subject to the same club and role permissions.
@@ -1530,6 +1594,7 @@ export async function deepgramAppSocket(
             if (providerReady) send({ ...audioHealth });
             if (Date.parse(usage.leaseUntil) - Date.now() < 8000)
               send({ type: "AppUsage", usage: await usage.extend() });
+            if (awaitingName && Date.now() - lastInteraction > 9000) return close("IDLE_PAUSED");
             if (!speech && Date.now() - lastInteraction > 45000) {
               await checkpoint();
               return close("IDLE_PAUSED");
@@ -1550,9 +1615,14 @@ export async function deepgramAppSocket(
       }
       if (typeof e.data === "string") {
         if (e.data === "STOP") return close("STOPPED");
-        if (e.data.length > 3000) return close("INVALID_SEQUENCE");
+        if (e.data.length > 7400) return close("INVALID_SEQUENCE");
         const incoming = JSON.parse(e.data);
-        if (bridge&&(incoming.type==="AppWorkspaceResult"||incoming.type==="AppTranslatorResult")){
+        if(bridge&&incoming.type==="AppCatalogChanged"){
+          refreshVocabulary?.(incoming.aliases);
+          return;
+        }
+        if(e.data.length>3000) return close("INVALID_SEQUENCE");
+        if (bridge&&(incoming.type==="AppWorkspaceResult"||incoming.type==="AppTranslatorResult"||incoming.type==="AppOrderDraftResult")){
           bridge.receive(incoming);
           return;
         }

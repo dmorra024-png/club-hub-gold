@@ -1,3 +1,4 @@
+import { orderRequest } from "./order-draft.ts";
 import { metrics } from "../gervis-snoop/analytics-tool.ts";
 import { workspaceRequest, speechLocale } from "../gervis-snoop/session-tools.ts";
 import { z } from "zod";
@@ -67,6 +68,7 @@ export const gatewayEvent = z.discriminatedUnion("type", [
     summary: analyticsSummary,
   }),
   workspaceRequest,
+  orderRequest,
   z
     .object({
       type: z.literal("AppTranslator"),
@@ -75,6 +77,7 @@ export const gatewayEvent = z.discriminatedUnion("type", [
       target: speechLocale,
     })
     .strict(),
+  z.object({ type: z.literal("AppLanguageUnverified") }).strict(),
   z.object({ type: z.literal("AppLanguage"), language: speechLocale }).strict(),
   z.object({ type: z.literal("AppPrivateRecords"), rows: z.array(record), gervis }),
   z.object({ type: z.literal("AppAccessControlStatus"), enabled: z.boolean() }),
@@ -116,7 +119,7 @@ export const gatewayEvent = z.discriminatedUnion("type", [
       estimatedMicrousd: z.number().nonnegative().nullable(),
     }),
   }),
-  z.object({ type: z.literal("AppReady"), gervis }),
+  z.object({ type: z.literal("AppReady"), awaitingName: z.boolean().optional(), gervis }),
   z.object({
     type: z.literal("ConversationText"),
     role: z.enum(["assistant", "user"]),
@@ -150,6 +153,8 @@ export const gatewayEvent = z.discriminatedUnion("type", [
   z.object({ type: z.literal("AppCashPeriodResult"), summary }),
   z.object({
     type: z.literal("AppGeneticsResult"),
+    summary: z.string().max(2400).optional(),
+    status: z.enum(["verified", "ambiguous", "unavailable", "not_found"]).optional(),
     name: z.string(),
     sources: z.array(z.string()),
   }),

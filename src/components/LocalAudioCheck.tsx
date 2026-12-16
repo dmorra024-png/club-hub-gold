@@ -112,13 +112,13 @@ export function LocalAudioCheck({ close }: { close: () => void }) {
   return (
     <section
       lang="it"
-      aria-label="Diagnostica audio GERVIS"
+      aria-label="Diagnostica audio SNOOP"
       className="fixed inset-x-3 bottom-24 z-50 mx-auto max-w-md rounded-2xl border border-[#806330] bg-[#0b1629] p-5 text-sm text-white shadow-2xl"
       style={{ maxHeight: "70dvh", overflowY: "auto" }}
     >
       <div className="flex items-center justify-between gap-3">
         <strong className="flex items-center gap-2 text-[#edca80]">
-          <AudioLines size={20} /> GERVIS · Test audio locale
+          <AudioLines size={20} /> SNOOP · Test audio locale
         </strong>
         <button type="button" className="p-2" onClick={close} aria-label="Chiudi e cancella audio">
           <X size={20} />

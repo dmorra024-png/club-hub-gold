@@ -725,19 +725,9 @@ for (const [label, engine, device] of [
     const panel = page.getByRole("dialog", { name: "SNOOP Voice" });
     await panel.waitFor();
     if (gervisDrafts) {
-      for (const [locale, start] of [
-        ["es", "Iniciar voz"],
-        ["en", "Start voice"],
-        ["it", "Avvia voce"],
-      ]) {
-        await panel.getByRole("combobox").selectOption(locale);
-        await panel.getByRole("button", { name: start, exact: true }).waitFor();
-        assert.equal(await panel.getAttribute("lang"), locale);
-        assert.equal(
-          await page.evaluate(() => localStorage.getItem("snoop:voice-language")),
-          locale,
-        );
-      }
+      assert.equal(await panel.getByRole("combobox").count(),0,"Voice only, no language picker");
+      assert.equal(await panel.getAttribute("lang"),"it");
+      assert.doesNotMatch(await page.locator("body").innerText(),/\b(?:GERVIS|JARVIS)\b/i);
     }
     await panel.getByRole("checkbox").check();
     await panel.getByRole("button", { name: "Avvia voce", exact: true }).click();
@@ -1470,9 +1460,13 @@ for (const [label, engine, device] of [
         await context.close();
         continue;
       }
+      const priorLanguages = await page.locator("input[data-voice-field]").evaluateAll(nodes=>nodes.map(n=>n.value));
       for (const [language, phrase] of [
         ["es", "Da adesso parlami in spagnolo"],
         ["it", "Háblame en italiano"],
+        ["en", "Switch to English"],
+        ["es", "Ahora hablamos en español"],
+        ["it", "Continuiamo in italiano"],
       ]) {
         const reply = await ask("snoop_language", { language }, phrase);
         assert.equal(reply.status, "applied", JSON.stringify(reply));
@@ -1480,7 +1474,19 @@ for (const [label, engine, device] of [
           (lang) => document.querySelector(".gervis-panel")?.lang === lang,
           language,
         );
+        assert.equal(await page.evaluate(()=>localStorage.getItem("snoop:voice-language")), language);
+        assert.equal(await page.evaluate(()=>{
+          const key=localStorage.getItem("snoop:voice-language:owner");
+          return key && localStorage.getItem("snoop:voice-language:"+key);
+        }),language);
       }
+      for(const [language, phrase] of [["en","Could you tell me what is still missing?"],["es","¿Puedes decirme qué falta en la ficha?"],["it","Mi puoi dire cosa manca nella scheda?"]]){
+        const reply=await ask("snoop_workspace",{operation:"form_status"},phrase);
+        assert.equal(reply.status,"read");
+        await page.waitForFunction(lang=>document.querySelector(".gervis-panel")?.lang===lang,language);
+      }
+      assert.equal(sockets,1,"Language changes must stay on the original connection");
+      assert.deepEqual(await page.locator("input[data-voice-field]").evaluateAll(nodes=>nodes.map(n=>n.value)),priorLanguages);
       const hidden = await send(draft({ postal_code: "07001" }));
       assert.equal(hidden.status, "rejected");
       assert.equal(hidden.code, "FIELD_DISABLED");

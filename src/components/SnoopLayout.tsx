@@ -340,7 +340,7 @@ export function SnoopLayout({
           type="button"
           className="premium-dock-voice"
           aria-label="SNOOP"
-          title="GERVIS · Asistente de voz"
+          title="SNOOP · Asistente de voz"
           aria-pressed={voicePhase === "recording"}
           aria-busy={voicePhase === "starting" || voicePhase === "processing"}
           disabled={
@@ -351,7 +351,7 @@ export function SnoopLayout({
           }
           onClick={() => window.dispatchEvent(new Event("snoop:voice-toggle"))}
         >
-          <span className="snoop-approved-assistant-mark" aria-hidden="true"><SnoopDockIcon kind="jarvis" /><span className="snoop-jarvis-microbrand">GERVIS</span></span>
+          <span className="snoop-approved-assistant-mark" aria-hidden="true"><SnoopDockIcon kind="jarvis" /><span className="snoop-jarvis-microbrand">SNOOP</span></span>
 
         </button>
         {translatorAvailable && (

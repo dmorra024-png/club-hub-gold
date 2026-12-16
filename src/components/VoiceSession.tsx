@@ -132,17 +132,17 @@ export function VoiceSessionProvider({
           role="alert"
           className="fixed bottom-24 left-4 right-4 z-50 rounded-xl border border-border bg-card p-4 text-sm"
         >
-          <strong>GERVIS · </strong>
+          <strong>SNOOP · </strong>
           {cause === "account"
             ? "El piloto de voz no está autorizado para esta cuenta o club."
             : cause === "disabled"
-              ? "La voz de GERVIS está desactivada en este entorno."
+              ? "La voz de SNOOP está desactivada en este entorno."
               : cause === "provider"
                 ? "Falta la conexión con Deepgram."
                 : cause === "database"
                   ? "No se pudo verificar la conexión del club."
                   : cause === "origin"
-                    ? "Este origen no está autorizado para GERVIS."
+                    ? "Este origen no está autorizado para SNOOP."
                     : cause === "meter"
                       ? "No se pudo verificar el consumo de voz."
                       : cause === "isolated"

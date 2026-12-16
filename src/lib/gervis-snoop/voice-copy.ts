@@ -401,10 +401,11 @@ const messages = {
   ],
   offline: ["Conexión interrumpida.", "Connessione interrotta.", "Connection interrupted."],
   localStandby: [
-    "En espera · micrófono local activo",
-    "In attesa · microfono locale attivo",
-    "Standby · local microphone active",
+    "Di «Snoop» · micrófono local activo",
+    "Di’ «Snoop» · microfono locale attivo",
+    "Say “Snoop” · local mic on",
   ],
+  sayName: ["Di «Snoop»", "Di’ «Snoop»", "Say “Snoop”"],
   expired: ["Sesión caducada", "Sessione scaduta", "Session expired"],
   unsupported: [
     "Frecuencia de audio no compatible",

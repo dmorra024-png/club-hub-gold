@@ -1,3 +1,7 @@
+import { handleOrderDraft } from "@/lib/voice/order-draft-port";
+import { orderNotice } from "@/lib/voice/order-notice";
+import { getLocalCatalogAliases } from "@/lib/voice/catalog-aliases";
+import { onCatalogChange } from "@/lib/voice/catalog-refresh";
 import { getClubAccessControl } from "@/lib/club-access-control.functions";
 import { connectionNotice } from "@/lib/voice/connection-result";
 import { GervisGlossary } from "./GervisGlossary";
@@ -48,6 +52,7 @@ import { voiceGeneticsSource } from "@/lib/voice/source-links";
 
 type Entry = { role: "user" | "assistant"; content: string };
 type AudioState = {
+  userId: string;
   ctx: AudioContext;
   stream: MediaStream;
   transport: VoiceTransport;
@@ -155,13 +160,18 @@ export function DeepgramPilotVoice({
   // selecting Spanish here can silently leave its local dictation in Italian.
   useEffect(() => {
     try {
+      const fallback =
+        (navigator.languages ?? [navigator.language])
+          .map((locale) => locale.split("-")[0].toLowerCase())
+          .find((v) => v === "it" || v === "es" || v === "en") ?? "es";
       const previousOwner = window.localStorage.getItem("snoop:voice-language:owner");
       const selected =
         (preferenceOwner &&
           window.localStorage.getItem("snoop:voice-language:" + preferenceOwner)) ??
         (!previousOwner || previousOwner === preferenceOwner
           ? window.localStorage.getItem("snoop:voice-language")
-          : null);
+          : null) ??
+        fallback;
       if (selected === "es" || selected === "it" || selected === "en") {
         languageRef.current = selected;
         setLanguage(selected);
@@ -170,6 +180,19 @@ export function DeepgramPilotVoice({
       // Storage can be blocked in a private tab. Keep the current language.
     }
   }, [preferenceOwner]);
+  useEffect(() => {
+    const clubId = access.clubId;
+    if (!clubId || !requireGervis) return;
+    return onCatalogChange(clubId, () => {
+      const state = audio.current;
+      if (state?.gervis && state.ready && accessRef.current.clubId === clubId) {
+        state.transport.send({
+          type: "AppCatalogChanged",
+          aliases: getLocalCatalogAliases(state.userId, clubId),
+        });
+      }
+    });
+  }, [access.clubId, requireGervis, preferenceOwner]);
   const [consent, setConsent] = useState(false);
   const [lines, setLines] = useState<Entry[]>([]);
   const [gervisSession, setGervisSession] = useState(requireGervis);
@@ -377,6 +400,7 @@ export function DeepgramPilotVoice({
         location.host +
         "/api/snoop-deepgram/socket";
       const state: AudioState = {
+        userId: auth.session.user.id,
         ctx,
         stream,
         transport: null as unknown as VoiceTransport,
@@ -471,6 +495,50 @@ export function DeepgramPilotVoice({
         if (generation.current !== current || document.hidden || translatorHandoff.snapshot())
           return;
         try {
+          if (message.type === "AppLanguageUnverified") {
+            setResultNotice(
+              {
+                it: "Cambio di lingua non confermato",
+                es: "Cambio de idioma sin confirmar",
+                en: "Language change unconfirmed",
+              }[languageRef.current],
+            );
+            return;
+          }
+          if (message.type === "AppOrderDraft") {
+            const club = accessRef.current.clubId;
+            if (!state.gervis || !state.ready || !club) return;
+            const turn = providerTurn.current;
+            const startedHere = pathRef.current === utterancePath.current;
+            const reply = await handleOrderDraft(message, {
+              owner: voiceOwner(state.userId, club),
+              access: accessRef.current,
+              path: () => pathRef.current,
+              current: () =>
+                startedHere &&
+                generation.current === current &&
+                audio.current === state &&
+                state.ready &&
+                state.gervis &&
+                !executionId &&
+                !applying.current &&
+                !document.hidden &&
+                !translatorHandoff.snapshot() &&
+                accessRef.current.clubId === club &&
+                accessRef.current.status === "active" &&
+                turn === providerTurn.current,
+              navigate: async (to) => {
+                await navigate({ to });
+                if (turn === providerTurn.current) utterancePath.current = to;
+              },
+            });
+            if (generation.current === current && state.ready && audio.current === state) {
+              state.transport.send(reply);
+              if (turn === providerTurn.current)
+                setResultNotice(orderNotice(reply.result, languageRef.current));
+            }
+            return;
+          }
           if (message.type === "AppWorkspace") {
             if (!state.ready || !state.gervis) return;
             void handleWorkspaceRequest(
@@ -718,7 +786,7 @@ export function DeepgramPilotVoice({
               return;
             }
             onPhaseChange?.("recording");
-            setStatus(t("listening"));
+            setStatus(t(message.awaitingName ? "sayName" : "listening"));
           } else if (
             message.type === "ConversationText" &&
             ["user", "assistant"].includes(message.role)
@@ -1021,7 +1089,7 @@ export function DeepgramPilotVoice({
             setCitations({
               name: message.name.slice(0, 100),
               label,
-              sources: label === "webVerified" ? sources : [],
+              sources: label === "webVerified" || label === "webAmbiguous" ? sources : [],
               summary: label === "webVerified" ? message.summary : undefined,
             });
             setResultNotice(t(label));
@@ -1049,7 +1117,12 @@ export function DeepgramPilotVoice({
             token: data.session.access_token,
             consent: true,
             synthetic: true,
-            ...(requireGervis ? { engine: "gervis" } : {}),
+            ...(requireGervis
+              ? {
+                  engine: "gervis",
+                  aliases: getLocalCatalogAliases(state.userId, accessRef.current.clubId!),
+                }
+              : {}),
             language: languageRef.current,
             sampleRate: state.ctx.sampleRate,
           };
@@ -1061,7 +1134,11 @@ export function DeepgramPilotVoice({
             setResultNotice(t("invalidResponse"));
             return;
           }
-          if (event.data.type === "AppProposal" || event.data.type === "AppTranslator")
+          if (
+            event.data.type === "AppOrderDraft" ||
+            event.data.type === "AppProposal" ||
+            event.data.type === "AppTranslator"
+          )
             actionQueue = actionQueue
               .then(() => receive(event.data))
               .catch(() => {

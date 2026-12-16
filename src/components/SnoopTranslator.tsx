@@ -357,7 +357,7 @@ export default function SnoopTranslator({
             if (requested || !(error instanceof Error) || error.message !== "LANGUAGE_UNCERTAIN")
               throw error;
             // Keep only this utterance in RAM and let the operator name its language.
-            // Never guess a language, retry unattended, or forward audio to GERVIS.
+            // Never guess a language, retry unattended, or forward audio to SNOOP.
             for (const track of capture.current?.stream.getAudioTracks() ?? [])
               track.enabled = false;
             const source = await chooseSource();
@@ -525,10 +525,10 @@ export default function SnoopTranslator({
           >
             {pair &&
               (pair.source === "it"
-                ? "Torna a GERVIS"
+                ? "Torna a SNOOP"
                 : pair.source === "en"
-                  ? "Back to GERVIS"
-                  : "Volver a GERVIS")}
+                  ? "Back to SNOOP"
+                  : "Volver a SNOOP")}
             <X size={21} />
           </button>
         </header>

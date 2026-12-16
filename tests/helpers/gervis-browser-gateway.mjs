@@ -75,6 +75,7 @@ function fixture({ user, club, token }) {
       const [client, server] = Object.values(new WebSocketPair());
       server.binaryType = "arraybuffer";
       server.accept();
+      let voice;
       const send = (payload) => server.send(JSON.stringify(payload));
       server.addEventListener("message", ({ data }) => {
         if (typeof data !== "string") {
@@ -91,10 +92,25 @@ function fixture({ user, club, token }) {
           return;
         }
         const msg = JSON.parse(data);
-        if (msg.type === "UpdateSpeak") send({ type: "SpeakUpdated" });
-        if (msg.type === "UpdatePrompt") send({ type: "PromptUpdated" });
+        if (msg.type === "UpdateSpeak") {
+          const v = msg.speak.provider;
+          voice = { "flux-paola-it": "Italian", "flux-carmen-es": "Spanish", "flux-kit-en": "English" }[v.model];
+          if (!voice || v.type !== "deepgram" || v.version !== "v2") unexpected.push("Invalid speak update");
+          send({ type: "SpeakUpdated" });
+        }
+        if (msg.type === "UpdatePrompt") {
+          if (!voice || msg.prompt !== "\nReply language now: " + voice + ".") unexpected.push("Wrong prompt delta");
+          voice = undefined;
+          send({ type: "PromptUpdated" });
+        }
+        if (msg.type === "UpdateListen") {
+          if (msg.listen.provider.language_hints.join() !== "it,es,en" || !msg.listen.provider.keyterms?.length) unexpected.push("Wrong terms");
+          send({ type: "ListenUpdated" });
+        }
         if (msg.type === "Settings") {
           if (
+            !msg.agent.think.prompt.includes("You are SNOOP") ||
+            /\b(?:jarvis|gervis)\b/i.test(msg.agent.think.prompt) ||
             msg.agent.think.provider.model !== "gpt-4.1-mini" ||
             msg.agent.listen.provider.language_hints.join() !== "it,es,en" ||
             data.includes(token) ||
@@ -206,7 +222,13 @@ export async function connectGervisGateway({ user, club, token }, onMessage) {
           body: JSON.stringify(call),
         });
         await page.evaluate(() => {
-          window.__audio.worklet.port.onmessage({ data: new Int16Array(2048).fill(4096).buffer });
+          // A real AudioContext advances between turns. Exercise the input path
+          // after the 50–100 ms reply and acoustic tail, with non-DC speech-band PCM.
+          const audio = window.__audio;
+          audio.context.currentTime += 0.4;
+          const frame = Int16Array.from({ length: 2048 }, (_, i) =>
+            Math.round(5000 * Math.sin(i * 2 * Math.PI * 320 / audio.context.sampleRate)));
+          audio.worklet.port.onmessage({ data: frame.buffer });
         });
         // STOP closes the socket and has no FunctionCallResponse. The caller
         // verifies both the STOP frame and the physical track's simulated stop.

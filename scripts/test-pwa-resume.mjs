@@ -47,7 +47,7 @@ for (const [label, engine, device] of engines) {
           executablePath: existsSync("/usr/bin/chromium") ? "/usr/bin/chromium" : undefined,
           args: ["--no-sandbox"],
         }
-      : {}),
+      : { executablePath: process.env.TEST_WEBKIT_EXECUTABLE_PATH }),
   });
   let fail = false,
     permitted = true;

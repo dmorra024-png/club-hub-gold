@@ -38,7 +38,7 @@ try {
   page.setDefaultTimeout(14000);
   page.on("pageerror", (error) => console.error(error.name, error.message.slice(0, 120)));
   await page.goto(origin + "/?gervis=audio");
-  const check = page.getByRole("region", { name: "Diagnostica audio GERVIS" });
+  const check = page.getByRole("region", { name: "Diagnostica audio SNOOP" });
   await check.waitFor().catch(async (err) => {
     console.error((await page.locator("body").innerText()).slice(0, 420));
     throw err;

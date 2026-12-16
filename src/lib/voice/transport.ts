@@ -7,6 +7,7 @@ export class VoiceTransport {
   private connecting = false;
   private ready = false;
   private paused = false;
+  private awaitName = false;
   private attempts = 0;
   private version = 0;
   private checkpointSequence = 0;
@@ -85,6 +86,7 @@ export class VoiceTransport {
           ws.send(
             JSON.stringify({
               ...payload,
+              ...(this.awaitName && payload.engine === "gervis" ? { awaitName: true } : {}),
               ...(this.resumeToken ? { resume: this.resumeToken } : {}),
             }),
           );
@@ -125,6 +127,7 @@ export class VoiceTransport {
             this.options.phase("listening");
             this.flush();
           }
+          if (m.type === "ConversationText" && m.role === "user") this.awaitName = false;
           if (m.type === "AppClosed") {
             if (m.code === "IDLE_PAUSED") {
               this.pause();
@@ -194,6 +197,7 @@ export class VoiceTransport {
   private pause() {
     this.detach();
     this.paused = true;
+    this.awaitName = true;
     this.speechMs = 0;
     this.queue = [];
     this.queuedBytes = 0;

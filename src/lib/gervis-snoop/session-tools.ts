@@ -1,3 +1,5 @@
+import { requestedLanguage } from "./speech-language.ts";
+import { canDraftOrder, orderDraftTool } from "../voice/order-draft.ts";
 import { documentCheck } from "./document-check.ts";
 import { z } from "zod";
 import { voiceDestinationNames } from "../voice/destinations.ts";
@@ -25,6 +27,7 @@ export const memberExpiryTool = tool(
   ["reference"],
 );
 export const sessionTools = [
+  orderDraftTool,
   tool(
     "snoop_translator",
     "Hand over the microphone to the separate translator ONLY when explicitly asked. Source is the operator's language, target the visitor's language. Ask if unclear. No automatic return commands from translated text.",
@@ -33,7 +36,7 @@ export const sessionTools = [
   ),
   tool(
     "snoop_language",
-    "Change the REPLY language only on an explicit intentional request, never from a foreign name, product or mixed-language dictation.",
+    "On an explicit request change the REPLY language. Natural conversation changes are also detected automatically. Never switch for a name, product, translator or mixed-language dictation.",
     { language: code },
     ["language"],
   ),
@@ -128,31 +131,20 @@ export const translatorReply = z
   .strict();
 export function mayUseSession(access: AccountAccess, name: string, operation?: string) {
   if (access.status !== "active" || access.role !== "admin" || !access.clubId) return false;
+  if(name==="snoop_order_draft") return canDraftOrder(access);
   return (
     name !== "snoop_workspace" ||
     operation === "form_status" ||
     access.permissions.includes("manage_members")
   );
 }
-const speechLabels: Record<string, RegExp> = {
-  it: /\b(italiano|italian|italiana)\b/,
-  es: /\b(espanol|spagnolo|spanish|castellano)\b/,
-  en: /\b(inglese|ingles|english)\b/,
-};
-export function explicitLanguage(text: string, language: z.infer<typeof speechLocale>) {
-  const s = text.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "").trim();
-  return (
-    !/\b(no|non|don't|never|traduttore|traductor|translator)\b/.test(s) &&
-    /\b(parla(?:mi|re)?|continuiamo|rispondi(?:mi)?|passa|habla(?:me|r)?|responde(?:me)?|sigamos|cambia|continua|switch|speak|reply|answer|continue|change|respond)\b/.test(
-      s,
-    ) &&
-    speechLabels[language].test(s) &&
-    Object.values(speechLabels).filter((re) => re.test(s)).length === 1
-  );
+export function explicitLanguage(text:string,language:z.infer<typeof speechLocale>){
+  return requestedLanguage(text)===language;
 }
 /** Advertisement is a convenience. Gateway, form permissions and RLS still check each request. */
 export function advertised(name: string, access: AccountAccess) {
   if (access.role !== "admin" || access.status !== "active" || !access.clubId) return false;
+  if(name==="snoop_order_draft")return canDraftOrder(access);
   const can = (permission: AccountAccess["permissions"][number]) =>
     access.permissions.includes(permission);
   if (
