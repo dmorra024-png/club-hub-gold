@@ -1096,6 +1096,16 @@ for (const [label, engine, device] of [
             throw error;
           });
         assert(
+          await panel.evaluate((bar) => {
+            return [...bar.querySelectorAll('button,[role="status"]')].every((control) => {
+              const box = control.getBoundingClientRect();
+              const top = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+              return top && control.contains(top);
+            });
+          }),
+          "Notifications must not cover the current voice result or controls",
+        );
+        assert(
           await panel.evaluate(
             (bar) =>
               bar.scrollWidth <= bar.clientWidth &&

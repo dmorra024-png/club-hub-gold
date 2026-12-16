@@ -164,6 +164,12 @@
   font-weight: 500;
   letter-spacing: 0;
 }
+/* Sonner is a sibling of the shell. Its temporary notices must leave
+   the current recognition result and the stop button operable. */
+body:has(.gervis-panel[data-compact="true"]) [data-sonner-toaster][data-y-position="top"] {
+  top: var(--gervis-height, 116px);
+}
+
 html:has(.gervis-panel[data-compact="true"]) {
   overflow: hidden;
 }
