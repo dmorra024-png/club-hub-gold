@@ -23,6 +23,8 @@ const FieldKey = z.enum([
   "closing_cash",
   "notes",
   "email",
+  "dni_number",
+  "avalador_first_name","avalador_last_name","avalador_member_number",
   "duration_days",
   "price",
   "percentage",
@@ -36,17 +38,26 @@ export const ActionReceipt = z
     type: z.literal("AppActionResult"),
     id: z.string().min(1).max(120),
     status: z.enum(["opened", "prepared", "confirmation_required", "completed", "rejected"]),
-    applied: z.array(FieldKey).max(12).default([]),
-    skipped: z.array(FieldKey).max(12).default([]),
+    applied: z.array(FieldKey).max(15).default([]),
+    skipped: z.array(FieldKey).max(15).default([]),
     code: z
       .enum([
         "OK",
         "MANUAL_EDIT_PRESERVED",
         "STALE",
         "FORM_UNAVAILABLE",
+        "FORM_NOT_APPLIED",
         "REFERENCE_NOT_FOUND",
         "AMBIGUOUS_REFERENCE",
         "FIELD_DISABLED",
+        "FIELD_UNSUPPORTED",
+        "FIELD_READ_ONLY",
+        "EMAIL_CORRECTION_UNCLEAR",
+        "SURNAME_SPELLING_UNCLEAR",
+        "MEMBER_NOT_FOUND",
+        "MEMBER_AMBIGUOUS",
+        "MEMBER_SEARCH_UNAVAILABLE",
+        "STOCK_DRAFT_UNAVAILABLE",
         "PERMISSION_DENIED",
         "CONFIRMATION_REQUIRED",
       ])
@@ -95,7 +106,9 @@ export function acknowledgedMemory(
   else if (["member", "product", "category", "search"].includes(proposal.intent))
     next.operation = proposal.intent as ConversationMemoryValue["operation"];
   for (const field of receipt.applied) {
-    if (Object.hasOwn(proposal.member, field))
+    // DNI/NIE is an identity identifier: never copy its raw value into the
+    // resumable voice memory or server checkpoint. It lives in the form only.
+    if (field !== "dni_number" && !field.startsWith("avalador_") && Object.hasOwn(proposal.member, field))
       (next.member as Record<string, string>)[field] = (proposal.member as Record<string, string>)[
         field
       ];
@@ -104,6 +117,17 @@ export function acknowledgedMemory(
         proposal.product as Record<string, string>
       )[field];
   }
+  delete (next.member as Record<string,string>).dni_number;
+  for(const field of ["avalador_first_name","avalador_last_name","avalador_member_number"]) delete (next.member as Record<string,string>)[field];
+  // A spelled surname is assembled in the authenticated browser and is not
+  // transmitted back to the model. Once acknowledged, discard the previous
+  // misheard value so the next voice turn cannot reuse it as the real surname.
+  if (proposal.surname_spelling && receipt.applied.includes("last_name"))
+    delete (next.member as Record<string,string>).last_name;
+  // The corrected email is browser-owned, not supplied in the proposal.
+  // Never reuse the stale pre-correction address in the conversation checkpoint.
+  if (proposal.email_correction && receipt.applied.includes("email"))
+    delete (next.member as Record<string,string>).email;
   for (const field of receipt.skipped) {
     delete (next.member as Record<string, string>)[field];
     delete (next.product as Record<string, string>)[field];

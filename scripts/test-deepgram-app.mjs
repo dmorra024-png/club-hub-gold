@@ -4,6 +4,7 @@ import { existsSync } from "node:fs";
 import { chromium, webkit, devices } from "playwright-core";
 import { fromJSON } from "seroval";
 const pendingResume = process.argv.includes("--pending-resume");
+const gervisDrafts = process.argv.includes("--gervis-drafts");
 const thirdExecutionId = "70000000-0000-4000-8000-000000000003";
 const secondExecutionId = "70000000-0000-4000-8000-000000000002";
 const executionUI = process.argv.includes("--execution-ui");
@@ -86,7 +87,7 @@ for (const [label, engine, device] of [
   ["iphone-webkit", webkit, devices["iPhone 13"]],
   ["desktop-chromium", chromium, { viewport: { width: 1440, height: 1000 } }],
   ["tablet-webkit", webkit, devices["iPad Pro 11"]],
-].filter(([label]) => !process.argv.includes("--desktop") || label === "desktop-chromium")) {
+].filter(([label]) => (!process.argv.includes("--desktop") || label === "desktop-chromium") && (!gervisDrafts || ["samsung","iphone-webkit"].includes(label)))) {
   const browser = await engine.launch({
     headless: true,
     ...(engine === chromium
@@ -355,7 +356,13 @@ for (const [label, engine, device] of [
           assert.equal(u.searchParams.get("club_id"), "eq." + club);
           data = [
             { field_key: "address", visible: true, required: false },
-            { field_key: "postal_code", visible: true, required: false },
+            { field_key: "postal_code", visible: !gervisDrafts, required: false },
+            ...(gervisDrafts ? [
+              { field_key: "phone", visible: true, required: true },
+              { field_key: "dni_number", visible: true, required: true },
+              { field_key: "email", visible: true, required: false },
+              { field_key: "avalador", visible: true, required: true },
+            ] : []),
           ];
         }
         if (u.pathname.endsWith("/membership_plans")) {
@@ -410,8 +417,8 @@ for (const [label, engine, device] of [
               id: club,
               club_id: club,
               name: "Flores",
-              unit_type: "unit",
-              is_smokeable: false,
+              unit_type: gervisDrafts ? "gr" : "unit",
+              is_smokeable: gervisDrafts,
               archived: false,
             },
           ];
@@ -423,7 +430,7 @@ for (const [label, engine, device] of [
               category_id: club,
               name: "Amnesia Haze",
               active: true,
-              stock: 0,
+              stock: gervisDrafts ? 100 : 0,
               buy_price: 0,
               sell_price: 0,
             },
@@ -536,7 +543,7 @@ for (const [label, engine, device] of [
         assert.equal(m.token, auth.access_token);
         assert.equal(m.consent, true);
         assert.equal(m.synthetic, true);
-        ws.send(JSON.stringify({ type: "AppReady" }));
+        ws.send(JSON.stringify({ type: "AppReady", ...(gervisDrafts ? {gervis:true} : {}) }));
         firstReady();
         subsequentReady?.();
       });
@@ -929,6 +936,7 @@ for (const [label, engine, device] of [
           type: "AppProposal",
           id: actionId,
           result: { ok: true, proposal: p },
+          ...(gervisDrafts ? {gervis:true} : {}),
           ...extra,
         }),
       );
@@ -942,6 +950,81 @@ for (const [label, engine, device] of [
       }
       throw Error("Application did not acknowledge synthetic action " + p.intent);
     };
+    if (gervisDrafts) {
+      const {compileGervisAction}=await import("../src/lib/gervis-snoop/action-contract.ts");
+      const semantic=(name,args)=>{const r=compileGervisAction(name,args);assert.equal(r.ok,true,JSON.stringify(r));return r.proposal;};
+      const draft = fields => semantic("snoop_draft_member",fields);
+      const assertApplied = async (p, keys) => {
+        const receipt = await send(p);
+        assert.equal(receipt.status,"prepared",JSON.stringify(receipt));
+        assert.deepEqual([...receipt.applied].sort(),[...keys].sort());
+        assert.deepEqual(receipt.skipped,[]);
+      };
+      const opened = await send(semantic("snoop_open",{section:"member_create"}));
+      assert.equal(opened.status,"opened",JSON.stringify(opened));
+      await page.getByLabel("Nombre *",{exact:true}).waitFor();
+      await assertApplied(draft({first_name:"Ana",last_name:"Pruebat",birth_date:"1995-03-12"}),["first_name","last_name","birth_date"]);
+      await assertApplied(semantic("snoop_correct_surname",{letters:["P","r","u","e","b","a"]}),["last_name"]);
+      await assertApplied(draft({phone:"+34000000000"}),["phone"]);
+      await assertApplied(draft({dni_number:"12345678Z"}),["dni_number"]);
+      await assertApplied(draft({email:"ana.prueba@example.test"}),["email"]);
+      await assertApplied(semantic("snoop_correct_email_dot",{}),["email"]);
+      assert.equal(await page.getByLabel("Nombre *",{exact:true}).inputValue(),"Ana");
+      assert.equal(await page.getByLabel("Apellidos *",{exact:true}).inputValue(),"Prueba");
+      assert.equal(await page.getByLabel("Fecha de nacimiento *",{exact:true}).inputValue(),"1995-03-12");
+      assert.equal(await page.getByLabel("Teléfono *",{exact:true}).inputValue(),"+34000000000");
+      assert.equal(await page.getByLabel("Número de DNI / NIE *",{exact:true}).inputValue(),"12345678Z");
+      assert.equal(await page.getByLabel("Email",{exact:true}).inputValue(),"anaprueba@example.test");
+      const hidden = await send(draft({postal_code:"07001"}));
+      assert.equal(hidden.status,"rejected");
+      assert.equal(hidden.code,"FIELD_DISABLED");
+      await assertApplied(draft({city:"Palma"}),["city"]);
+      await page.getByLabel("Email",{exact:true}).fill("manual@example.test");
+      const preserved = await send(draft({email:"other@example.test"}));
+      assert.deepEqual(preserved.skipped,["email"]);
+      assert.equal(await page.getByLabel("Email",{exact:true}).inputValue(),"manual@example.test");
+      assert.equal(await page.getByLabel("Apellidos *",{exact:true}).inputValue(),"Prueba");
+      // Same voice connection, real route-mounted forms and stock port.
+      await assertApplied(draft({avalador_first_name:"Marco",avalador_last_name:"Rossi"}),["avalador_first_name","avalador_last_name"]);
+      assert.equal(await page.getByLabel("Nombre avalador *",{exact:true}).inputValue(),"Marco");
+      assert.equal(await page.getByLabel("Apellidos avalador *",{exact:true}).inputValue(),"Rossi");
+      await page.getByRole("button",{name:"Buscar socio existente",exact:true}).click();
+      await page.getByRole("button",{name:/Marco Rossi.*1042/}).waitFor();
+      assert.equal(await page.getByRole("button",{name:/Marco Rossi.*1042/}).getAttribute("aria-pressed"),"false");
+      await assertApplied(semantic("snoop_draft_category",{name:"Synthetic category"}),["name"]);
+      await page.waitForFunction(()=>document.querySelector('input[placeholder="ej. Flores"]')?.value==="Synthetic category");
+      const product=(fields)=>semantic("snoop_draft_product",fields);
+      await assertApplied(product({name:"Synthetic product",category:null,stock:""}),["name"]);
+      await page.waitForFunction(()=>document.querySelector('input[placeholder="ej. Amnesia Haze"]')?.value==="Synthetic product");
+      await assertApplied(product({category:"Flores"}),["category"]);
+      assert.equal(await page.getByLabel("Categoría",{exact:true}).inputValue(),club);
+      await assertApplied(product({name:"Synthetic product",category:"Flores",stock:"125.50",buy_price:"3.50",sell_price:"8.75",destination:"almacen",strain:"hibrida"}),["name","category","stock","buy_price","sell_price","destination","strain"]);
+      assert.equal(await page.getByLabel("Categoría",{exact:true}).inputValue(),club);
+      assert.equal(await page.getByLabel("Cantidad inicial (gr)",{exact:true}).inputValue(),"125.5");
+      assert.equal(Number((await page.getByLabel("P. compra €",{exact:true}).inputValue()).replace(",",".")),3.5);
+      assert.equal(Number((await page.getByLabel("P. venta €",{exact:true}).inputValue()).replace(",",".")),8.75);
+      await assertApplied(product({stock:"126.25",buy_price:"4.25"}),["stock","buy_price"]);
+      await page.getByLabel("P. venta €",{exact:true}).fill("9.50");
+      const kept=await send(product({sell_price:"10.00"}));
+      assert.deepEqual(kept.skipped,["sell_price"]);
+      assert.equal(Number((await page.getByLabel("P. venta €",{exact:true}).inputValue()).replace(",",".")),9.5);
+      for(const delta of ["+25.50","-12.25"]){
+        const movement=await send(semantic("snoop_draft_stock",{name:"Amnesia Haze",delta}));
+        assert.equal(movement.status,"prepared",JSON.stringify(movement));
+        await page.getByText("Confirmar movimiento",{exact:true}).waitFor();
+        await page.getByText(delta.startsWith("+")?"125.50":"87.75",{exact:true}).waitFor();
+        await page.getByRole("button",{name:"Cancelar",exact:true}).click();
+      }
+      assert.equal(sockets,1,"Gervis must retain the voice socket after field errors and corrections");
+      assert.equal(writes,0,JSON.stringify(unexpected));
+      assert.deepEqual(errors,[]);
+      await send(semantic("snoop_stop",{}));
+      await panel.waitFor({state:"hidden"});
+      browserResults.push({browser:label,scenario:"gervis-drafts",syntheticProvider:true,syntheticAudio:true,automaticWrites:writes,result:"PASS"});
+      console.log("PASS "+label+": Gervis real mounted forms, member and sponsor draft, compound product, price correction, signed stock preview, hidden field rejection, manual preservation, one voice socket");
+      await context.close();
+      continue;
+    }
     await send(
       proposal("member", "member_create", {
         member: { first_name: "Ana", last_name: "Prueba", birth_date: "1995-03-12", city: "Palma" },
@@ -1428,7 +1511,9 @@ for (const [label, engine, device] of [
 await writeFile(
   executionUI
     ? ".sandbox/deepgram/execution-results.json"
-    : startupOnly
+    : gervisDrafts
+      ? ".sandbox/deepgram/gervis-drafts-results.json"
+      : startupOnly
       ? `.sandbox/deepgram/${nativeAudio ? "native-duplex" : "pending-resume"}-results.json`
       : ".sandbox/deepgram/administrative-results.json",
   JSON.stringify(browserResults, null, 2),

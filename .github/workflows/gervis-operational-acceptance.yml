@@ -1,0 +1,75 @@
+name: Gervis — isolated operational acceptance
+on:
+  push:
+    branches: [feature/gervis-snoop]
+    paths:
+      - .github/workflows/gervis-operational-acceptance.yml
+permissions:
+  contents: read
+concurrency:
+  group: gervis-operational-acceptance
+  cancel-in-progress: true
+jobs:
+  mounted-acceptance:
+    if: github.repository == 'dmorra024-png/club-hub-gold'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      CI: "true"
+      VITE_SUPABASE_URL: https://snoop-browser-test.invalid
+      SUPABASE_URL: https://snoop-browser-test.invalid
+      VITE_SUPABASE_PUBLISHABLE_KEY: sb_publishable_synthetic_browser_fixture
+      SUPABASE_PUBLISHABLE_KEY: sb_publishable_synthetic_browser_fixture
+      TEST_SUPABASE_URL: https://snoop-browser-test.invalid
+      TEST_BASE_URL: http://127.0.0.1:3001
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Require exact candidate and no runtime changes
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF_NAME" = "feature/gervis-snoop"
+          git merge-base --is-ancestor 3d4c29561d3fff913af13e51c2db4d54afe42454 HEAD
+          test "$(git diff --name-only 3d4c29561d3fff913af13e51c2db4d54afe42454 HEAD)" = ".github/workflows/gervis-operational-acceptance.yml"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.3.12"
+      - run: bun install --frozen-lockfile
+      - name: Semantic action contract and authorization
+        run: node --test tests/gervis-action-contract.test.ts tests/gervis-snoop-brain.test.ts tests/gervis-snoop-proposal-envelope.test.ts tests/gervis-member-surname-spelling.test.ts
+      - run: npm run typecheck
+      - name: Exact gateway acceptance (accelerated synthetic fixture)
+        run: node scripts/test-deepgram-app-worker.mjs --gervis --close-retry
+      - name: Build isolated application
+        run: npm run build
+      - name: Install Android and iPhone test browsers
+        run: |
+          sudo --preserve-env=GITHUB_ACTIONS "$(command -v node)" scripts/prepare-ci-ubuntu-mirrors.mjs
+          npx playwright-core install --with-deps chromium webkit
+      - name: Actual mounted Gervis member, product and stock flows
+        shell: bash
+        run: |
+          set -euo pipefail
+          NITRO_PORT=3001 npm start > "$RUNNER_TEMP/gervis-browser.log" 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:3001/auth >/dev/null 2>&1; then break; fi
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:3001/auth >/dev/null
+          node scripts/test-deepgram-app.mjs --gervis-drafts
+          node -e 'const r=require("./.sandbox/deepgram/gervis-drafts-results.json");if(r.length!==2||r.some(x=>x.result!=="PASS"||x.automaticWrites!==0))process.exit(1)'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: gervis-operational-acceptance
+          path: .sandbox/deepgram/gervis-drafts-results.json
+          if-no-files-found: ignore
+          retention-days: 7
+          include-hidden-files: true

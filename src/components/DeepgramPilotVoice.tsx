@@ -23,7 +23,7 @@ import { voiceGeneticsSource } from "@/lib/voice/source-links";
 
 type Language = "it" | "es" | "en";
 type Entry = { role: "user" | "assistant"; content: string };
-type ProposalResult = { ok: boolean; proposal?: ConversationProposalValue; code?: string; reason?: "format" | "permission" | "declined" };
+type ProposalResult = { ok: boolean; proposal?: ConversationProposalValue; code?: string; reason?: "format" | "permission" | "declined"; fields?: Array<{field:string;code:string}> };
 type AudioState = {
   ctx: AudioContext;
   stream: MediaStream;
@@ -93,6 +93,7 @@ export function DeepgramPilotVoice({
     notice?: string;
   } | null>(null);
   const [status, setStatus] = useState("Pronto");
+  const [formatDiagnostic,setFormatDiagnostic]=useState<string|null>(null);
   const [language, setLanguage] = useState<Language>("es");
   // The new-member form uses the same voice-language preference; otherwise
   // selecting Spanish here can silently leave its local dictation in Italian.
@@ -105,6 +106,9 @@ export function DeepgramPilotVoice({
   }, []);
   const [consent, setConsent] = useState(false);
   const [lines, setLines] = useState<Entry[]>([]);
+  const [gervisSession,setGervisSession]=useState(false);
+  // Already-received session transcript only. No new storage or telemetry.
+  const lastHeard=[...lines].reverse().find(line=>line.role==="user");
   const [proposal, setProposal] = useState<ConversationProposalValue | null>(null);
   const [citations, setCitations] = useState<{ name: string; sources: string[] } | null>(null);
   const [verifiedCount, setVerifiedCount] = useState<number | null>(null);
@@ -128,6 +132,7 @@ export function DeepgramPilotVoice({
       setAudioDiagnostic(null);
       setLines([]);
       setProposal(null);
+      setFormatDiagnostic(null);
       setExecution(null);
       setPrivateRecords([]);
       setCitations(null);
@@ -314,6 +319,7 @@ export function DeepgramPilotVoice({
         }),
       );
       setLines([]);
+      setGervisSession(false);
       setProposal(null);
       setRunning(true);
       onPhaseChange?.("starting");
@@ -528,6 +534,7 @@ export function DeepgramPilotVoice({
               });
           } else if (message.type === "AppReady") {
             state.ready = true;
+            setGervisSession(message.gervis===true);
             const oldRequest = pendingExecution(
               window.sessionStorage,
               voiceOwner(auth.session!.user.id, accessRef.current.clubId!),
@@ -540,9 +547,13 @@ export function DeepgramPilotVoice({
             }
             onPhaseChange?.("recording");
             setStatus(
-              supportsEchoCancellation
-                ? "SNOOP ti ascolta · interruzione vocale attiva"
-                : "SNOOP ti ascolta · per interrompere usa Interrompi",
+              message.gervis === true
+                ? (supportsEchoCancellation
+                    ? "GERVIS SNOOP · prova vocale attiva"
+                    : "GERVIS SNOOP · prova, usa Interrompi per parlare")
+                : (supportsEchoCancellation
+                    ? "SNOOP ti ascolta · interruzione vocale attiva"
+                    : "SNOOP ti ascolta · per interrompere usa Interrompi"),
             );
           } else if (
             message.type === "ConversationText" &&
@@ -582,6 +593,11 @@ export function DeepgramPilotVoice({
           } else if (message.type === "AppProposal") {
             const result = message.result as ProposalResult;
             if (!result.ok || !result.proposal) {
+              if(message.gervis===true && result.reason==="format"){
+                const safe=(s:unknown)=>typeof s==="string" && /^[a-zA-Z0-9_.]{1,100}$/.test(s);
+                const details=Array.isArray(result.fields)?result.fields.slice(0,8).filter(x=>x && safe(x.field)&&safe(x.code)).map(x=>x.field+": "+x.code).join(" · "):"";
+                setFormatDiagnostic(details || "proposal: invalid_arguments");
+              }
               setStatus(
                 result.reason === "format"
                   ? "Il comando vocale non è nel formato richiesto. Nessun dato modificato."
@@ -631,6 +647,7 @@ export function DeepgramPilotVoice({
                 },
                 last: voiceValues.current,
                 reportDay: message.cashDay,
+                verifyNavigation: message.gervis === true,
               });
               if (message.shortcut === true && message.id)
                 state.transport.send({
@@ -651,13 +668,16 @@ export function DeepgramPilotVoice({
                         : "prepared",
                   applied: applied.applied,
                   skipped: applied.skipped,
-                  code: applied.skipped.length
+                  code: message.gervis === true && applied.searchOutcome === "multiple"
+                    ? "MEMBER_AMBIGUOUS"
+                    : applied.skipped.length
                     ? "MANUAL_EDIT_PRESERVED"
                     : applied.proposal.intent === "review"
                       ? "CONFIRMATION_REQUIRED"
                       : "OK",
                 });
               setProposal(applied.proposal);
+              if(message.gervis===true) setFormatDiagnostic(null);
               setStatus(
                 applied.skipped.length
                   ? "Conservo le modifiche manuali. Verifica la bozza."
@@ -670,7 +690,23 @@ export function DeepgramPilotVoice({
             } catch (error) {
               const reason = error instanceof Error ? error.message : "";
               const reference =
-                reason === "SNOOP_MEMBERSHIP_FEE_NOT_FOUND"
+                reason === "SNOOP_FORM_FIELD_UNSUPPORTED" && message.gervis === true
+                  ? "FIELD_UNSUPPORTED"
+                  : reason === "SNOOP_FORM_FIELD_READ_ONLY" && message.gervis === true
+                  ? "FIELD_READ_ONLY"
+                  : reason === "SNOOP_FORM_NOT_APPLIED" && message.gervis === true
+                  ? "FORM_NOT_APPLIED"
+                  : reason === "SNOOP_STOCK_DRAFT_UNAVAILABLE" && message.gervis === true
+                  ? "STOCK_DRAFT_UNAVAILABLE"
+                  : reason === "SNOOP_MEMBER_NOT_FOUND" && message.gervis === true
+                  ? "MEMBER_NOT_FOUND"
+                  : reason === "SNOOP_MEMBER_SEARCH_UNAVAILABLE" && message.gervis === true
+                  ? "MEMBER_SEARCH_UNAVAILABLE"
+                  : reason === "SNOOP_SURNAME_SPELLING_UNCLEAR" && message.gervis === true
+                  ? "SURNAME_SPELLING_UNCLEAR"
+                  : reason === "SNOOP_EMAIL_CORRECTION_UNCLEAR" && message.gervis === true
+                  ? "EMAIL_CORRECTION_UNCLEAR"
+                  : reason === "SNOOP_MEMBERSHIP_FEE_NOT_FOUND"
                   ? "REFERENCE_NOT_FOUND"
                   : reason === "SNOOP_MEMBERSHIP_FEE_AMBIGUOUS"
                     ? "AMBIGUOUS_REFERENCE"
@@ -694,7 +730,23 @@ export function DeepgramPilotVoice({
                   code: reference,
                 });
               setStatus(
-                reference === "REFERENCE_NOT_FOUND"
+                reference === "FIELD_UNSUPPORTED"
+                  ? "Ese campo no tiene una acción de dictado compatible. Los otros datos se conservan."
+                  : reference === "FIELD_READ_ONLY"
+                  ? "Ese campo está bloqueado para edición ahora. No he modificado los demás."
+                  : reference === "FORM_NOT_APPLIED"
+                  ? "El formulario no confirmó el cambio. Comprueba el campo antes de seguir; no se ha guardado nada."
+                  : reference === "STOCK_DRAFT_UNAVAILABLE"
+                  ? "No se pudo preparar el movimiento: comprueba el producto, la cantidad y el stock disponible. No se ha modificado nada."
+                  : reference === "MEMBER_NOT_FOUND"
+                  ? "No se encontró ese socio en el club. Comprueba nombre y apellidos."
+                  : reference === "MEMBER_SEARCH_UNAVAILABLE"
+                  ? "La búsqueda de socios no está disponible. No he confirmado ningún resultado."
+                  : reference === "SURNAME_SPELLING_UNCLEAR"
+                  ? "Non so ricostruire il cognome in modo sicuro. Dettalo lettera per lettera; mantengo gli altri dati."
+                  : reference === "EMAIL_CORRECTION_UNCLEAR"
+                  ? "Non so quale punto togliere dall’email. Dettala lettera per lettera: il resto del formulario resta invariato."
+                  : reference === "REFERENCE_NOT_FOUND"
                   ? "Quota non trovata nel club. Indica il nome di una quota esistente. Nessun campo modificato."
                   : reference === "AMBIGUOUS_REFERENCE"
                     ? "Più quote hanno questo nome. Seleziona quella corretta nel modulo. Nessun campo modificato."
@@ -1106,6 +1158,7 @@ export function DeepgramPilotVoice({
         }
       >
         {execution ? (execution.notice ?? "Revisa los cambios antes de confirmar.") : status}
+        {formatDiagnostic && <span className="block text-xs text-muted-foreground break-words" data-testid="gervis-format-diagnostic">{language==="es"?"Error técnico: ":language==="it"?"Errore tecnico: ":"Technical error: "}{formatDiagnostic}</span>}
       </p>
       <div hidden={running}>
         <label>
@@ -1247,6 +1300,11 @@ export function DeepgramPilotVoice({
         </details>
       )}
       {!running && verifiedCount !== null && <p>Categorie verificate: {verifiedCount}</p>}
+      {gervisSession && running && !compact && lastHeard && (
+        <p data-testid="gervis-last-heard" style={{fontSize:12,margin:"4px 0",overflowWrap:"anywhere"}}>
+          <b>{language==="es"?"Te he oído:":language==="it"?"Ho sentito:":"I heard:"}</b> {lastHeard.content}
+        </p>
+      )}
       <div
         hidden={compact}
         aria-live="polite"

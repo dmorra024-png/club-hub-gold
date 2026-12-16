@@ -94,6 +94,7 @@ test("edit schema cannot redirect to creation or modify document, role or money"
       target: "member_create",
     }).success,
   );
+  assert(!ConversationProposal.safeParse(proposal({ dni_number: "12345678Z" })).success);
   for (const key of ["dni_number", "role", "balance", "club_id"])
     assert(!ConversationProposal.safeParse(proposal({ [key]: "unauthorized" })).success);
 });

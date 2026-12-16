@@ -584,15 +584,33 @@ function NewSocio() {
 
   useVoiceToolPort("member.form", {
     ready: () => plansReady.current && fieldConfigReady.current,
+    fieldCapabilities: () => Object.fromEntries(memberCreationKeys.map(key => {
+      const configuration = key === "first_name" || key === "last_name"
+        ? { visible: true, required: true }
+        : fieldCfg[key.startsWith("avalador_") ? "avalador" : key === "plan_name" ? "plan" : key as keyof typeof fieldCfg];
+      const visible = configuration.visible;
+      return [key,{
+        visible, editable:visible && !(key.startsWith("avalador_") && avaladorResolved),
+        required:configuration.required,
+        type:key === "email" ? "email" : key === "phone" ? "phone" :
+          key === "birth_date" ? "date" : key === "dni_number" ? "identifier" :
+          key === "plan_name" ? "choice" : "text",
+      }];
+    })),
     snapshot: () => Object.fromEntries(memberCreationKeys.map(key => [key,
       key === "plan_name" ? plansRef.current.find(plan => plan.id === formRef.current.plan_id)?.name ?? "" : formRef.current[key],
     ])),
     patch: (patch) => {
       // Resolve the entire proposed patch before mutating the member registration form.
-      // Keep club visibility rules and never permit changing the confirmed avalador by voice.
+      // Voice may fill sponsor lookup fields, but only the existing manual selection confirms a sponsor.
       const visible = memberCreationKeys.filter(key =>
-        key === "first_name" || key === "last_name" || fieldCfg[key === "plan_name" ? "plan" : key].visible);
+        key === "first_name" || key === "last_name" || fieldCfg[key.startsWith("avalador_") ? "avalador" : key === "plan_name" ? "plan" : key as keyof typeof fieldCfg].visible);
       const values = memberCreationPatch(patch, plansRef.current, visible);
+      if(Object.keys(patch).some(k=>k.startsWith("avalador_"))){
+        if(avaladorResolved) throw Error("SNOOP_FORM_FIELD_READ_ONLY");
+        invalidateAvalador();
+        setAvaladorMode(patch.avalador_member_number!==undefined?"numero":"nombre");
+      }
       setForm(previous => ({...previous, ...values}));
     },
   });
