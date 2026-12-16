@@ -10,6 +10,11 @@ import { releaseDatabase } from "../tests/helpers/release-db.mjs";
 import { cashBrowserFixture } from "./lib/cash-browser-fixture.mjs";
 import { clubDayRange } from "../src/lib/cash-summary.ts";
 
+// Only the explicitly configured personal HTTPS origin can ask for a microphone.
+// The visitor app, API, server credentials, camera and the public copy remain isolated.
+const audioOrigin=process.env.SNOOP_PREVIEW_AUDIO_ORIGIN||"";
+if(audioOrigin && (new URL(audioOrigin).protocol!=="https:" || new URL(audioOrigin).origin!==audioOrigin))
+ throw Error("Use one HTTPS origin without a path for the local audio check");
 const output = resolve(".sandbox/preview/.output");
 const assets = output + "/public/assets/";
 if (
@@ -214,7 +219,7 @@ const serverReads = {
   }),
   getMemberOrderHistory: async () => ({ rows: [], hasMore: false }),
   demoStatus: async () => ({ available: false }),
-  deepgramPilotStatus: async () => ({ enabled: false, unavailable:true, reason:"isolated" }),
+  deepgramPilotStatus: async () => ({ enabled: false, unavailable:true, reason:audioOrigin ? "audio_check" : "isolated" }),
 };
 async function read(req, url, reply) {
   const table = url.pathname.split("/").at(-1);
@@ -349,11 +354,13 @@ const server = createServer(async (req, res) => {
     const html = type.includes("text/html");
     res.writeHead(response.status, {
       "content-security-policy":
-        "connect-src 'self'; form-action 'self'; object-src 'none'; base-uri 'self'; img-src 'self' data: blob:",
+        (audioOrigin && url.pathname==="/translator-engine.worker.js"
+          ? "connect-src 'self' https://huggingface.co https://*.huggingface.co https://*.hf.co;"
+          : "connect-src 'self';") + " form-action 'self'; object-src 'none'; base-uri 'self'; img-src 'self' data: blob:",
       "content-type": type,
       "cache-control": html ? "no-store" : "private, max-age=60",
       "referrer-policy": "same-origin",
-      "permissions-policy": "microphone=(), camera=()",
+      "permissions-policy": audioOrigin ? `microphone=("${audioOrigin}"), camera=()` : "microphone=(), camera=()",
     });
     if (!html) return res.end(Buffer.from(await response.arrayBuffer()));
     const anonymous = ["/auth", "/club-demo", "/reset-password", "/unsubscribe"].includes(

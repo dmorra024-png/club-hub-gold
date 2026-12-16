@@ -1,3 +1,4 @@
+import { LocalAudioCheck } from "./LocalAudioCheck";
 import { createContext, useContext, useState, useRef, useEffect, type ReactNode } from "react";
 import { useLocation } from "@tanstack/react-router";
 import type { useAuth } from "@/hooks/useAuth";
@@ -55,6 +56,11 @@ export function VoiceSessionProvider({
         .then((r) => {
           if (!live) return;
           setCause(r.reason || "");
+          if (
+            String(r.reason) === "audio_check" &&
+            new URLSearchParams(location.search).get("gervis") === "audio"
+          )
+            setNotice(true);
           setGlossary(r.enabled && r.engine === "gervis" && r.glossary === true);
           const engine: unknown = r.engine;
           setSelection(
@@ -118,7 +124,10 @@ export function VoiceSessionProvider({
           onPhaseChange={setPhase}
         />
       ) : null}
-      {allowed && selection === "error" && notice && (
+      {allowed && selection === "error" && notice && cause === "audio_check" && (
+        <LocalAudioCheck close={() => setNotice(false)} />
+      )}
+      {allowed && selection === "error" && notice && cause !== "audio_check" && (
         <div
           role="alert"
           className="fixed bottom-24 left-4 right-4 z-50 rounded-xl border border-border bg-card p-4 text-sm"

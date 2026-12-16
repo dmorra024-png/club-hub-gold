@@ -158,7 +158,13 @@ for (const [label, engine, device] of [
             createBufferSource() {
               const source = super.createBufferSource();
               const connect = source.connect.bind(source),
-                start = source.start.bind(source);
+                start = source.start.bind(source),
+                stop = source.stop.bind(source);
+              source.stop = (...args) => {
+                const state = window.__audio;
+                state.stopCalledAt ??= performance.now();
+                return stop(...args);
+              };
               source.connect = (target, ...args) => {
                 if (target === this.destination) {
                   const tap = this.createAnalyser();
@@ -171,9 +177,28 @@ for (const [label, engine, device] of [
                     const rms = Math.sqrt(
                       samples.reduce((sum, x) => sum + x * x, 0) / samples.length,
                     );
+                    const state = window.__audio;
+                    if (rms > 0.05) state.firstSignalAt ??= performance.now();
+                    if (
+                      state.firstSignalAt &&
+                      state.stopCalledAt &&
+                      state.beforeInterruption &&
+                      rms < 0.001
+                    ) {
+                      state.firstSilentAt ??= performance.now();
+                      if (++state.quietFrames >= 3) {
+                        state.silentAt = state.firstSilentAt;
+                        clearInterval(timer);
+                      }
+                    } else {
+                      state.quietFrames = 0;
+                      state.firstSilentAt = null;
+                    }
+                    if (state.firstSignalAt && performance.now() - state.firstSignalAt > 3000)
+                      clearInterval(timer);
                     window.__audio.outputRms = Math.max(window.__audio.outputRms || 0, rms);
                   }, 5);
-                  source.addEventListener("ended", () => clearInterval(timer), { once: true });
+                  // WebKit can suppress ended after disconnect. Measure actual post-stop silence at the analyser.
                   return target;
                 }
                 return connect(target, ...args);
@@ -945,6 +970,11 @@ for (const [label, engine, device] of [
         capturedInputBytes > 0,
         "Microphone PCM must reach the socket before a reply is accepted",
       );
+      // Synthetic last mile only: no ASR, reasoning, TTS or physical speaker.
+      if (nativeAudio)
+        await page.evaluate(() => {
+          window.__audio.beforePCM = performance.now();
+        });
       peer.send(JSON.stringify({ type: "AgentStartedSpeaking" }));
       const tone = Buffer.alloc(24000);
       for (let i = 0; i < tone.length; i += 2)
@@ -953,6 +983,49 @@ for (const [label, engine, device] of [
       await page.waitForFunction(
         nativeAudio ? () => window.__audio.outputRms > 0.05 : () => window.__audio.nonzero > 0,
       );
+      let latency = null;
+      if (nativeAudio) {
+        await page.evaluate(() => {
+          window.__audio.beforeInterruption = performance.now();
+        });
+        peer.send(JSON.stringify({ type: "UserStartedSpeaking" }));
+        await page
+          .waitForFunction(() => window.__audio.silentAt !== undefined, undefined, {
+            timeout: 5000,
+          })
+          .catch(async (error) => {
+            console.error(
+              "Synthetic interruption timing",
+              await page.evaluate(() => {
+                const {
+                  stopCalledAt,
+                  beforeInterruption,
+                  firstSignalAt,
+                  firstSilentAt,
+                  quietFrames,
+                } = window.__audio;
+                return {
+                  stopCalledAt,
+                  beforeInterruption,
+                  firstSignalAt,
+                  firstSilentAt,
+                  quietFrames,
+                };
+              }),
+            );
+            throw error;
+          });
+        latency = await page.evaluate(() => {
+          const s = window.__audio;
+          return {
+            firstRenderedMs: s.firstSignalAt - s.beforePCM,
+            stopCalledMs: s.stopCalledAt - s.beforeInterruption,
+            silentMs: s.silentAt - s.beforeInterruption,
+          };
+        });
+        assert(Object.values(latency).every((t) => Number.isFinite(t) && t >= 0));
+        console.log(label, "Synthetic transport + Web Audio (ms)", JSON.stringify(latency));
+      }
       await panel.getByRole("button", { name: "Chiudi assistente", exact: true }).click();
       assert.equal(sockets, 1);
       assert.equal(writes, 0);
@@ -986,6 +1059,7 @@ for (const [label, engine, device] of [
         liveDeepgram: false,
         inputBytes: capturedInputBytes,
         inputSignal: capturedInputSignal,
+        latency,
         outputRms: nativeAudio ? await page.evaluate(() => window.__audio.outputRms) : null,
         automaticWrites: writes,
         result: "PASS",
