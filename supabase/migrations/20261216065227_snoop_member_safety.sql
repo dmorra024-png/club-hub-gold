@@ -8,6 +8,27 @@ ALTER TABLE public.clubs ADD COLUMN IF NOT EXISTS access_control_enabled boolean
 ALTER TABLE public.members ADD COLUMN IF NOT EXISTS imported_at timestamptz,
  ADD COLUMN IF NOT EXISTS registration_pending boolean NOT NULL DEFAULT false;
 
+-- Snapshot the existing cohort during the table lock. No update, no guessed
+-- sponsor, no entitlement for later inserts (including backdated imports).
+ALTER TABLE public.members ADD COLUMN sponsor_legacy boolean NOT NULL DEFAULT true;
+ALTER TABLE public.members ALTER COLUMN sponsor_legacy SET DEFAULT false;
+CREATE FUNCTION snoop_private.guard_sponsor_legacy() RETURNS trigger
+LANGUAGE plpgsql SECURITY INVOKER SET search_path='' AS $
+BEGIN
+ IF TG_OP='INSERT' THEN
+   new.sponsor_legacy := false;
+ ELSE
+   -- Once a sponsor is recorded, removing them cannot reactivate the exception.
+   new.sponsor_legacy := old.sponsor_legacy AND old.avalador_member_id IS NULL;
+ END IF;
+ IF new.avalador_member_id IS NOT NULL OR new.registration_pending
+    OR new.imported_at IS NOT NULL THEN new.sponsor_legacy := false; END IF;
+ RETURN new;
+END $;
+REVOKE ALL ON FUNCTION snoop_private.guard_sponsor_legacy() FROM PUBLIC,anon,authenticated;
+CREATE TRIGGER snoop_guard_sponsor_legacy BEFORE INSERT OR UPDATE ON public.members
+ FOR EACH ROW EXECUTE FUNCTION snoop_private.guard_sponsor_legacy();
+
 CREATE FUNCTION snoop_private.adult(b date) RETURNS boolean
 LANGUAGE sql STABLE SET search_path='' AS $$
  SELECT coalesce(b > date '1900-01-01' AND b <=
@@ -67,7 +88,8 @@ BEGIN
  IF (coalesce((cfg->>'dni_photo')::boolean,true) AND nullif(btrim(m.dni_photo_path),'') IS NULL)
  OR (coalesce((cfg->>'signature')::boolean,true) AND (nullif(btrim(m.signature_path),'') IS NULL
     OR m.contract_signed_at IS NULL OR nullif(btrim(m.contract_version),'') IS NULL))
- OR (coalesce((cfg->>'avalador')::boolean,false) AND to_jsonb(m)->>'avalador_member_id' IS NULL)
+ OR (coalesce((cfg->>'avalador')::boolean,false) AND to_jsonb(m)->>'avalador_member_id' IS NULL
+     AND m.sponsor_legacy IS NOT TRUE)
  THEN RETURN false; END IF;
  IF to_regclass('public.socio_member_cards') IS NOT NULL THEN
   SELECT EXISTS(SELECT FROM public.socio_member_cards WHERE club_id=m.club_id AND member_id=m.id

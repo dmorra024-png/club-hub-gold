@@ -30,6 +30,8 @@ test("existing SNOOP preserves rows, dependencies, grants and balances across th
     UPDATE public.members SET expires_at=current_date+100 WHERE id='${uid(501)}';
     UPDATE public.socio_wallet_accounts SET balance_cents=5421 WHERE member_id='${uid(501)}';
   `);
+  await db.exec(`insert into public.club_member_field_config(club_id,field_key,visible,required)
+    values('${uid(101)}','avalador',true,true)`);
   const original = await rows(`select tablename from pg_tables
     where schemaname='public' order by tablename`);
   const snapshot = async () => {
@@ -93,4 +95,19 @@ test("existing SNOOP preserves rows, dependencies, grants and balances across th
     { cents: 5421 },
   ]);
   assert.deepEqual(await rows("select * from socio_wallet_ledger"), []);
+  const ready = async (id) => (await rows(`select snoop_private.member_ready(m) as ok
+    from public.members m where id='${uid(id)}'`))[0].ok;
+  assert.equal(await ready(501), true, "existing active member retains access");
+  await db.exec(`update public.members set expires_at=current_date-1 where id='${uid(501)}'`);
+  assert.equal(await ready(501), false, "expired membership still blocked");
+  await db.exec(`update public.members set expires_at=current_date+100 where id='${uid(501)}'`);
+  assert.equal(await ready(501), true);
+  await db.exec(`insert into public.members(id,club_id,first_name,last_name,birth_date,dni_number,
+    expires_at,dni_photo_path,signature_path,contract_signed_at,contract_version,sponsor_legacy)
+    values('${uid(555)}','${uid(101)}','Nuevo','Prueba','1991-04-04','SYNTHETIC-C',
+      current_date+100,'dni-c','signature-c',now(),'synthetic',true);
+    update public.members set sponsor_legacy=true where id='${uid(555)}'`);
+  assert.equal(await ready(555), false, "new members cannot claim the exception");
+  assert.deepEqual(await rows(`select sponsor_legacy from public.members where id='${uid(555)}'`),
+    [{sponsor_legacy:false}]);
 });
