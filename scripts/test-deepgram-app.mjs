@@ -6,7 +6,9 @@ import { fromJSON } from "seroval";
 const pendingResume = process.argv.includes("--pending-resume");
 const handoff = process.argv.includes("--handoff");
 const allDestinations = process.argv.includes("--all-destinations");
-const gervisDrafts = allDestinations || process.argv.includes("--gervis-drafts");
+const orderDraft = process.argv.includes("--order-draft");
+const orderScenario = orderDraft ? await import("./test-voice-order.mjs") : null;
+const gervisDrafts = orderDraft || allDestinations || process.argv.includes("--gervis-drafts");
 const thirdExecutionId = "70000000-0000-4000-8000-000000000003";
 const secondExecutionId = "70000000-0000-4000-8000-000000000002";
 const executionUI = process.argv.includes("--execution-ui");
@@ -383,6 +385,13 @@ for (const [label, engine, device] of [
       if (clubWalletId && u.pathname.endsWith("/"+clubWalletId))
         return json({result:{configured:true,clubEnabled:true,operationsReady:true},context:{}});
       if (u.origin === api.origin) {
+        if (orderScenario && req.method() === "GET") {
+          const fixture = orderScenario.orderFixtures(u, club);
+          if (fixture) {
+            assert.equal(req.headers().authorization, "Bearer " + auth.access_token);
+            return json(fixture);
+          }
+        }
         if (allDestinations && req.method() === "POST") {
           if (u.pathname === "/rest/v1/rpc/snoop_access_totals") {
             assert.deepEqual(req.postDataJSON() ?? {}, {});
@@ -603,7 +612,7 @@ for (const [label, engine, device] of [
           return;
         }
         const m = JSON.parse(message);
-        if (["AppWorkspaceResult", "AppTranslatorResult"].includes(m.type)) {
+        if (["AppWorkspaceResult", "AppTranslatorResult", "AppOrderDraftResult"].includes(m.type)) {
           gateway.send(message);
           return;
         }
@@ -1294,6 +1303,19 @@ for (const [label, engine, device] of [
         assert.deepEqual([...receipt.applied].sort(), [...keys].sort());
         assert.deepEqual(receipt.skipped, []);
       };
+      if (orderScenario) {
+        await orderScenario.testVoiceOrder({gateway, page, label, club});
+        assert.equal(sockets, 1);
+        assert.equal(writes, 0, JSON.stringify(unexpected));
+        assert.deepEqual(unexpected, []);
+        assert.deepEqual(errors, []);
+        await send(semantic("snoop_stop", {}, "Termina la conversazione."));
+        await panel.waitFor({state:"hidden"});
+        browserResults.push({browser:label, scenario:"order-draft", syntheticAudio:true, syntheticProvider:true, automaticWrites:writes, result:"PASS"});
+        console.log("PASS", label, "voice cart: open, multi-add, correction, total, removal, ambiguity, stock, discard, no checkout");
+        await context.close();
+        continue;
+      }
       if (allDestinations) {
         const {voiceDestinations} = await import("../src/lib/voice/destinations.ts");
         const routes = [];
@@ -2187,7 +2209,7 @@ for (const [label, engine, device] of [
 
 assert(browserResults.length > 0, "No selected browser scenarios ran");
 await writeFile(
-  allDestinations ? ".sandbox/deepgram/routes-results.json" : executionUI
+  orderDraft ? ".sandbox/deepgram/order-results.json" : allDestinations ? ".sandbox/deepgram/routes-results.json" : executionUI
     ? ".sandbox/deepgram/execution-results.json"
     : gervisDrafts
       ? handoff
