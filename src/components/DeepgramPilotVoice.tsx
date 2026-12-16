@@ -9,11 +9,7 @@ import {
 import "./gervis.css";
 import { pendingExecution } from "@/lib/voice/pending-execution";
 import { getClubTheme } from "@/lib/club-theme-storage";
-import {
-  CaptureHealth,
-  ServerAudioHealth,
-  type ServerAudioHealthValue,
-} from "@/lib/voice/audio-health";
+import { CaptureHealth, type ServerAudioHealthValue } from "@/lib/voice/audio-health";
 import { PcmPlayback, resumePlaybackForAssistantText } from "@/lib/voice/pcm-playback";
 import { VoiceTransport } from "@/lib/voice/transport";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -21,7 +17,7 @@ import { useNavigate, useLocation } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { supabase } from "@/integrations/supabase/client";
 import { deepgramPilotCatalog } from "@/lib/deepgram-pilot.functions";
-import { type ConversationProposalValue } from "@/lib/snoop-conversation";
+import { gatewayEvent, type GatewayEvent } from "@/lib/voice/gateway-events";
 import type { DictationPhase } from "@/hooks/useWhisperDictation";
 
 import { applyDeepgramDraft } from "@/lib/deepgram-draft-actions";
@@ -31,13 +27,6 @@ import { RECORDS_CHANGED } from "@/components/FinancialRecordDialog";
 import { voiceGeneticsSource } from "@/lib/voice/source-links";
 
 type Entry = { role: "user" | "assistant"; content: string };
-type ProposalResult = {
-  ok: boolean;
-  proposal?: ConversationProposalValue;
-  code?: string;
-  reason?: "format" | "permission" | "declined";
-  fields?: Array<{ field: string; code: string }>;
-};
 type AudioState = {
   ctx: AudioContext;
   stream: MediaStream;
@@ -118,7 +107,9 @@ export function DeepgramPilotVoice({
     try {
       const selected = window.localStorage.getItem("snoop:voice-language");
       if (selected === "es" || selected === "it" || selected === "en") setLanguage(selected);
-    } catch {}
+    } catch {
+      // Storage can be blocked in a private tab. Keep the current language.
+    }
   }, []);
   const [consent, setConsent] = useState(false);
   const [lines, setLines] = useState<Entry[]>([]);
@@ -164,15 +155,13 @@ export function DeepgramPilotVoice({
         state.node.onprocessorerror = null;
         state.transport.stop();
         state.speaker.dispose();
-        try {
-          state.node.disconnect();
-        } catch {}
-        try {
-          state.source.disconnect();
-        } catch {}
-        try {
-          state.sink.disconnect();
-        } catch {}
+        for (const node of [state.node, state.source, state.sink]) {
+          try {
+            node.disconnect();
+          } catch {
+            // An interrupted device can detach its nodes before teardown.
+          }
+        }
         state.stream.getTracks().forEach((track) => track.stop());
         void state.ctx.close().catch(() => {});
       }
@@ -344,7 +333,9 @@ export function DeepgramPilotVoice({
         state.transport.capture(event.data);
       };
       let actionQueue = Promise.resolve();
-      const receive = async (message: any) => {
+      // A late receipt from an older transaction can never close this review.
+      let executionId: string | null = null;
+      const receive = async (message: GatewayEvent) => {
         if (generation.current !== current) return;
         try {
           if (message.type === "AppPrivateRecords" && Array.isArray(message.rows)) {
@@ -363,13 +354,16 @@ export function DeepgramPilotVoice({
               );
             else if (message.kind === "wallet_balance")
               setResultNotice(
-                message.summary?.enabled && Number.isSafeInteger(message.summary.balanceCents)
+                message.summary?.enabled &&
+                  typeof message.summary.balanceCents === "number" &&
+                  Number.isSafeInteger(message.summary.balanceCents)
                   ? `${t("balance")} · ${new Intl.NumberFormat(language, { style: "currency", currency: "EUR" }).format(message.summary.balanceCents / 100)}`
                   : t("walletOff"),
               );
             else if (
               message.kind === "cash_session" &&
-              Number.isSafeInteger(message.summary?.recordedCents)
+              typeof message.summary?.recordedCents === "number" &&
+              Number.isSafeInteger(message.summary.recordedCents)
             )
               setResultNotice(
                 `${t("income")} · ${new Intl.NumberFormat(language, { style: "currency", currency: "EUR" }).format(message.summary.recordedCents / 100)}`,
@@ -404,6 +398,7 @@ export function DeepgramPilotVoice({
               typeof message.token === "string" &&
               (typeof message.enabled === "boolean" || typeof message.summary?.label === "string")
             ) {
+              executionId = message.id;
               pendingExecution(
                 window.sessionStorage,
                 voiceOwner(auth.session!.user.id, accessRef.current.clubId!),
@@ -419,14 +414,22 @@ export function DeepgramPilotVoice({
               setExpanded(true);
             }
           } else if (message.type === "AppExecutionExpired") {
+            if (message.id !== executionId) return;
+            executionId = null;
+            pendingExecution(
+              window.sessionStorage,
+              voiceOwner(auth.session!.user.id, accessRef.current.clubId!),
+            ).clear(message.id);
             setExecution(null);
             setResultNotice(t("reviewExpired"));
           } else if (message.type === "AppExecutionCancelRequested") {
+            if (message.id !== executionId) return;
             setExpanded(true);
             const notice = t("cancelFirst");
             setStatus(notice);
             setExecution((current) => (current ? { ...current, notice } : null));
           } else if (message.type === "AppExecutionResult") {
+            if (message.id !== executionId) return;
             if (
               ["completed", "cancelled"].includes(message.status) &&
               typeof message.id === "string"
@@ -502,8 +505,7 @@ export function DeepgramPilotVoice({
                 window.dispatchEvent(new Event(RECORDS_CHANGED));
             }
           } else if (message.type === "AppAudioHealth") {
-            const parsed = ServerAudioHealth.safeParse(message);
-            if (parsed.success) state.serverHealth = parsed.data;
+            state.serverHealth = message;
           } else if (message.type === "AppUsage") {
             const u = message.usage;
             if (Number.isFinite(u?.remainingSeconds) && u.remainingSeconds >= 0)
@@ -520,7 +522,10 @@ export function DeepgramPilotVoice({
               window.sessionStorage,
               voiceOwner(auth.session!.user.id, accessRef.current.clubId!),
             ).read();
-            if (oldRequest) state.transport.send({ type: "AppExecutionRecover", id: oldRequest });
+            if (oldRequest) {
+              executionId = oldRequest;
+              state.transport.send({ type: "AppExecutionRecover", id: oldRequest });
+            }
             state.speaker.beginResponse();
             if (state.ctx.state !== "running") {
               state.speaker.contextChanged();
@@ -548,7 +553,7 @@ export function DeepgramPilotVoice({
           } else if (message.type === "UserStartedSpeaking") {
             setResultNotice("");
             setFormatDiagnostic(null);
-            providerTurn.current = Number.isInteger(message.turn) ? message.turn : null;
+            providerTurn.current = message.turn ?? null;
             utterancePath.current = pathRef.current;
             interrupt();
             setStatus(t("listening"));
@@ -566,7 +571,7 @@ export function DeepgramPilotVoice({
           } else if (message.type === "AgentAudioDone") {
             state.speaker.finishResponse();
           } else if (message.type === "AppProposal") {
-            const result = message.result as ProposalResult;
+            const result = message.result;
             setPrivateRecords([]);
             if (message.gervis === true) setExpanded(false);
             if (!result.ok || !result.proposal) {
@@ -626,7 +631,7 @@ export function DeepgramPilotVoice({
                 path: () => pathRef.current,
                 current: () => generation.current === current && audio.current === state,
                 navigate: async (to) => {
-                  await navigate({ to: to as any });
+                  await navigate({ to });
                   utterancePath.current = to;
                 },
                 last: voiceValues.current,
@@ -818,9 +823,16 @@ export function DeepgramPilotVoice({
         },
         binary: play,
         message: (m) => {
-          if ((m as any)?.type === "AppProposal")
-            actionQueue = actionQueue.then(() => receive(m)).catch(() => stop(t("interrupted")));
-          else void receive(m);
+          const event = gatewayEvent.safeParse(m);
+          if (!event.success) {
+            setResultNotice(t("invalidResponse"));
+            return;
+          }
+          if (event.data.type === "AppProposal")
+            actionQueue = actionQueue
+              .then(() => receive(event.data))
+              .catch(() => stop(t("interrupted")));
+          else void receive(event.data);
         },
         phase: (phase) => {
           if (generation.current !== current) return;
@@ -1107,7 +1119,9 @@ export function DeepgramPilotVoice({
               setStatus("");
               try {
                 window.localStorage.setItem("snoop:voice-language", selected);
-              } catch {}
+              } catch {
+                // The in-memory selection still applies to this session.
+              }
             }}
           >
             <option value="es">Español</option>

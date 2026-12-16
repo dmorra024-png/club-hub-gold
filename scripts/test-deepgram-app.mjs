@@ -698,6 +698,19 @@ for (const [label, engine, device] of [
       );
       const review = panel.locator('[aria-label="Conferma operazione"]');
       await review.getByText("Ana Synthetic", { exact: true }).waitFor();
+      // A late backend reply for the previous transaction must leave the
+      // current review and its confirmation token intact.
+      peer.send(JSON.stringify({ type: "AppExecutionResult", id: club, status: "completed" }));
+      peer.send(JSON.stringify({ type: "AppExecutionExpired", id: club }));
+      peer.send(
+        JSON.stringify({
+          type: "ConversationText",
+          role: "assistant",
+          content: "Late reply delivered",
+        }),
+      );
+      await panel.getByText("Late reply delivered", { exact: false }).waitFor();
+      assert.equal(executionConfirms, 1);
       assert((await review.innerText()).includes("10,00"));
       assert((await review.innerText()).includes("Contanti"));
       await review.getByRole("button", { name: "Conferma modifica", exact: true }).click();
@@ -1431,7 +1444,7 @@ for (const [label, engine, device] of [
     await page.getByRole("heading", { name: "Nuevo pedido", exact: true }).waitFor();
     await send(proposal("member_edit", null, { member: { last_name: "Hidden" } }));
     await page.waitForFunction(() =>
-      document.body.innerText.includes("Apri la scheda del socio prima di modificarla"),
+      document.body.innerText.includes("Apri prima la scheda socio."),
     );
     assert.equal(writes, 0, "hidden parent editor cannot write from the nested order route");
     await page.getByRole("link", { name: "Cancelar borrador", exact: true }).click();
@@ -1447,7 +1460,7 @@ for (const [label, engine, device] of [
       }),
     );
     await page.waitForFunction(() =>
-      document.body.innerText.includes("Impossibile preparare il modulo"),
+      document.body.innerText.includes("Modulo non disponibile. Nulla salvato."),
     );
     assert.equal(await page.getByLabel("Descuento asignado", { exact: true }).inputValue(), "");
     await send(
@@ -1513,13 +1526,13 @@ for (const [label, engine, device] of [
     await page.getByLabel("Dinero inicial (€)", { exact: true }).fill("75");
     await send(proposal("cash_draft", "cash", { cash: { opening_cash: "60" } }));
     await page.waitForFunction(() =>
-      document.body.innerText.includes("Conservo le modifiche manuali"),
+      document.body.innerText.includes("Modifiche manuali mantenute. Rivedi la bozza."),
     );
     assert.equal(await page.getByLabel("Dinero inicial (€)", { exact: true }).inputValue(), "75");
     assert.equal(writes, 0, "cash draft must never open a session automatically");
     await send(proposal("review", null));
     await page.waitForFunction(() =>
-      document.body.innerText.includes("Rivedi i dati e conferma dal modulo"),
+      document.body.innerText.includes("Verifica e conferma nel modulo."),
     );
     assert(
       actionReceipts.some(
@@ -1535,7 +1548,9 @@ for (const [label, engine, device] of [
       }),
     );
     await page.waitForFunction(() =>
-      document.body.innerText.includes("2026-10-24 – 2026-10-25: 17.50 €"),
+      document.body.innerText
+        .replace(/\s+/g, " ")
+        .includes("17,50 € · Club · 2026-10-24 – 2026-10-25"),
     );
     peer.send(
       JSON.stringify({
@@ -1551,7 +1566,7 @@ for (const [label, engine, device] of [
       }),
     );
     await panel.getByRole("button", { name: "Dettagli SNOOP", exact: true }).click();
-    await panel.locator("summary").filter({ hasText: "Fuentes" }).click();
+    await panel.locator("summary").filter({ hasText: "Fonti" }).click();
     assert.equal(
       await panel.locator("a").count(),
       1,
@@ -1561,7 +1576,7 @@ for (const [label, engine, device] of [
       await panel.locator("a").getAttribute("href"),
       "https://www.leafly.com/strains/amnesia-haze",
     );
-    await panel.locator("summary").filter({ hasText: "Fuentes" }).click();
+    await panel.locator("summary").filter({ hasText: "Fonti" }).click();
     await panel.getByRole("button", { name: "Riduci SNOOP", exact: true }).click();
     await send(
       proposal("administrative_draft", "collaborators", {
@@ -1583,7 +1598,7 @@ for (const [label, engine, device] of [
       }),
     );
     await page.waitForFunction(() =>
-      document.body.innerText.includes("Conservo le modifiche manuali"),
+      document.body.innerText.includes("Modifiche manuali mantenute. Rivedi la bozza."),
     );
     assert.equal(await page.getByLabel("Apellidos", { exact: true }).inputValue(), "Manual");
     for (let round = 0; round < 4; round++) {
@@ -1647,7 +1662,7 @@ for (const [label, engine, device] of [
       }),
     );
     await page.waitForFunction(() =>
-      document.body.innerText.includes("Conservo le modifiche manuali"),
+      document.body.innerText.includes("Modifiche manuali mantenute. Rivedi la bozza."),
     );
     assert.equal(await page.getByLabel("Precio (€)", { exact: true }).inputValue(), "45.75");
     assert.equal(writes, 0, "consecutive corrections must never save a fee");
