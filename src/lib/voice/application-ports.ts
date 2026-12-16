@@ -13,6 +13,7 @@ export type VoiceFieldCapability = {
   type: "text" | "phone" | "email" | "date" | "identifier" | "number" | "choice";
 };
 export type VoicePort = {
+  order?: (request: import("./order-draft.ts").OrderRequest) => import("./order-draft.ts").OrderResult;
   documentCheck?: () => import("../gervis-snoop/document-check.ts").DocumentCheck | undefined;
   manualChecks?: () => Record<string,boolean>;
   choose?: (position:number) => Promise<string|undefined>;

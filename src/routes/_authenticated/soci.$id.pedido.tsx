@@ -6,7 +6,17 @@ import {
   DialogDescription,
 } from "@/components/ui/dialog";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useVoicePhase } from "@/components/VoiceSession";
+import { useCommittedEffect } from "@/hooks/useCommittedEffect";
+import { translatorHandoff } from "@/lib/translator/handoff";
+import { flushSync } from "react-dom";
+import { useOrderDiscount } from "@/hooks/useOrderDiscount";
+import { useVoiceToolPort } from "@/hooks/useVoiceToolPort";
+import { canDraftOrder, orderFailure } from "@/lib/voice/order-draft";
+import { localOrderItems, planVoiceCart, type CartLine as Cart } from "@/lib/voice/order-cart";
+import { getLocalCatalogAliases } from "@/lib/voice/catalog-aliases";
+import { onCatalogChange } from "@/lib/voice/catalog-refresh";
 import { useServerFn } from "@tanstack/react-start";
 import { SnoopLayout } from "@/components/SnoopLayout";
 import { supabase } from "@/integrations/supabase/client";
@@ -41,17 +51,6 @@ export const Route = createFileRoute("/_authenticated/soci/$id/pedido")({
 });
 
 type Product = ReadOnlyCatalogProduct;
-
-type Cart = {
-  product_id: string;
-  product_name: string;
-  unit_type: "gr" | "unit";
-  quantity: number;
-  unit_price_cents: number;
-  line_total_cents: number;
-  merma: number;
-  mermaInput?: string;
-};
 
 function pickMime(): string | null {
   const c = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4", "audio/mpeg"];
@@ -96,6 +95,13 @@ function OrderDraft({id}: {id: string}) {
     loading: boolean;
   } | null>(null);
   const [catalogRetry, setCatalogRetry] = useState(0);
+  useEffect(() => {
+    if (!catalogAllowed || !access.clubId) return;
+    return onCatalogChange(access.clubId, () => {
+      setDispenserReady(false);
+      setCatalogRetry((n) => n + 1);
+    });
+  }, [catalogAllowed, access.clubId]);
   const catalog = catalogState?.scope === catalogScope ? catalogState : null;
   const [dispenserStock,setDispenserStock] = useState<Record<string,number>>({});
   const [dispenserReady,setDispenserReady] = useState(false);
@@ -157,6 +163,7 @@ function OrderDraft({id}: {id: string}) {
       product_name: string;
       unit_type: "gr" | "unit";
       quantity: number;
+      amount_cents?: number;
     }>;
   } | null>(null);
   const [search, setSearch] = useState("");
@@ -178,6 +185,32 @@ function OrderDraft({id}: {id: string}) {
   const recRef = useRef<MediaRecorder | null>(null);
   const chunksRef = useRef<Blob[]>([]);
   const streamRef = useRef<MediaStream | null>(null);
+
+  const phase = useVoicePhase();
+  const translating = useSyncExternalStore(translatorHandoff.subscribe, translatorHandoff.snapshot, translatorHandoff.serverSnapshot);
+  const externalMic = phase !== "idle" || !!translating;
+  const capture = useRef(0);
+  // The old single-phrase recorder must not compete with SNOOP or transcribe
+  // a translation as an order when the operator switches audio owners.
+  useCommittedEffect(() => {
+    if (externalMic) {
+      setRecording(false);
+      setProcessing(false);
+    }
+    return () => {
+      capture.current++;
+      const rec = recRef.current;
+      if (rec) {
+        rec.onstop = null;
+        rec.ondataavailable = null;
+        if (rec.state !== "inactive") rec.stop();
+      }
+      recRef.current = null;
+      streamRef.current?.getTracks().forEach((track) => track.stop());
+      streamRef.current = null;
+      chunksRef.current = [];
+    };
+  }, [externalMic]);
 
   const parse = useServerFn(parseOrderItems);
   const transcribe = useServerFn(transcribeAudio);
@@ -261,6 +294,71 @@ function OrderDraft({id}: {id: string}) {
 
   const total = useMemo(() => cart.reduce((a, c) => a + c.line_total_cents, 0), [cart]);
 
+  const cartElement = useRef<HTMLDivElement>(null);
+  const [voiceNotice, setVoiceNotice] = useState("");
+  const draftAllowed = !!user && !accessError && !authLoading && canDraftOrder(access);
+  const discount = useOrderDiscount(draftAllowed ? access.clubId : null, id);
+  const aliases = () => draftAllowed && access.clubId && user
+    ? getLocalCatalogAliases(user.id, access.clubId) : [];
+
+  useVoiceToolPort("order.draft", {
+    ready: () => !!cartElement.current?.getClientRects().length && !!member &&
+      (!!catalog?.error || (!!catalog?.data && dispenserReady)) &&
+      (!!walletState || walletStatusError) && discount !== undefined,
+    snapshot: () => ({memberId: member ? id : ""}),
+    order: ({query, aliases: approved}) => {
+      if (!draftAllowed) return orderFailure("permission");
+      const element = cartElement.current;
+      if (!element?.getClientRects().length || !member || !catalog?.data ||
+          !dispenserReady || dispenserError || !walletState || walletStatusError)
+        return orderFailure("unavailable");
+      if (busy || posting.current || processing || recording || discardOpen || pending || walletUncertain)
+        return orderFailure("draft_busy");
+      if (query.operation === "clear" && (text.trim() || notes.trim()))
+        return orderFailure("manual_review");
+      const plan = planVoiceCart(query, cart, products, {
+        wallet: walletMode,
+        aliases: [...aliases(), ...(approved ?? [])],
+      });
+      if (!plan.ok) {
+        const notice = plan.choices?.length
+          ? "Elige un producto por su nombre completo · " + plan.choices.join(" · ")
+          : plan.reason === "stock" ? "Stock insuficiente en el dispensario. El carrito sigue igual."
+          : "Revisa el artículo. El carrito sigue igual.";
+        flushSync(() => setVoiceNotice(notice));
+        element.scrollIntoView({block:"nearest"});
+        return orderFailure(plan.reason, plan.item);
+      }
+      const changed = query.operation === "clear" || !!query.items?.length;
+      flushSync(() => {
+        setVoiceNotice("");
+        if (changed) {
+          setWalletConfirmed(false);
+          setCart(plan.cart);
+        }
+      });
+      // Verify committed rows and the exact displayed total, including the
+      // current club mode. A state setter alone is not an acknowledgement.
+      const rows = element.querySelectorAll<HTMLElement>("[data-order-line]");
+      const amount = element.querySelector<HTMLElement>("[data-order-cents]");
+      if (!element.isConnected || !element.getClientRects().length ||
+          !amount || amount.textContent !== formatCheckoutAmount(plan.total) ||
+          rows.length !== plan.cart.length || plan.cart.some((row, i) =>
+            rows[i].dataset.orderLine !== row.product_id ||
+            rows[i].dataset.orderQuantity !== String(row.quantity) ||
+            !rows[i].textContent?.includes(row.product_name))) return orderFailure("unverified");
+      if (query.operation === "open" && !plan.cart.length) element.scrollIntoView({block:"nearest"});
+      else amount.scrollIntoView({block:"nearest"});
+      return {
+        ok: true, persisted: false, manual_confirmation_required: true,
+        status: query.operation === "clear" ? "cleared" : query.operation === "total" ? "read" :
+          query.operation === "open" ? "opened" : "updated",
+        lines: plan.cart.length, total_cents: plan.total, unit: walletMode ? "credits" : "EUR",
+        discount: discount == null ? "unavailable" : discount ? "assigned_review_required" : "none",
+      };
+    },
+  }, id);
+
   function priceCents(p: Product) {
     return Math.round(p.sell_price_eur * 100);
   }
@@ -328,78 +426,6 @@ function OrderDraft({id}: {id: string}) {
     return available===undefined || reserved>Math.round(available*1000);
   }
 
-  /** Local fallback: match product names in transcript when AI returns nothing. */
-  function localMatch(transcript: string): Array<{ product_id: string; quantity: number }> {
-    const norm = (s: string) =>
-      s
-        .toLowerCase()
-        .normalize("NFD")
-        .replace(/[\u0300-\u036f]/g, "");
-    const t =
-      " " +
-      norm(transcript)
-        .replace(/[^\w\s.,]/g, " ")
-        .replace(/\s+/g, " ") +
-      " ";
-    const numWords: Record<string, number> = {
-      medio: 0.5,
-      media: 0.5,
-      mezzo: 0.5,
-      mezza: 0.5,
-      un: 1,
-      una: 1,
-      uno: 1,
-      dos: 2,
-      due: 2,
-      tres: 3,
-      tre: 3,
-      cuatro: 4,
-      quattro: 4,
-      cinco: 5,
-      cinque: 5,
-      seis: 6,
-      sei: 6,
-    };
-    const out: Array<{ product_id: string; quantity: number }> = [];
-    const seen = new Set<string>();
-    for (const p of products) {
-      const tokens = norm(p.name)
-        .split(/\s+/)
-        .filter((x) => x.length >= 3);
-      if (!tokens.length) continue;
-      let idx = -1;
-      for (const tok of tokens) {
-        const at = t.indexOf(" " + tok);
-        if (at >= 0) {
-          idx = at;
-          break;
-        }
-      }
-      if (idx < 0 || seen.has(p.id)) continue;
-      seen.add(p.id);
-      const before = t.slice(Math.max(0, idx - 40), idx);
-      let qty = 1;
-      const num = before.match(
-        /(\d+(?:[.,]\d+)?)\s*(?:gr|g|gramos?|grammi)?\s*(?:de|di|del|della)?\s*$/,
-      );
-      if (num) qty = parseFloat(num[1].replace(",", "."));
-      else {
-        for (const [w, v] of Object.entries(numWords)) {
-          if (
-            new RegExp(`\\b${w}\\b\\s*(?:gramos?|grammi|gr|g)?\\s*(?:de|di|del|della)?\\s*$`).test(
-              before,
-            )
-          ) {
-            qty = v;
-            break;
-          }
-        }
-      }
-      if (qty > 0) out.push({ product_id: p.id, quantity: qty });
-    }
-    return out;
-  }
-
   function isYes(t: string) {
     return /\b(s[ií]|si|confirma(r|do)?|confirmo|ok|okey|okay|vale|dale|adelante|añade|añadir|agrega|agregar|conferma)\b/i.test(
       t,
@@ -410,18 +436,31 @@ function OrderDraft({id}: {id: string}) {
   }
 
   function applyPending() {
-    if (!pending) return;
-    for (const it of pending.items) {
-      const p = products.find((x) => x.id === it.product_id);
-      addToCart(it.product_id, it.quantity, { autoTolerance: p?.unit_type === "gr" });
-    }
-    toast.success(`Añadidos ${pending.items.length} item${pending.items.length > 1 ? "s" : ""}`);
+    if (!pending || busy || posting.current || walletUncertain || translatorHandoff.snapshot() ||
+        !member || !can("manage_members") || !can("use_cash")) return;
+    if (pending.items.some((i) => i.unit_type === "gr") && mermaLimit === null)
+      return toast.error("No se pudo verificar la merma permitida del club.");
+    if (!pending.items.every((i) => products.some((p) => p.id === i.product_id && p.name === i.product_name)))
+      return toast.error("El catálogo cambió. Revisa los artículos.");
+    const plan = planVoiceCart({
+      operation: "add",
+      items: pending.items.map((i) => ({
+        product:i.product_name, unit:i.unit_type,
+        ...(i.amount_cents === undefined ? {quantity:i.quantity} : {amount_cents:i.amount_cents}),
+      })),
+    }, cart, products, {wallet:walletMode, measured:splitGrTolerance});
+    if (!plan.ok) return toast.error(plan.reason === "stock"
+      ? "Stock insuficiente en el dispensario." : "Revisa los productos y las cantidades.");
+    setCart(plan.cart);
+    setWalletConfirmed(false);
+    setVoiceNotice("");
     setPending(null);
     setText("");
   }
 
   async function processTranscript(t: string) {
-    if (!t.trim()) return;
+    if (!t.trim() || busy || posting.current || walletUncertain || translatorHandoff.snapshot() ||
+        !member || !can("manage_members") || !can("use_cash")) return;
     // voice confirm / cancel for an existing pending batch
     if (pending) {
       if (isYes(t)) {
@@ -436,7 +475,7 @@ function OrderDraft({id}: {id: string}) {
     }
     setBusy(true);
     try {
-      let items: Array<{ product_id: string; quantity: number }> = [];
+      let items: Array<{ product_id: string; quantity: number; amount_cents?: number }> = [];
       try {
         const r = await parse({
           data: {
@@ -450,9 +489,13 @@ function OrderDraft({id}: {id: string}) {
             })),
           },
         });
+        if (r.status === "ambiguous") {
+          toast.error("Hay varias coincidencias. Indica el nombre completo del producto.");
+          return;
+        }
         items = r.items;
       } catch {}
-      if (!items.length) items = localMatch(t);
+      if (!items.length) items = localOrderItems(t, products, aliases());
       if (!items.length) {
         toast.error('No encontré productos. Prueba: "dos gramos de amnesia, una cerveza"');
         return;
@@ -464,6 +507,7 @@ function OrderDraft({id}: {id: string}) {
           product_name: p?.name ?? "?",
           unit_type: (p?.unit_type ?? "unit") as "gr" | "unit",
           quantity: it.quantity,
+          amount_cents: it.amount_cents,
         };
       });
       setPending({ transcript: t, items: enriched });
@@ -475,8 +519,16 @@ function OrderDraft({id}: {id: string}) {
   }
 
   async function startRec() {
+    if (externalMic || recRef.current || !member || !can("manage_members") || !can("use_cash")) return;
+    const token = ++capture.current;
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: {echoCancellation:true, noiseSuppression:true, autoGainControl:true},
+      });
+      if (token !== capture.current || translatorHandoff.snapshot()) {
+        stream.getTracks().forEach((t) => t.stop());
+        return;
+      }
       streamRef.current = stream;
       const mime = pickMime();
       if (!mime) {
@@ -491,6 +543,7 @@ function OrderDraft({id}: {id: string}) {
       };
       rec.onstop = async () => {
         stream.getTracks().forEach((t) => t.stop());
+        if (token !== capture.current || translatorHandoff.snapshot()) return;
         streamRef.current = null;
         const blob = new Blob(chunksRef.current, { type: rec.mimeType });
         if (blob.size < 1200) {
@@ -500,21 +553,26 @@ function OrderDraft({id}: {id: string}) {
         setProcessing(true);
         try {
           const b64 = await blobToBase64(blob);
+          if (token !== capture.current || translatorHandoff.snapshot()) return;
           const { text: tx } = await transcribe({
             data: { audioBase64: b64, mimeType: rec.mimeType },
           });
-          if (tx) await processTranscript(tx);
-        } catch (e: any) {
-          toast.error(e?.message ?? "Error transcribiendo");
+          if (tx && token === capture.current) await processTranscript(tx);
+        } catch {
+          if (token === capture.current) toast.error("Error transcribiendo");
         } finally {
-          setProcessing(false);
+          if (token === capture.current) setProcessing(false);
         }
       };
       recRef.current = rec;
       rec.start();
       setRecording(true);
-    } catch {
-      toast.error("Permiso de micrófono denegado");
+    } catch (e) {
+      if (token !== capture.current) return;
+      streamRef.current?.getTracks().forEach((t) => t.stop());
+      streamRef.current = null;
+      toast.error(e instanceof DOMException && e.name === "NotAllowedError"
+        ? "Permiso de micrófono denegado" : "No se pudo iniciar el micrófono");
     }
   }
   function stopRec() {
@@ -683,9 +741,11 @@ function OrderDraft({id}: {id: string}) {
               className="w-full bg-input border border-border rounded-lg px-3 py-2 text-sm focus:border-neon outline-none resize-none"
             />
             <div className="flex gap-2 mt-3 flex-wrap">
-              <button
+              {externalMic ? <span className="self-center text-sm text-neon">
+                {translating ? "Traductor activo" : "Voz SNOOP activa"}
+              </span> : <button
                 onClick={recording ? stopRec : startRec}
-                disabled={busy || processing}
+                disabled={busy || processing || !member || !can("manage_members") || !can("use_cash")}
                 className={`flex items-center gap-2 px-4 py-2 rounded-lg text-xs uppercase tracking-widest font-display border transition ${
                   recording
                     ? "border-destructive text-destructive bg-destructive/10"
@@ -700,7 +760,7 @@ function OrderDraft({id}: {id: string}) {
                   <Mic className="w-4 h-4" />
                 )}
                 {processing ? "Transcribiendo…" : recording ? "Parar" : "Hablar"}
-              </button>
+              </button>}
               <button
                 onClick={() => processTranscript(text)}
                 disabled={busy || !text.trim()}
@@ -724,6 +784,7 @@ function OrderDraft({id}: {id: string}) {
                       <span className="text-neon font-display whitespace-nowrap">
                         {it.quantity}
                         {it.unit_type === "gr" ? " g" : " ud"}
+                        {it.amount_cents !== undefined && " · " + formatCheckoutAmount(it.amount_cents)}
                       </span>
                     </li>
                   ))}
@@ -913,17 +974,24 @@ function OrderDraft({id}: {id: string}) {
 
         {/* Cart */}
         <div className="space-y-4">
-          <div className="bg-card/60 border border-neon/20 rounded-2xl p-5">
+          <div ref={cartElement} data-voice-order="" className="bg-card/60 border border-neon/20 rounded-2xl p-5 scroll-mt-24 scroll-mb-28">
             <div className="flex items-center gap-2 mb-3">
               <ShoppingBag className="w-4 h-4 text-neon" />
               <div className="font-display text-sm">Carrito</div>
             </div>
+            {voiceNotice && <p role="status" className="mb-3 text-xs text-amber-300 break-words">{voiceNotice}</p>}
+            {discount != null && discount > 0 && (
+              <p className="mb-3 text-xs text-amber-300">
+                Descuento asignado del {(discount / 100).toLocaleString("es-ES")} %. Revisión manual.
+                El total conserva el precio del catálogo.
+              </p>
+            )}
             {cart.length === 0 ? (
               <div className="text-xs text-muted-foreground">Vacío</div>
             ) : (
               <ul className="space-y-3">
                 {cart.map((c, i) => (
-                  <li key={i} className="border-b border-border/40 pb-3 last:border-0">
+                  <li key={i} data-order-line={c.product_id} data-order-quantity={c.quantity} className="border-b border-border/40 pb-3 last:border-0">
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
                         <div className="text-sm text-foreground truncate">{c.product_name}</div>
@@ -973,7 +1041,7 @@ function OrderDraft({id}: {id: string}) {
             </p>}
             <div className="flex items-center justify-between mt-4 pt-3 border-t border-neon/20">
               <div className="text-[10px] uppercase tracking-[0.3em] text-neon-dim">Total</div>
-              <div className="font-display text-2xl text-neon">{formatCheckoutAmount(total)}</div>
+              <div data-order-cents={total} className="font-display text-2xl text-neon scroll-mb-28">{formatCheckoutAmount(total)}</div>
             </div>
           </div>
 
