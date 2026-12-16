@@ -21,6 +21,8 @@ export const deltas = [
 const hash = (data) => createHash("sha256").update(data).digest("hex");
 
 export async function rehearsal() {
+  // Inside the disposable transaction compare exact original column values,
+  // including duplicates. New columns may be added, never substituted for old ones.
   const sources = [];
   const sql = [
     "-- SNOOP existing installation. Isolated PostgreSQL copy only. Always roll back.",
@@ -41,7 +43,26 @@ export async function rehearsal() {
                  WHERE consumed_at IS NULL AND revoked_at IS NULL AND expires_at>statement_timestamp()) THEN
         RAISE EXCEPTION 'STOP SNOOP: pending invitations, wait for expiry';
       END IF;
-    END $preflight$;`,
+    END $preflight$;
+    CREATE TEMP TABLE snoop_member_sequence ON COMMIT DROP AS
+      SELECT last_value,is_called FROM public.member_number_seq;
+    CREATE TEMP TABLE snoop_original_tables ON COMMIT DROP AS
+      SELECT c.oid AS rel, format('%I.%I',n.nspname,c.relname) AS target,
+        string_agg(quote_ident(a.attname),',' ORDER BY a.attnum) AS cols
+      FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+      JOIN pg_attribute a ON a.attrelid=c.oid AND a.attnum>0 AND NOT a.attisdropped
+      WHERE c.relkind IN ('r','p') AND n.nspname IN ('public','auth','storage')
+      GROUP BY c.oid,n.nspname,c.relname;
+    CREATE TEMP TABLE snoop_original_rows(rel oid, r jsonb) ON COMMIT DROP;
+    DO $capture$
+    DECLARE item record;
+    BEGIN
+      FOR item IN SELECT * FROM snoop_original_tables ORDER BY rel LOOP
+        EXECUTE format('INSERT INTO pg_temp.snoop_original_rows SELECT $1,to_jsonb(x)
+          FROM (SELECT %s FROM %s) x',item.cols,item.target) USING item.rel;
+      END LOOP;
+    END $capture$;
+    CREATE INDEX ON snoop_original_rows(rel);`,
   ];
   for (const file of deltas) {
     const source = await readFile(file, "utf8");
@@ -57,7 +78,25 @@ export async function rehearsal() {
     sql.push("-- " + file, match[1]);
   }
   sql.push(
-    `DO $verify$
+    `DO $compare$
+    DECLARE item record; changed boolean;
+    BEGIN
+      IF EXISTS(SELECT FROM pg_temp.snoop_member_sequence s,public.member_number_seq m
+          WHERE (s.last_value,s.is_called) IS DISTINCT FROM (m.last_value,m.is_called)) THEN
+        RAISE EXCEPTION 'STOP SNOOP: member sequence changed';
+      END IF;
+      FOR item IN SELECT * FROM snoop_original_tables ORDER BY rel LOOP
+        EXECUTE format('WITH old_rows AS (SELECT r FROM pg_temp.snoop_original_rows WHERE rel=$1),
+          new_rows AS (SELECT to_jsonb(x) AS r FROM (SELECT %s FROM %s) x)
+          SELECT EXISTS((TABLE old_rows EXCEPT ALL TABLE new_rows)
+            UNION ALL (TABLE new_rows EXCEPT ALL TABLE old_rows))',item.cols,item.target)
+          INTO changed USING item.rel;
+        IF changed THEN
+          RAISE EXCEPTION 'STOP SNOOP: original data changed in %',item.target;
+        END IF;
+      END LOOP;
+    END $compare$;
+    DO $verify$
     BEGIN
       IF to_regprocedure('public.snoop_member_import(text,uuid,uuid,jsonb)') IS NULL
         OR to_regprocedure('public.snoop_access_totals()') IS NULL

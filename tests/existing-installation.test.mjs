@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { PGlite } from "@electric-sql/pglite";
-import { accountingFixtureSql, accountingSeedSql } from "./helpers/accounting-db.mjs";
+import { accountingFixtureSql, accountingSeedSql, gramLine } from "./helpers/accounting-db.mjs";
 import { releaseSchemaFiles } from "./helpers/release-db.mjs";
 import { uid } from "./helpers/separation-db.mjs";
 import { deltas, rehearsal } from "../scripts/prepare-existing-upgrade.mjs";
@@ -28,7 +28,18 @@ test("existing SNOOP preserves rows, dependencies, grants and balances across th
     INSERT INTO public.socio_club_wallet_settings(club_id,enabled) VALUES('${uid(101)}',true)
       ON CONFLICT(club_id) DO UPDATE SET enabled=true;
     UPDATE public.members SET expires_at=current_date+100 WHERE id='${uid(501)}';
-    UPDATE public.socio_wallet_accounts SET balance_cents=5421 WHERE member_id='${uid(501)}';
+    INSERT INTO storage.objects(bucket_id,name) VALUES ('private','synthetic-proof');
+    SELECT set_config('request.jwt.claim.sub','${uid(1)}',true);
+    INSERT INTO public.cash_sessions(id,club_id,user_id,opening_cash_cents)
+      VALUES ('${uid(601)}','${uid(101)}','${uid(1)}',1200);
+    UPDATE public.socio_club_wallet_settings SET enabled=false WHERE club_id='${uid(101)}';
+    SELECT public.create_order_with_items_and_payment('${uid(501)}',null,'${JSON.stringify([gramLine])}','cash');
+    UPDATE public.cash_sessions SET status='closed', closing_cash_cents=2700 WHERE id='${uid(601)}';
+    INSERT INTO public.cash_sessions(id,club_id,user_id,opening_cash_cents)
+      VALUES ('${uid(602)}','${uid(101)}','${uid(1)}',2700);
+    UPDATE public.socio_club_wallet_settings SET enabled=true WHERE club_id='${uid(101)}';
+    SELECT public.socio_wallet_topup_with_method('${uid(101)}','${uid(501)}','${uid(602)}','${uid(603)}',5421,'cash');
+    SELECT public.snoop_transfer_stock('${uid(301)}',1.125,'dispensario','almacen','${uid(604)}');
   `);
   await db.exec(`insert into public.club_member_field_config(club_id,field_key,visible,required)
     values('${uid(101)}','avalador',true,true)`);
@@ -41,6 +52,7 @@ test("existing SNOOP preserves rows, dependencies, grants and balances across th
         await rows(`select to_jsonb(d) as r from public."${tablename}" d order by to_jsonb(d)`)
       ).map((row) => row.r);
     }
+    data.storage = await rows("select * from storage.objects order by id");
     data.auth = await rows("select * from auth.users order by id");
     data.sequence = await rows("select last_value,is_called from public.member_number_seq");
     return data;
@@ -49,6 +61,9 @@ test("existing SNOOP preserves rows, dependencies, grants and balances across th
     rows(`select 'public.socio_issue_member_claim_from_auth(uuid,uuid,text)'::regprocedure::oid as issuer,
     (select oid from pg_trigger where tgname='socio_wallet_member_auto_sync' and tgrelid='public.members'::regclass) as sync`);
   const before = await snapshot();
+  for (const table of ["orders","order_items","socio_wallet_ledger","snoop_stock_transfers",
+    "products","stock_movements","snoop_stock_locations","storage"]) assert.ok(before[table].length, table);
+  assert.deepEqual(before.cash_sessions.map(r => r.status).sort(), ["closed","open"]);
   const originalIds = await id();
   assert.equal(before.socio_wallet_accounts[0].balance_cents, 5421);
   const { text } = await rehearsal();
@@ -59,6 +74,19 @@ test("existing SNOOP preserves rows, dependencies, grants and balances across th
   await assert.rejects(db.exec(text), /STOP SNOOP: pending invitations/);
   await db.exec("rollback; update public.socio_member_claim_challenges set revoked_at=now()");
   const old = await snapshot();
+  // Deliberate corruption in this in-memory database must fail before rollback.
+  for (const [table, statement] of [
+    ["cash_sessions", `SELECT set_config('request.jwt.claim.sub','${uid(1)}',true);
+      UPDATE public.cash_sessions SET status='closed', closing_cash_cents=2701 WHERE status='open'`],
+    ["socio_wallet_accounts", "UPDATE public.socio_wallet_accounts SET balance_cents=5420"],
+    ["objects", "DELETE FROM storage.objects"],
+    ["products", "UPDATE public.products SET name='changed'"],
+  ]) {
+    const corrupted = text.replace("DO $compare$", () => statement + "; DO $compare$");
+    await assert.rejects(db.exec(corrupted), new RegExp("original data changed in .*" + table));
+    await db.exec("rollback");
+    assert.deepEqual(await snapshot(), old);
+  }
   await db.exec(text);
   assert.deepEqual(await snapshot(), old);
   assert.deepEqual(await id(), originalIds);
@@ -94,7 +122,7 @@ test("existing SNOOP preserves rows, dependencies, grants and balances across th
   assert.deepEqual(await rows("select balance_cents::int as cents from socio_wallet_accounts"), [
     { cents: 5421 },
   ]);
-  assert.deepEqual(await rows("select * from socio_wallet_ledger"), []);
+  assert.equal((await rows("select * from socio_wallet_ledger")).length, 1);
   const ready = async (id) => (await rows(`select snoop_private.member_ready(m) as ok
     from public.members m where id='${uid(id)}'`))[0].ok;
   assert.equal(await ready(501), true, "existing active member retains access");
