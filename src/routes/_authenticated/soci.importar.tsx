@@ -151,13 +151,13 @@ function ClubImport({club}:{club:string}) {
           </div>)}
         </section>}
         {/* Stepper */}
-        <div className="flex items-center flex-wrap gap-2 mb-6 text-xs font-medium">
+        <div className="snoop-import-steps flex items-center gap-2 mb-6 text-xs font-medium">
           {["Subir archivo", "Mapear columnas", "Importar"].map((label, i) => {
             const n = (i + 1) as 1 | 2 | 3;
             const active = step === n;
             const done = step > n;
             return (
-              <div key={label} className="flex items-center gap-2">
+              <div key={label} aria-current={active ? "step" : undefined} className="flex items-center gap-2">
                 <span
                   className={`h-6 w-6 rounded-full flex items-center justify-center border ${
                     active
@@ -170,7 +170,7 @@ function ClubImport({club}:{club:string}) {
                   {done ? <Check className="w-3 h-3" /> : n}
                 </span>
                 <span className={active ? "text-neon" : done ? "text-foreground" : "text-muted-foreground"}>{label}</span>
-                {n < 3 && <span className="w-8 h-px bg-neon/20 mx-1" />}
+                {n < 3 && <span className="hidden sm:block w-8 h-px bg-neon/20 mx-1" />}
               </div>
             );
           })}

@@ -217,14 +217,15 @@ function GestisciSoci() {
           <input
             value={q}
             onChange={(e) => { setRemoteVoiceMatches([]); setQ(e.target.value); }}
+            aria-label="Buscar por número de socio, nombre, DNI, email o ciudad"
             placeholder="Buscar por nº socio, nombre, DNI o ciudad..."
-            className="w-full bg-input border border-border rounded-lg pl-10 pr-3 py-2.5 text-sm focus:border-neon focus:ring-2 focus:ring-neon/20 outline-none transition"
+            className="snoop-member-search w-full bg-input border border-border rounded-lg pl-10 pr-3 py-2.5 text-sm focus:border-neon focus:ring-2 focus:ring-neon/20 outline-none transition"
           />
         </div>
         <button
           type="button"
           onClick={() => setScanOpen(true)}
-          className="flex items-center justify-center gap-2 px-5 py-2.5 border border-neon/40 text-neon rounded-lg font-display font-semibold uppercase tracking-[0.2em] text-xs hover:bg-neon/10"
+          className="flex min-h-11 items-center justify-center gap-2 px-5 py-2.5 border border-neon/40 text-neon rounded-lg font-display font-semibold uppercase tracking-[0.2em] text-xs hover:bg-neon/10"
         >
           <QrCode className="w-4 h-4" /> Escanear QR
         </button>
@@ -258,23 +259,23 @@ function GestisciSoci() {
                 key={r.id}
                 to="/soci/$id"
                 params={{ id: r.id }}
-                className="min-w-0 flex items-center gap-4 bg-card/60 hover:bg-card border border-border hover:border-neon/50 rounded-xl p-4 transition group"
+                className="snoop-member-row min-w-0 flex items-center gap-4 bg-card/60 hover:bg-card border border-border hover:border-neon/50 rounded-xl p-4 transition group"
               >
-                <div className="w-11 h-11 rounded-full bg-neon/10 border border-neon/30 flex items-center justify-center font-display text-neon">
+                <div aria-hidden="true" className="shrink-0 w-11 h-11 rounded-full bg-neon/10 border border-neon/30 flex items-center justify-center font-display text-neon">
                   {r.first_name[0]?.toUpperCase()}
                   {r.last_name[0]?.toUpperCase()}
                 </div>
                 <div className="flex-1 min-w-0">
-                  <div className="flex items-center gap-2">
-                    <span className="font-display text-[11px] tracking-[0.25em] text-neon">
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                    <span className="font-display text-xs tabular-nums text-neon">
                       #{r.member_number}
                     </span>
-                    <span className="font-display text-foreground truncate">
+                    <span className="font-display font-medium text-foreground">
                       {r.first_name} {r.last_name}
                     </span>
                   </div>
                   {r.registration_pending && <div className="text-xs text-primary">Verificación pendiente</div>}
-                  <div className="text-xs text-muted-foreground truncate">
+                  <div className="mt-1 text-xs text-muted-foreground">
                     {r.dni_number}
                     {r.city && ` · ${r.city}`}
                     {r.plan?.name && ` · ${r.plan.name}`}

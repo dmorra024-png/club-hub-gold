@@ -200,7 +200,7 @@ export function WarehousePanel({ products, categories = [], fixedProductId, onLo
     {!fixedProductId && loaded && <div className={card}>
       <h3 className="flex items-center gap-2 font-display"><History className="h-5 w-5 text-neon" /> Últimos traslados</h3>
       {moves.length === 0 ? <p className="text-sm text-muted-foreground">Todavía no hay movimientos.</p> : moves.map(m => <div key={m.id} className="flex justify-between gap-3 border-b border-border/50 py-2 text-sm">
-        <div><b>{scopedProducts.find(p => p.id === m.product_id)?.name ?? "Producto"}</b><p className="text-xs text-muted-foreground">{locationName(m.from_location)} → {locationName(m.to_location)} · {new Date(m.created_at).toLocaleString("es-ES")}</p></div><b>{fmt(Number(m.quantity))}</b>
+        <div><b>{scopedProducts.find(p => p.id === m.product_id)?.name ?? "Producto"}</b><p className="text-xs text-muted-foreground">{locationName(m.from_location)} → {locationName(m.to_location)} · {new Date(m.created_at).toLocaleString("es-ES")}</p></div><b className="shrink-0 whitespace-nowrap tabular-nums">{fmt(Number(m.quantity))}</b>
       </div>)}
     </div>}
   </div>;

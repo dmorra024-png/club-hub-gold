@@ -1,51 +1,97 @@
 import { createFileRoute, useSearch } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
+import { SnoopWordmark } from "@/components/SnoopWordmark";
 
 export const Route = createFileRoute("/unsubscribe")({
   component: Unsubscribe,
-  validateSearch: (s: Record<string, unknown>) => ({ token: (s.token as string) ?? "" }),
+  validateSearch: (s: Record<string, unknown>) => ({
+    token: typeof s.token === "string" ? s.token : "",
+  }),
 });
 
 function Unsubscribe() {
   const { token } = useSearch({ from: "/unsubscribe" });
-  const [state, setState] = useState<"loading" | "valid" | "done" | "error">("loading");
-  const [msg, setMsg] = useState<string>("");
+  return (
+    <main className="snoop-auth">
+      <div>
+        <SnoopWordmark />
+        <section className="snoop-auth-panel text-center">
+          <h1>Preferencias de correo</h1>
+          {token ? (
+            <UnsubscribeForm key={token} token={token} />
+          ) : (
+            <p role="alert" className="text-muted-foreground">
+              Abre el enlace completo que recibiste por correo para gestionar la baja.
+            </p>
+          )}
+        </section>
+      </div>
+    </main>
+  );
+}
+
+type Status = "loading" | "valid" | "sending" | "done" | "used" | "error" | "invalid";
+
+function UnsubscribeForm({ token }: { token: string }) {
+  const [state, setState] = useState<Status>("loading");
 
   useEffect(() => {
-    if (!token) { setState("error"); setMsg("Token faltante."); return; }
-    fetch(`/email/unsubscribe?token=${encodeURIComponent(token)}`)
-      .then(async (r) => {
-        if (r.ok) setState("valid");
-        else { setState("error"); setMsg((await r.text()) || "Token inválido."); }
-      })
-      .catch(() => setState("error"));
+    const controller = new AbortController();
+    async function check() {
+      try {
+        const response = await fetch(`/email/unsubscribe?token=${encodeURIComponent(token)}`, {
+          signal: controller.signal,
+          cache: "no-store",
+        });
+        if (response.status === 400 || response.status === 404) return setState("invalid");
+        if (!response.ok) return setState("error");
+        const result = await response.json();
+        if (result?.reason === "already_unsubscribed") return setState("used");
+        setState(result?.valid === true ? "valid" : "invalid");
+      } catch {
+        if (!controller.signal.aborted) setState("error");
+      }
+    }
+    void check();
+    return () => controller.abort();
   }, [token]);
 
   async function confirm() {
+    if (state !== "valid") return;
+    setState("sending");
     try {
-      const r = await fetch("/email/unsubscribe", {
-        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token }),
+      const response = await fetch("/email/unsubscribe", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ token }),
       });
-      if (r.ok) setState("done"); else { setState("error"); setMsg(await r.text()); }
-    } catch { setState("error"); }
+      if (!response.ok) return setState("error");
+      const result = await response.json();
+      if (result?.reason === "already_unsubscribed") return setState("used");
+      setState(result?.success === true ? "done" : "error");
+    } catch {
+      setState("error");
+    }
   }
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-background p-6">
-      <div className="max-w-md w-full bg-card border border-neon/25 rounded-2xl p-8 text-center">
-        <h1 className="font-display text-2xl tracking-[0.3em] text-neon mb-4">SNOOP</h1>
-        {state === "loading" && <p className="text-muted-foreground">Verificando…</p>}
-        {state === "valid" && (
-          <>
-            <p className="text-foreground">¿Confirmas que quieres dejar de recibir estos emails?</p>
-            <button onClick={confirm} className="mt-6 px-5 py-2 rounded-md bg-neon text-background font-display uppercase tracking-widest text-xs hover:glow-neon-soft">
-              Confirmar baja
-            </button>
-          </>
-        )}
-        {state === "done" && <p className="text-neon">Listo. Te hemos dado de baja.</p>}
-        {state === "error" && <p className="text-red-300">{msg || "No se ha podido completar."}</p>}
-      </div>
+    <div aria-live="polite">
+      {state === "loading" && <p className="text-muted-foreground">Verificando enlace…</p>}
+      {state === "valid" && (
+        <>
+          <p>¿Confirmas que quieres dejar de recibir estos correos?</p>
+          <button type="button" onClick={confirm} className="mt-6 w-full bg-gradient-neon">
+            Confirmar baja
+          </button>
+        </>
+      )}
+      {state === "sending" && <p>Guardando preferencias…</p>}
+      {state === "done" && <p className="text-neon">Listo. Te hemos dado de baja.</p>}
+      {state === "used" && <p>Este enlace de baja ya se ha utilizado.</p>}
+      {state === "invalid" && <p role="alert">El enlace no es válido o ha caducado.</p>}
+      {state === "error" && (
+        <p role="alert">No se pudo verificar la baja. Comprueba tu conexión y vuelve a abrir el enlace.</p>
+      )}
     </div>
   );
 }

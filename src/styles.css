@@ -952,6 +952,13 @@ body.snoop-management-ui :is([role="menuitem"],[role="option"]):focus-visible { 
 .snoop-auth-panel .snoop-auth-help { margin-top:22px; color:var(--snoop-muted); text-align:center; line-height:1.6; font-size:13px }
 
 @media(max-width:640px){
+  .snoop-member-row { display:grid; grid-template-columns:44px minmax(0,1fr); gap:8px 12px; padding:14px }
+  .snoop-member-row > span { grid-column:2; justify-self:start }
+  .snoop-import-steps { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); align-items:start }
+  .snoop-import-steps > div { flex-direction:column; text-align:center; text-wrap:balance }
+  .snoop-member-search::placeholder,.snoop-auth-panel input[autocomplete="new-password"]::placeholder {
+    font-size:clamp(11px,3.45vw,14px);
+  }
   .premium-main:not(.snoop-approved-home) { padding-inline:14px }
   .premium-main:not(.snoop-approved-home) :is(table,[role="table"]) { font-size:13px }
   .premium-main table td { padding-block:10px }

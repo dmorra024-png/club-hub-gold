@@ -6,7 +6,7 @@ import { AdministrativePaymentDialog } from "@/components/AdministrativePaymentD
 import { MemberOrderHistory } from "@/components/MemberOrderHistory";
 import { WalletTopupPanel } from "@/components/WalletTopupPanel";
 import { SocioClientLinkPanel } from "@/components/SocioClientLinkPanel";
-import { madridToday, addCalendarDays, isAdult } from "@/lib/member-administration";
+import { madridToday, addCalendarDays, calendarDate, isAdult } from "@/lib/member-administration";
 import { createFileRoute, Link, Outlet, useLocation, useNavigate } from "@tanstack/react-router";
 import { SnoopLayout } from "@/components/SnoopLayout";
 import { useEffect, useRef, useState } from "react";
@@ -408,13 +408,13 @@ function SocioDetail() {
               </div>
             ) : (
               <div className="grid min-w-0 grid-cols-2 md:grid-cols-3 gap-x-3 gap-y-5 mt-6 text-sm [&>*]:min-w-0">
-                <Stat label="F. nacimiento" value={isAdult(member.birth_date)?member.birth_date:"Sin verificar"} />
+                <Stat label="F. nacimiento" value={isAdult(member.birth_date) ? displayDate(member.birth_date) : "Sin verificar"} />
                 <Stat label="Ciudad" value={member.city ?? "—"} />
                 <Stat label="Teléfono" value={member.phone ?? "—"} />
                 <Stat label="Email" value={member.email ?? "—"} />
                 <Stat label="Socio avalador" value={([member.avalador_first_name, member.avalador_last_name].filter(Boolean).join(" ") || "—") + (member.avalador_member_number ? " · Nº " + member.avalador_member_number : "")} />
-                <Stat label="Alta" value={member.joined_at} />
-                <Stat label="Caducidad" value={member.expires_at} />
+                <Stat label="Alta" value={displayDate(member.joined_at)} />
+                <Stat label="Caducidad" value={displayDate(member.expires_at)} />
                 <Stat
                   label="Cuota"
                   value={plan ? `${plan.name} · ${formatPrice(plan.price_cents)}` : "—"}
@@ -557,6 +557,10 @@ function SocioDetail() {
       </div>
     </SnoopLayout>
   );
+}
+
+function displayDate(value: unknown) {
+  return calendarDate(value)?.split("-").reverse().join("/") ?? "Sin verificar";
 }
 
 function Stat({ label, value }: { label: string; value: string }) {
