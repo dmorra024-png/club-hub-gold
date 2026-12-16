@@ -99,3 +99,32 @@ test('signup never claims verification mail was sent on missing or unauthorized 
   assert.equal(result.headers.get('set-cookie'),null);
  }
 });
+
+test('six-digit invitation requires verified email, Socio role, confirmed link and saved password before cookies',async()=>{
+ const user={id:uid,email:'socio@example.com',email_confirmed_at:new Date().toISOString()};
+ const session={access_token:'synthetic-access',refresh_token:'synthetic-refresh'};
+ for(const mode of ['unconfirmed','mismatch','staff','expired','denied','failed-password','valid']){
+  const events=[];
+  const auth=createSupabaseSocioAuth({url:supabase,publishableKey:'sb_publishable_test',signupRedirectUrl:origin+'/',authorizeSocioUser:async()=>mode!=='staff',
+   fetcher:async(url,init)=>{
+    events.push(init.method+' '+new URL(url).pathname);
+    if(url.endsWith('/verify')){
+     assert.deepEqual(JSON.parse(init.body),{type:'email',email:user.email,token:'034512'});
+     return mode==='expired'?Response.json({}, {status:401}):Response.json(session);
+    }
+    assert.equal(init.headers.authorization,'Bearer synthetic-access');
+    if(url.endsWith('/user') && init.method==='GET')return Response.json(mode==='unconfirmed'?{...user,email_confirmed_at:null}:mode==='mismatch'?{...user,email:'other@example.com'}:user);
+    if(url.endsWith('/socio_claim_verified_invitation'))return Response.json(mode!=='denied');
+    if(url.endsWith('/user')&&init.method==='PUT')return mode==='failed-password'?Response.json({}, {status:503}):Response.json(user);
+    throw Error('unexpected request');
+   }
+  });
+  const result=await auth.signup({input:{email:user.email,password:'correctHorse123!',code:'034512'}});
+  assert.equal(result.ok,mode==='valid',mode);
+  assert.equal(result.headers.has('set-cookie'),mode==='valid');
+  assert.equal(events.some(e=>e.startsWith('PUT')),['failed-password','valid'].includes(mode));
+  const body=await result.text();
+  assert.doesNotMatch(body,/034512|synthetic-access|synthetic-refresh|correctHorse123/);
+  if(mode==='valid')assert.deepEqual(JSON.parse(body),{activated:true});
+ }
+});

@@ -12,10 +12,16 @@ export const releaseSchemaFiles = [
   "docs/sql/SNOOP_AVALADOR_PILOT.sql",
   "docs/sql/SNOOP_VOICE_EXECUTION_REVIEW_ONLY.sql",
   "supabase/migrations/20261127125000_snoop_voice_member_accent_search.sql",
+  "docs/sql/SNOOP_MEMBER_MAIL_PROPOSED.sql",
+  "docs/sql/SNOOP_INFORMATION_ARCHIVE_PROPOSED.sql",
+  "apps/socio/schema/CLAIM_RPCS_REVIEW_ONLY.sql",
+  "apps/socio/schema/CARD_SYNC_REVIEW_ONLY.sql",
   "apps/socio/schema/SCANNER_RPC_REVIEW_ONLY.sql",
+  "tests/fixtures/snoop-club-themes.owner.sql",
   "supabase/migrations/20261216065227_snoop_member_safety.sql",
   "supabase/migrations/20261216065708_snoop_member_import.sql",
   "supabase/migrations/20261216072514_release_access_and_email_integrity.sql",
+  "supabase/migrations/20261216073214_socio_verified_invitation.sql",
 ];
 
 export async function releaseDatabase() {

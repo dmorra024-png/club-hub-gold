@@ -53,6 +53,10 @@ async function setupApi(page){
   if(path==='/auth/refresh')return response({authenticated:false},401);
   if(path==='/auth/signup'&&method==='POST'){
    const input=JSON.parse(request.postData()||'{}');
+   if(input.code==='034512'&&input.email===testEmail&&input.password===testPassword){
+    loggedIn=true;
+    return response({activated:true});
+   }
    return input.email===testEmail&&input.password===testPassword ?
     response({verificationPending:true},202):response({message:'Registro de prueba no válido'},400);
   }
@@ -237,6 +241,16 @@ async function runBrowser(browserType,deviceName,options){
   await page.waitForTimeout(250);
   assert.equal(await page.getByText('999,99 €').count(),0,'Stale wallet response leaked across sign-out');
   await page.getByText('25,75 €').waitFor();
+  await page.getByRole('button',{name:'Menú'}).click();
+  await page.getByRole('button',{name:'Cerrar sesión'}).click();
+  await page.getByRole('button',{name:'Crear una cuenta'}).click();
+  await page.locator('input[name="email"]').fill(testEmail);
+  await page.locator('input[name="password"]').fill(testPassword);
+  await page.locator('input[name="confirm"]').fill(testPassword);
+  await page.locator('input[name="invitation"]').fill('034512');
+  await page.getByRole('button',{name:'Registrarme'}).click();
+  await page.getByRole('heading',{name:'SNOOP Club Demo Palma'}).waitFor();
+  assert.equal(await page.locator('input[name="invitation"]').count(),0);
   // Every route is intercepted; no live project endpoints can be contacted.
   assert(hits.some(h=>h==='GET /clubs/'+idB+'/wallet'));
   assert(hits.some(h=>h==='POST /link/claim'));

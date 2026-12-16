@@ -57,6 +57,25 @@ export function createSupabaseSocioAuth({url,publishableKey,signupRedirectUrl,fe
  const signup=async({input})=>{
   const email=normalize(input?.email),password=input?.password;
   if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||email.length>254||typeof password!=='string'||password.length<10||password.length>128)return failed(400,'INVALID_CREDENTIALS');
+  if (input.code !== undefined) {
+   if (typeof input.code !== 'string' || !/^\d{6}$/.test(input.code)) return failed(400,'INVALID_INVITATION');
+   try {
+    const session=await call('/verify',{method:'POST',body:{type:'email',email,token:input.code}});
+    if(!session?.access_token||!session.refresh_token)return failed(401,'INVALID_INVITATION');
+    const user=await authUser(session.access_token);
+    if(!(await checked(user,session.access_token))||normalize(user.email)!==email)return failed(401,'INVALID_INVITATION');
+    // Bind only after Auth has independently verified the same email. Never return credentials.
+    const linked=await fetcher(url+'/rest/v1/rpc/socio_claim_verified_invitation',{
+     method:'POST',headers:{apikey:publishableKey,authorization:'Bearer '+session.access_token,'content-type':'application/json'},
+     body:JSON.stringify({p_code:input.code}),redirect:'error',signal:AbortSignal.timeout(8000)
+    });
+    if(!linked.ok)return failed(503,'INVITATION_UNAVAILABLE');
+    if(await linked.json()!==true)return failed(403,'INVITATION_NOT_CONFIRMED');
+    const changed=await call('/user',{method:'PUT',body:{password},accessToken:session.access_token});
+    if(!changed||changed.id!==user.id||normalize(changed.email)!==email)return failed(503,'PASSWORD_NOT_CONFIRMED');
+    return response({activated:true},200,sessionCookies(session));
+   } catch {return failed(503,'INVITATION_UNAVAILABLE');}
+  }
   // Avoid account existence or membership enumeration; no access cookies are issued.
   // Fail visibly on provider outages instead of pretending a verification email was dispatched.
   let status=0;
