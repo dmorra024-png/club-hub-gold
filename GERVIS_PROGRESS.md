@@ -35,3 +35,8 @@ Base remota verificata 22d27eca088cc517fd5abb48ad6d4fc797acbe49. Lavorare sulla 
 - Su Chromium e WebKit i modelli locali di traduzione hanno lavorato senza rete dopo il primo scaricamento, su testo e WAV sintetico ES/EN e EN/ES in modalità manuale e automatica. «Buenos días, como estás» ha reso «Good morning, as you are». Il risultato della frase inglese è corretto. Non usare questi risultati come prova di qualità generale o di risposta Deepgram.
 - TypeScript e build di produzione passati. La prima esecuzione globale ha rilevato due regressioni su 1107 controlli. Ripristinati la separazione dello strumento di scadenza e il rifiuto delle rettifiche ambigue a tre decimali senza segno. Passati 93 test mirati. Il test di dettatura legacy verifica il rifiuto del vecchio handshake per l'admin e continua a provare l'acquisizione autorizzata come collaboratore. Home premium verificata su sette profili.
 - Prossimo passo completare le preferenze esplicite, il collegamento HTTPS diagnostico e ripetere il collaudo globale.
+
+## Worker e persistenza
+
+- Nel collaudo del Worker senza modello reale, la vecchia fixture bloccava tutte le fonti effettivamente supportate e richiedeva una fonte ritirata. Ora usa una singola pagina sintetica della fonte ammessa e verifica l'URL esatto, il numero di fonti e l'assenza di credenziali verso il sito esterno.
+- Ripetuti con successo il percorso di 32 turni GERVIS e quello dal gateway alle RPC PostgreSQL in memoria, compresi rifiuto della scrittura prima della conferma, verifica del risultato e chiusura del contatore ritentata con durata congelata. Aggiunto anche quest'ultimo controllo alla CI.

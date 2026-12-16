@@ -87,6 +87,7 @@ jobs:
             node --test tests/enterprise-finance.test.browser.mjs
           else
             node scripts/test-deepgram-app-worker.mjs --gervis --close-retry
+            node scripts/test-deepgram-app-worker.mjs --database --close-retry
             node scripts/test-deepgram-app.mjs --gervis-drafts
             node scripts/test-deepgram-app.mjs --gervis-drafts --handoff
             node scripts/test-deepgram-app.mjs --execution-ui
