@@ -22,6 +22,10 @@ export function gervisTaskFeedback(
         ? "The form did not confirm the requested value. Do NOT claim it was applied. Keep the conversation active and ask the operator to check the visible field."
         : outcome.code === "STOCK_DRAFT_UNAVAILABLE"
         ? "The stock movement was NOT prepared and inventory did NOT change. Ask the operator to check the exact existing product and signed quantity, or open the stock list to choose. Treat this as a preparation failure, not an authorization decision."
+        : outcome.code === "PRODUCT_NOT_FOUND"
+        ? "No active product matched the request. Ask for the exact name. Do not invent a stock balance or change inventory."
+        : outcome.code === "PERMISSION_DENIED"
+        ? "The current operator lacks permission for this action. Do not retry."
         : outcome.code === "MEMBER_NOT_FOUND"
         ? "No matching existing member was found in the authorized club. Keep the member search open; ask for surname, member number or corrected spelling. Do not open the new member form."
         : outcome.code === "MEMBER_SEARCH_UNAVAILABLE"
@@ -44,6 +48,10 @@ export function gervisTaskFeedback(
         : "No requested field was applied. Fields listed in skipped were preserved, including manual edits. Do not claim the requested correction succeeded or resend it blindly. Keep the draft and ask for manual review of the skipped fields. Nothing was saved.",
     };
   }
+  if (outcome.code === "PRODUCT_AMBIGUOUS")
+    return {...outcome, next_step: "Multiple products match. Ask the operator to select one on screen. No stock movement has been confirmed or applied."};
+  if (proposal.intent === "search" && proposal.target === "products" && outcome.status === "opened")
+    return {...outcome, next_step: "The filtered product list is open. Do not guess its stock or prices. Use authorized reads to check values."};
   if (proposal.intent === "search" && proposal.target === "members" && outcome.status === "opened") {
     return {...outcome, next_step: outcome.code === "MEMBER_AMBIGUOUS"
       ? "Multiple possible members were found. Ask the operator to choose in the existing member list; NEVER select a member by guess."

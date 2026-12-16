@@ -81,13 +81,32 @@ export async function applyDeepgramDraft(
     const page = await port("products.page");
     if (!page.open) throw Error("SNOOP_FORM_UNAVAILABLE");
     page.open(p.target, p.query);
-  }
-  if (p.intent === "stock_draft") {
-    const page = await port("products.page");
-    if (!page.stageStock || !p.stock_movement ||
-        !page.stageStock(p.stock_movement.name, p.stock_movement.delta))
-      throw Error("SNOOP_STOCK_DRAFT_UNAVAILABLE");
-    // Only the existing inventory panel can confirm. No RPC is executed here.
+    if (options.verifyNavigation && p.intent === "navigate") {
+      if (p.target === "product_create") await port("product.form");
+      if (p.target === "categories") await port("category.form");
+      if (p.target === "products" || p.target === "stock") await port("stock.list");
+    }
+    if (options.verifyNavigation && p.intent === "search") {
+      const list = await port("stock.list");
+      if (!list.search || !list.snapshot) throw Error("SNOOP_FORM_UNAVAILABLE");
+      const result = await list.search(p.query ?? "");
+      if (result === "not_found") throw Error("SNOOP_PRODUCT_NOT_FOUND");
+      if (result !== "opened" && result !== "multiple") throw Error("SNOOP_FORM_UNAVAILABLE");
+      await awaitVoicePatchApplied(list.snapshot, { query: p.query!, filter: "all" }, valid);
+      searchOutcome = result;
+    }
+    if (p.intent === "stock_draft" && p.stock_movement) {
+      // Older mounted pages own this capability themselves. The split stock
+      // list supplies the actual rendered confirmation state as well.
+      const list = page.stageStock ? page : await port("stock.list");
+      const result = list.stageStock?.(p.stock_movement.name, p.stock_movement.delta);
+      if (!result) throw Error("SNOOP_STOCK_DRAFT_UNAVAILABLE");
+      if (result === "multiple") searchOutcome = "multiple";
+      if (options.verifyNavigation && list.snapshot)
+        await awaitVoicePatchApplied(list.snapshot, {
+          preview: result === "multiple" ? "multiple" : "prepared",
+        }, valid);
+    }
   }
   if (p.intent === "cash_draft") {
     const page = await port("cash.page");
@@ -206,9 +225,15 @@ export async function applyDeepgramDraft(
     if (!search.search) throw Error("SNOOP_FORM_UNAVAILABLE");
     if (options.verifyNavigation) {
       const result = await search.search(p.query ?? "");
-      if (result === "unavailable") throw Error("SNOOP_MEMBER_SEARCH_UNAVAILABLE");
       if (result === "not_found") throw Error("SNOOP_MEMBER_NOT_FOUND");
-      searchOutcome = result === "multiple" ? "multiple" : "opened";
+      if (result !== "multiple" && result !== "opened") throw Error("SNOOP_MEMBER_SEARCH_UNAVAILABLE");
+      if (result === "opened") {
+        await applicationPorts.wait(options.owner ?? "", "member.sections", () =>
+          options.current() && (options.path() === to || isMemberCardPath(options.path())));
+        if (!options.current() || !isMemberCardPath(options.path()))
+          throw Error("SNOOP_MEMBER_SEARCH_UNAVAILABLE");
+      }
+      searchOutcome = result;
     } else void search.search(p.query ?? "");
   }
   if (p.target === "cash_report") {

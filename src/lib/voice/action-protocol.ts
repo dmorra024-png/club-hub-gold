@@ -54,6 +54,8 @@ export const ActionReceipt = z
         "FIELD_READ_ONLY",
         "EMAIL_CORRECTION_UNCLEAR",
         "SURNAME_SPELLING_UNCLEAR",
+        "PRODUCT_NOT_FOUND",
+        "PRODUCT_AMBIGUOUS",
         "MEMBER_NOT_FOUND",
         "MEMBER_AMBIGUOUS",
         "MEMBER_SEARCH_UNAVAILABLE",

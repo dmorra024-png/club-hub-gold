@@ -21,7 +21,7 @@ export type VoicePort = {
   patch?: (values: Record<string, string>) => void;
   open?: (target: string, query?: string | null) => void;
   search?: (query: string) => void | "opened" | "multiple" | "not_found" | "unavailable" | Promise<void | "opened" | "multiple" | "not_found" | "unavailable">;
-  stageStock?: (name: string, delta: string) => boolean;
+  stageStock?: (name: string, delta: string) => boolean | "multiple";
 };
 export const voiceOwner = (user: string, club: string) => JSON.stringify([user, club]);
 class ApplicationPorts {

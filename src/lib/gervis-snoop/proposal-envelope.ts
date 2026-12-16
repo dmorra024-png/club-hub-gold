@@ -132,7 +132,7 @@ export function gervisProposalProblems(normalized: unknown, utterance = "") {
     const matches = utterance.match(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g) ?? [];
     if (new Set(matches.map(m => m.toLowerCase())).size > 1)
       return [{field:"member.email",code:"ambiguous_identifier"}];
-    if (matches.length && matches[0].toLowerCase() !== p.member.email.toLowerCase())
+    if (matches[0] && matches[0].toLowerCase() !== p.member.email.toLowerCase())
       return [{field:"member.email",code:"literal_transcript_mismatch"}];
   }
   if (p.member.dni_number) {

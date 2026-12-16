@@ -477,23 +477,7 @@ function ProductosPage() {
 
   useVoiceToolPort("products.page", {
     refresh:load,
-    ready: () => !loading,
-    stageStock: (name, delta) => {
-      // Only a preview: never run the inventory RPC from this port.
-      const target = name.toLowerCase().normalize("NFD")
-        .replace(/[\u0300-\u036f]/g, "").trim();
-      const matches = voiceStockCandidates(prods, target,
-        (value) => value.toLowerCase().normalize("NFD")
-          .replace(/[\u0300-\u036f]/g, "").trim());
-      const amount = Number(delta);
-      if (!matches.length || !Number.isFinite(amount) || !amount ||
-          Math.abs(amount) > 1_000_000) return false;
-      if (matches.length === 1 && Number(matches[0].stock) + amount < 0)
-        return false;
-      setTab("stock");
-      setStockCommand({ text: name + " " + (amount > 0 ? "+" : "-") + " " + Math.abs(amount), at: Date.now() });
-      return true;
-    },
+    ready: () => !authLoading && !loading && !catalogError && loadedScope === catalogScope,
     open: (target, query) => {
       if (target === "product_create") setTab("nuevo");
       else if (target === "categories") setTab("categoria");
@@ -830,6 +814,43 @@ function Stock({
     return map;
   }, [prods, filter, q]);
 
+  // The actual stock list owns the filter and confirmation panel. A parsed
+  // delta must not be reinterpreted as a second free-text voice command.
+  useVoiceToolPort("stock.list", {
+    snapshot: () => ({
+      query: search,
+      filter,
+      preview: pendingChoice ? "multiple" : pendingAdj ? "prepared" : "",
+    }),
+    search: (query) => {
+      const term = norm(query);
+      if (!term) return "not_found";
+      setFilter("all");
+      setSearch(query);
+      const count = prods.filter((product) => norm(product.name).includes(term)).length;
+      return count === 0 ? "not_found" : count === 1 ? "opened" : "multiple";
+    },
+    stageStock: (name, change) => {
+      if (!permitted || pendingChoice || pendingAdj) return false;
+      const delta = Number(change);
+      if (!Number.isFinite(delta) || !delta || Math.abs(delta) > 1_000_000) return false;
+      const candidates = voiceStockCandidates(prods, norm(name), norm);
+      const raw = name + " " + (delta > 0 ? "+" : "") + change.replace(/^\+/, "");
+      if (candidates.length > 1) {
+        setPendingChoice({ delta, raw, candidates: candidates.slice(0, 12) });
+        return "multiple";
+      }
+      const prod = candidates[0];
+      if (!prod) return false;
+      const category = cats.find((item) => item.id === prod.category_id);
+      if (!category || (category.unit_type === "unit" && !Number.isInteger(delta))) return false;
+      const newStock = Math.round((Number(prod.stock) + delta) * 100) / 100;
+      if (!Number.isFinite(newStock) || newStock < 0) return false;
+      setPendingAdj({ prod, delta, newStock, raw });
+      return true;
+    },
+  });
+
   if (cats.length === 0)
     return (
       <div className="bg-card/60 border border-neon/20 rounded-2xl p-8 text-center">
@@ -858,6 +879,9 @@ function Stock({
 
   function choosePendingProduct(prod: Product) {
     if (!pendingChoice) return;
+    const category = cats.find((item) => item.id === prod.category_id);
+    if (!category || (category.unit_type === "unit" && !Number.isInteger(pendingChoice.delta)))
+      return toast.error("Comprueba la categoría y las unidades del producto.");
     const newStock = Math.round((Number(prod.stock) + pendingChoice.delta) * 100) / 100;
     if (newStock < 0) {
       toast.error(`Stock insuficiente (${prod.stock})`);
