@@ -1,3 +1,4 @@
+import { documentCheck } from "./document-check.ts";
 import { z } from "zod";
 import { voiceDestinationNames } from "../voice/destinations.ts";
 import type { AccountAccess } from "../access-context.ts";
@@ -38,7 +39,7 @@ export const sessionTools = [
   ),
   tool(
     "snoop_workspace",
-    "Read the actual mounted form on 'what is still missing?' (form_status). Only ask for missing required fields, never infer them. choose_member selects an explicit 1-based position from the last visible search results. selected_member resolves the visible member card to a fresh reference for snoop_inspect. Never guess which result.",
+    "Read the actual mounted form on 'what is still missing?' (form_status). Only ask for missing required fields, never infer them. choose_member selects an explicit 1-based position from the last visible search results. selected_member resolves the visible member card to a fresh reference for snoop_inspect. Never guess which result. If document_check is duplicate or forbidden, stop and ask for manual review. Never read or request the ID aloud. no_match does not validate identity.",
     {
       operation: { type: "string", enum: mode.options },
       position: { type: "integer", minimum: 1, maximum: 7 },
@@ -108,6 +109,7 @@ export const formState = z
     editable: labels,
     filled: labels,
     missing: labels,
+    document_check: documentCheck.optional(),
   })
   .strict();
 export const workspaceReply = z

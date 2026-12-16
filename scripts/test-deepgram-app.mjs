@@ -376,6 +376,13 @@ for (const [label, engine, device] of [
         });
       }
       if (u.origin === api.origin) {
+        if (gervisDrafts && req.method() === "POST" && u.pathname === "/rest/v1/rpc/snoop_member_import") {
+          const payload = req.postDataJSON();
+          assert.deepEqual(payload, { p_action:"check", p_club:club, p_request:null, p_rows:[payload.p_rows[0]] });
+          assert.equal(u.search, "");
+          assert(["12345678Z", "00000000T"].includes(payload.p_rows[0]));
+          return json(payload.p_rows[0] === "12345678Z" ? payload.p_rows : []);
+        }
         let data = [];
         if (
           req.method() !== "GET" &&
@@ -1286,7 +1293,9 @@ for (const [label, engine, device] of [
       await assertApplied(draft({ phone: "+34000000000" }), ["phone"]);
       await assertApplied(draft({ dni_number: "12345678Z" }), ["dni_number"]);
       await assertApplied(draft({ email: "ana.prueba@example.test" }), ["email"]);
-      await assertApplied(semantic("snoop_correct_email_dot", {}), ["email"]);
+      const correction = "Leva il punto tra Ana e Prueba";
+      await assertApplied(semantic("snoop_correct_email_dot", {}, correction), ["email"]);
+      await panel.getByTestId("gervis-last-heard").filter({hasText:correction}).waitFor();
       assert.equal(await page.getByLabel("Nombre *", { exact: true }).inputValue(), "Ana");
       assert.equal(await page.getByLabel("Apellidos *", { exact: true }).inputValue(), "Prueba");
       assert.equal(
@@ -1305,6 +1314,7 @@ for (const [label, engine, device] of [
         await page.getByLabel("Email", { exact: true }).inputValue(),
         "anaprueba@example.test",
       );
+      await page.locator('[data-voice-document="duplicate"]').waitFor();
       await capture("member", "Bozza aggiornata");
       const ask = (name, args, utterance) =>
         gateway.turn(page, { id: "action-" + crypto.randomUUID(), name, args, utterance });
@@ -1318,6 +1328,14 @@ for (const [label, engine, device] of [
       assert(!fields.missing.includes("phone"));
       assert(!fields.visible.includes("postal_code"));
       assert.doesNotMatch(JSON.stringify(fields), /@|Prueba|12345678Z/);
+      assert.equal(fields.document_check, "duplicate");
+      await assertApplied(draft({ dni_number: "00000000T" }), ["dni_number"]);
+      await page.locator('[data-voice-document="no_match"]').waitFor();
+      const resolved = await ask("snoop_workspace", {operation:"form_status"}, "E adesso?");
+      assert.equal(resolved.document_check, "no_match");
+      assert.doesNotMatch(JSON.stringify(resolved), /@|Prueba|12345678Z|00000000T/);
+      assert.equal(await page.getByLabel("Número de DNI / NIE *", { exact: true }).inputValue(), "00000000T");
+      assert.equal(await page.getByLabel("Apellidos *", { exact: true }).inputValue(), "Prueba");
       if (handoff) {
         const original = await page
           .locator("input[data-voice-field]")

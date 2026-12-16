@@ -35,7 +35,8 @@ export function summarizeForm(screen: VoiceDestination, port: VoicePort) {
     if (done) filled.push(name);
     else missing.push(name);
   }
-  return formState.parse({ screen, visible, editable, filled, missing });
+  const check = screen === "member_create" && visible.includes("dni_number") ? port.documentCheck?.() : undefined;
+  return formState.parse({ screen, visible, editable, filled, missing, ...(check ? {document_check:check} : {}) });
 }
 export async function handleWorkspaceRequest(
   message: z.infer<typeof workspaceRequest>,

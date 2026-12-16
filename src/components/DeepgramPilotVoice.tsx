@@ -170,7 +170,7 @@ export function DeepgramPilotVoice({
   const [lines, setLines] = useState<Entry[]>([]);
   const [gervisSession, setGervisSession] = useState(requireGervis);
   // Already-received session transcript only. No new storage or telemetry.
-  const lastHeard = [...lines].reverse().find((line) => line.role === "user");
+  const lastHeard = [...lines].reverse().find((line) => line.role === "user" && line.content.trim());
 
   const [citations, setCitations] = useState<{ name: string; sources: string[] } | null>(null);
   const [verifiedCount, setVerifiedCount] = useState<number | null>(null);

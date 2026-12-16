@@ -1,3 +1,4 @@
+import { documentNotice, useVoiceDocumentCheck } from "@/hooks/useVoiceDocumentCheck";
 import {revealVoiceFields} from "@/lib/voice/reveal";
 import { memberCreationKeys, memberCreationPatch } from "@/lib/voice/member-creation-fields";
 import { useVoiceToolPort } from "@/hooks/useVoiceToolPort";
@@ -158,6 +159,15 @@ function NewSocio() {
     fieldConfigReady = useRef(false);
   const formRef = useRef(form);
   formRef.current = form;
+  const [voiceDocument, setVoiceDocument] = useState(false);
+  const checkDocument = voiceDocument && fieldCfg.dni_number.visible && !liveAuth.accessError &&
+    liveAuth.can("manage_members") && liveAuth.user?.id === routeContext.user.id &&
+    liveAuth.access.clubId === routeContext.access.clubId;
+  const documentStatus = useVoiceDocumentCheck(
+    checkDocument ? routeContext.user.id : "",
+    checkDocument ? routeContext.access.clubId ?? "" : "",
+    checkDocument ? form.dni_number : "",
+  );
   const voiceInitial = useRef(form);
   const conversation = useRef<ConversationState | null>(null);
   const aiStatus = useServerFn(getAdministrativeAiStatus);
@@ -464,6 +474,8 @@ function NewSocio() {
   async function submit(confirmedCents?: number) {
     setRegistrationError("");
     if (!fieldConfigReady.current || !plansReady.current) return failRegistration("Esperando las condiciones de inscripción del club.");
+    if (documentStatus === "duplicate" || documentStatus === "checking" || documentStatus === "forbidden")
+      return failRegistration(documentNotice[documentStatus]);
     if (!ocrReviewed) return failRegistration("Comprueba y confirma los datos del documento antes de guardar.");
     if (savingRef.current || !navigator.onLine)
       return failRegistration("Espera a que termine el envío y comprueba la conexión.");
@@ -586,6 +598,7 @@ function NewSocio() {
   }
 
   useVoiceToolPort("member.form", {
+    documentCheck: () => documentStatus,
     manualChecks:()=>{
       const checks:Record<string,boolean>={}
       if(fieldCfg.avalador.visible&&(fieldCfg.avalador.required||form.avalador_member_number||form.avalador_first_name||form.avalador_last_name)) checks.avalador=!!avaladorResolved
@@ -631,6 +644,7 @@ function NewSocio() {
         invalidateAvalador();
         setAvaladorMode(patch.avalador_member_number!==undefined?"numero":"nombre");
       }
+      if (values.dni_number) setVoiceDocument(true);
       setForm(previous => ({...previous, ...values}));
     },
   });
@@ -779,6 +793,13 @@ function NewSocio() {
                 onChange={(v) => set("dni_number", v.toUpperCase())}
                 placeholder="12345678A"
               />
+            )}
+            {documentStatus && (
+              <p role={documentStatus === "duplicate" || documentStatus === "forbidden" ? "alert" : "status"}
+                data-voice-document={documentStatus}
+                className={"col-span-full text-sm " + (documentStatus === "duplicate" || documentStatus === "forbidden" ? "text-destructive" : "text-muted-foreground")}>
+                {documentNotice[documentStatus]}
+              </p>
             )}
             {fieldCfg.address.visible && (
               <Inp

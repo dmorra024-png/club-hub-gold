@@ -10,6 +10,10 @@ const compiled = process.argv.includes("--compiled");
 const closeRetryOnly = process.argv.includes("--close-retry");
 const noThinking = process.argv.includes("--no-thinking");
 const gervisMode = process.argv.includes("--gervis");
+const measureSession = process.argv.includes("--measure-session");
+const measureIdle = process.argv.includes("--measure-idle");
+if ((measureSession || measureIdle) && (!gervisMode || measureSession && (measureIdle || closeRetryOnly || noThinking)))
+  throw Error("Use --gervis with either --measure-session alone or --measure-idle [--close-retry]");
 const conversationTurns = gervisMode || noThinking ? 20 : closeRetryOnly ? 2 : 8;
 const require = createRequire(import.meta.url),
   { Miniflare, convertV4MiniflareOptions } = require(
@@ -56,12 +60,13 @@ const bindings = {
   SUPABASE_SERVICE_ROLE_KEY: "sb_secret_synthetic-meter",
   SNOOP_RESOURCE_NAMESPACE: "snoop-pilot",
 };
-const fake = `let providerCalls=0,authCalls=0,forbiddenCalls=0,tools=0,closeAttempts=0;const closeDurations=[],cashResponses=[],tables=[];let executionWrites=0,lastExpenseReference,lastCategoryReference,lastProductReference;const executionRecords=new Map();export default{async fetch(req,env){const u=new URL(req.url),token=req.headers.get('Authorization')||'';
- if(u.hostname==='metrics.invalid')return Response.json({providerCalls,authCalls,forbiddenCalls,tools,closeAttempts,closeDurations,cashResponses,tables,executionWrites});
+const fake = `let providerCalls=0,authCalls=0,forbiddenCalls=0,tools=0,closeAttempts=0;const meterLog=[],closeDurations=[],cashResponses=[],tables=[];let executionWrites=0,lastExpenseReference,lastCategoryReference,lastProductReference;const executionRecords=new Map();export default{async fetch(req,env){const u=new URL(req.url),token=req.headers.get('Authorization')||'';
+ if(u.hostname==='metrics.invalid')return Response.json({meterLog,providerCalls,authCalls,forbiddenCalls,tools,closeAttempts,closeDurations,cashResponses,tables,executionWrites});
  if(u.hostname==='bnwanxbmprbymbutoths.supabase.co'){
   if(u.pathname==='/rest/v1/rpc/snoop_voice_usage'){
    if(req.headers.get('apikey')!=='sb_secret_synthetic-meter'||req.method!=='POST')throw Error('Meter credential scope');
    const p=await req.json();if(p.p_actor!=='${uid}'||p.p_club!=='${club}')throw Error('Meter identity');
+   meterLog.push([p.p_operation,p.p_sequence,p.p_connected_ms]);
    if(p.p_operation==='close'){closeAttempts++;closeDurations.push(p.p_connected_ms);if(closeAttempts===1)return Response.json({message:'synthetic transient close failure'},{status:503});}
    return Response.json({session:p.p_id,sequence:p.p_sequence,state:p.p_operation==='close'?'closed':'active',leaseUntil:new Date(Date.now()+30000).toISOString(),reservedSeconds:30*(p.p_sequence+1),remainingSeconds:3500,monthlySeconds:3600,connectedMs:p.p_connected_ms,estimatedMicrousd:null,billedCostVerified:false});
   }
@@ -384,7 +389,8 @@ try {
   concurrent.ws.close();
   assert.equal((await stats()).providerCalls, 1);
   for (let turn = 0; turn < conversationTurns - 1; turn++) {
-    await new Promise((r) => setTimeout(r, closeRetryOnly || noThinking ? 20 : 14000));
+    // Nineteen full, unaccelerated 16-second gaps cross the five-minute boundary.
+    await new Promise((r) => setTimeout(r, measureSession ? 16000 : closeRetryOnly || noThinking ? 20 : 14000));
     if (gervisMode) await until(() => s.events.filter(e => e.type === "Audio").length >= turn + 1);
     assert(
       !s.events.some((e) => e.type === "AppClosed"),
@@ -445,8 +451,15 @@ try {
     assert.equal(s.events.filter(e=>e.type==="AppReadFailure"&&e.reason==="format").length,2);
     assert.equal((await stats()).tools,32);
     assert(!s.events.some(e=>e.type==="AppClosed"));
-    s.ws.send("STOP");
-    await until(() => s.events.some(e => e.code === "STOPPED"));
+    const lastTurnAt = performance.now();
+    if (measureIdle) {
+      await until(() => s.events.some(e => e.type === "AppClosed"), 58000);
+      assert.equal(s.events.find(e => e.type === "AppClosed")?.code, "IDLE_PAUSED");
+      assert(performance.now()-lastTurnAt >= 44000, "premature idle pause");
+    } else {
+      s.ws.send("STOP");
+      await until(() => s.events.some(e => e.code === "STOPPED"));
+    }
     s.ws.close();
     const end = Date.now() + 5000;
     while ((await stats()).closeAttempts < 2 && Date.now() < end)
@@ -456,6 +469,14 @@ try {
     assert.equal(metrics.closeDurations.length,2);
     assert.equal(metrics.closeDurations[0],metrics.closeDurations[1]);
     assert(metrics.closeDurations[0]>0 && Number.isSafeInteger(metrics.closeDurations[0]));
+    if (measureSession || measureIdle) {
+      const extensions = metrics.meterLog.filter(([operation]) => operation === "extend");
+      assert.equal(metrics.meterLog.filter(([operation]) => operation === "start").length, 1);
+      assert(extensions.length >= (measureSession ? 10 : 1));
+      assert.deepEqual(extensions.map(([,sequence])=>sequence),extensions.map((_,i)=>i+1));
+      assert(metrics.closeDurations[0] > (measureSession ? 300000 : 45000));
+      console.log("Synthetic meter operations",JSON.stringify(metrics.meterLog));
+    }
     console.log("Synthetic GERVIS meter connected milliseconds (no Deepgram billing)",metrics.closeDurations[0]);
     assert.equal(metrics.providerCalls, 1);
     assert.equal(metrics.forbiddenCalls, 0);
