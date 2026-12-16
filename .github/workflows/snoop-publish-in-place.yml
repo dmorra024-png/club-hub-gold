@@ -1,0 +1,93 @@
+name: Activate verified SNOOP versions on existing domains
+on:
+  push:
+    branches: [integration/snoop-preserve-20261216-f0f500b]
+    paths: [.github/workflows/snoop-publish-in-place.yml]
+permissions:
+  contents: read
+jobs:
+  verify:
+    if: github.repository == 'dmorra024-png/club-hub-gold'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: snoop-pilot
+    concurrency: snoop-pilot-deploy
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - name: Activate verified SNOOP versions on existing domains
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.SNOOP_CLOUDFLARE_API_TOKEN }}
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          const targets=[
+           ['snoop-pilot','58a08371-a2a3-4d9c-a9b2-b0b55fb21b13','95d1fc9c-097a-40cf-8a4d-0ff158be03df'],
+           ['snoop-socio-pilot','d61edeae-c812-4737-b34c-0ba505e28aab','f5192aba-fff1-4ac8-9d22-933aacb69fd3']
+          ];
+          async function cf(name,path,body){
+           const res=await fetch('https://api.cloudflare.com/client/v4/accounts/0cc8106f8820d22996af3aed9e081e93/workers/scripts/'+name+'/'+path,
+           {headers:{authorization:'Bearer '+process.env.CLOUDFLARE_API_TOKEN,'content-type':'application/json'},method:body?'POST':'GET',body:body?JSON.stringify(body):undefined,redirect:'error',signal:AbortSignal.timeout(20000)});
+           assert.ok(res.ok,name+' '+path+' '+res.status);
+           const reply=await res.json();assert.ok(reply.success);return reply.result;
+          }
+          async function live(name){
+           const d=(await cf(name,'deployments')).deployments[0];
+           assert.equal(d.versions.length,1);assert.equal(d.versions[0].percentage,100);
+           return d.versions[0].version_id;
+          }
+          for(const [name,old,next] of targets){
+           assert.equal(await live(name),old);
+           const a=(await cf(name,'versions/'+old)).resources.bindings;
+           const b=(await cf(name,'versions/'+next)).resources.bindings;
+           const selected=k=>b.find(x=>x.name===k);
+           const missing=a.filter(x=>!b.some(y=>y.name===x.name&&y.type===x.type)).map(x=>x.name);
+           const changes=a.filter(x=>x.type==='plain_text'&&selected(x.name)?.text!==x.text).map(x=>x.name);
+           console.log('Version inventory',name,'missing',missing.join(','),'settings changed',changes.join(','));
+           assert.equal(missing.length,0);
+           assert.ok(changes.every(k=>['GERVIS_SNOOP_EXPERIMENTAL','GERVIS_LEARNING_ENABLED','SNOOP_GERVIS_ORIGIN'].includes(k)));
+           const origin='https://'+name+'.dmorra024.workers.dev';
+           const admin=name==='snoop-pilot';
+           if(admin){
+            assert.ok(selected('SNOOP_GERVIS_ORIGIN')?.text===origin,'GERVIS origin mismatch');
+            assert.ok(selected('GERVIS_SNOOP_EXPERIMENTAL')?.text==='true','GERVIS flag mismatch');
+            for(const key of ['DEEPGRAM_API_KEY','SNOOP_DEEPGRAM_PILOT_USER_ID','SNOOP_DEEPGRAM_PILOT_CLUB_ID','SUPABASE_SERVICE_ROLE_KEY']) assert.ok(selected(key),key);
+            console.log('Voice switch',selected('SNOOP_DEEPGRAM_PILOT_ENABLED')?.text==='true'?'on':selected('SNOOP_DEEPGRAM_PILOT_ENABLED')?.type);
+           }
+           assert.ok(selected(admin?'SUPABASE_URL':'SOCIO_SUPABASE_URL')?.text==='https://bnwanxbmprbymbutoths.supabase.co','Project mismatch');
+           assert.ok(selected('SOCIO_QR_SIGNING_KEY_BASE64')?.type==='secret_text');
+           assert.ok(selected('ASSETS'));
+           assert.ok(selected(admin?'SUPABASE_PUBLISHABLE_KEY':'SOCIO_SUPABASE_PUBLISHABLE_KEY'));
+           if (!admin) assert.ok(selected('SOCIO_ORIGIN')?.text===origin);
+           if(admin) assert.ok(selected('SNOOP_DEEPGRAM_PILOT_ENABLED')?.text==='true');
+           console.log('Verified',name,old,next);
+          }
+          
+          async function promote([name,old,next]){
+           const active=await live(name);
+           if(active===next) return;
+           assert.equal(active,old);
+           const result=await cf(name,'deployments',{strategy:'percentage',versions:[{version_id:next,percentage:100}],annotations:{'workers/message':'SNOOP integrated 3f43713 - existing installation'}});
+           console.log('Updated',name,result.id);
+           for(let i=0;i<8;i++){
+             await new Promise(resolve=>setTimeout(resolve,1500));
+             if(await live(name)===next) return;
+           }
+           throw Error('Verify deployment state '+name);
+          }
+          async function smoke(){
+           for (const [url,states] of [['https://snoop-pilot.dmorra024.workers.dev/auth',[200]],['https://snoop-socio-pilot.dmorra024.workers.dev/',[200]],['https://snoop-socio-pilot.dmorra024.workers.dev/api/socio/me',[401,403]]]){
+            const res=await fetch(url,{signal:AbortSignal.timeout(15000),redirect:'manual',headers:{'cache-control':'no-cache'}});
+            console.log(url,res.status);
+            assert.ok(states.includes(res.status));
+            if(res.status===200)assert.match(await res.text(),/snoop/i);
+           }
+          }
+          
+          
+          for(const item of targets) await promote(item);
+          await smoke();
+          for(const [name,,next] of targets) assert.equal(await live(name),next);
+          console.log("Both current SNOOP origins verified");
+          NODE
