@@ -287,29 +287,43 @@ test("email suppression consumes the link atomically, is restricted and preserve
   );
 });
 
-test("Socio invitation binds verified identity to the right club and cannot be replayed",async()=>{
- const email="invitee@example.test", id=uid(915);
- await db.query("insert into auth.users(id,email) values($1,$2),($3,'other-account@example.test')",[uid(916),email,uid(917)]);
- await db.query("insert into members(id,club_id,first_name,last_name,email,birth_date,dni_number,expires_at,dni_photo_path,signature_path,contract_signed_at,contract_version) values($1,$2,'Invitada','Prueba',$3,'1990-04-04','CLAIM1','2099-12-30','doc','sig',now(),'test')",[id,club,email]);
- const issue=(code,user=1)=>call(user,"socio_issue_member_claim_from_auth($1,$2,$3)",[club,id,code]);
- const verify=(code,user=916)=>call(user,"socio_claim_verified_invitation($1)",[code]);
- await assert.rejects(issue("034512",2),{code:"42501"});
- await assert.rejects(issue("034512",4),{code:"42501"});
- assert.equal(await issue("034512"),true);
- assert.equal(await verify("034512"),false);
- await db.exec("update auth.users set email_confirmed_at=now()");
- assert.equal(await verify("034512",917),false);
- assert.equal(await verify("034512",1),false);
- assert.equal(await verify("000000"),false);
- await db.exec("update snoop_private.socio_invitations set issued_at=now()-interval '11 minutes'");
- assert.equal(await verify("034512"),false);
- assert.equal(await issue("123456"),true);
- assert.equal(await issue("654321"),true);
- assert.equal(await verify("123456"),false);
- assert.equal(await verify("654321"),true);
- assert.equal(await verify("654321"),false);
- assert.equal((await actor(916,"select * from socio_member_cards where member_id=$1",[id])).length,1);
- assert.deepEqual(await actor(917,"select * from socio_member_cards where member_id=$1",[id]),[]);
- await db.query("update socio_member_cards set revoked_at=now() where member_id=$1",[id]);
- assert.equal(await issue("000001"),false);
+test("Socio invitation binds verified identity to the right club and cannot be replayed", async () => {
+  const email = "invitee@example.test",
+    id = uid(915);
+  await db.query(
+    "insert into auth.users(id,email) values($1,$2),($3,'other-account@example.test')",
+    [uid(916), email, uid(917)],
+  );
+  await db.query(
+    "insert into members(id,club_id,first_name,last_name,email,birth_date,dni_number,expires_at,dni_photo_path,signature_path,contract_signed_at,contract_version) values($1,$2,'Invitada','Prueba',$3,'1990-04-04','CLAIM1','2099-12-30','doc','sig',now(),'test')",
+    [id, club, email],
+  );
+  const issue = (code, user = 1) =>
+    call(user, "socio_issue_member_claim_from_auth($1,$2,$3)", [club, id, code]);
+  const verify = (code, user = 916) => call(user, "socio_claim_verified_invitation($1)", [code]);
+  await assert.rejects(issue("034512", 2), { code: "42501" });
+  await assert.rejects(issue("034512", 4), { code: "42501" });
+  assert.equal(await issue("034512"), true);
+  assert.equal(await verify("034512"), false);
+  await db.exec("update auth.users set email_confirmed_at=now()");
+  assert.equal(await verify("034512", 917), false);
+  assert.equal(await verify("034512", 1), false);
+  assert.equal(await verify("000000"), false);
+  await db.exec("update snoop_private.socio_invitations set issued_at=now()-interval '11 minutes'");
+  assert.equal(await verify("034512"), false);
+  assert.equal(await issue("123456"), true);
+  assert.equal(await issue("654321"), true);
+  assert.equal(await verify("123456"), false);
+  assert.equal(await verify("654321"), true);
+  assert.equal(await verify("654321"), false);
+  assert.equal(
+    (await actor(916, "select * from socio_member_cards where member_id=$1", [id])).length,
+    1,
+  );
+  assert.deepEqual(
+    await actor(917, "select * from socio_member_cards where member_id=$1", [id]),
+    [],
+  );
+  await db.query("update socio_member_cards set revoked_at=now() where member_id=$1", [id]);
+  assert.equal(await issue("000001"), false);
 });

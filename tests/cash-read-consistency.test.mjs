@@ -158,3 +158,63 @@ test("cancelled receipts stay in their original drawer until an actual cash refu
     );
   }
 });
+
+test("only missing receipt snapshot columns permit a legacy read and scope cannot change", async () => {
+  const { start, end } = clubDayRange(day);
+  for (const code of ["42501", "503", "42703", "PGRST204"]) {
+    const calls = [];
+    const client = {
+      from(table) {
+        const filters = [];
+        const q = {
+          select(fields) {
+            calls.push({ table, fields, filters });
+            return q;
+          },
+          eq(key, value) {
+            filters.push([key, value]);
+            return q;
+          },
+          gte(key, value) {
+            filters.push([key, value]);
+            return q;
+          },
+          lt(key, value) {
+            filters.push([key, value]);
+            return q;
+          },
+          order() {
+            return q;
+          },
+          range() {
+            return q;
+          },
+          then(resolve) {
+            resolve(
+              table !== "orders" && calls.length === 2
+                ? { error: { code, message: 'column "session_captured" does not exist' } }
+                : { data: [], error: null },
+            );
+          },
+        };
+        return q;
+      },
+    };
+    const result = readCashLedger(
+      client,
+      { userId: actor, clubId: club, admin: false },
+      start,
+      end,
+    );
+    if (["42501", "503"].includes(code)) {
+      await assert.rejects(result, /No se pudo cargar/);
+      assert.equal(calls.length, 2);
+    } else {
+      assert.deepEqual((await result).fees, []);
+      assert.equal(calls.length, 3);
+      assert.deepEqual(calls[2].filters, calls[1].filters);
+      assert.ok(calls[2].filters.some(([k, v]) => k === "recorded_by" && v === actor));
+      assert.ok(calls[2].filters.some(([k, v]) => k === "club_id" && v === club));
+    }
+  }
+});

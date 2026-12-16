@@ -35,8 +35,14 @@ export function cashRange(start: string, end: string) {
   if (until <= from) throw new Error("Periodo de caja no válido");
   return { from, until };
 }
+class MissingReceiptSession extends Error {}
 export async function cashRows(query: any) {
   const { data, error } = await query;
+  if (
+    ["42703", "PGRST204"].includes(error?.code) &&
+    /\b(cash_session_id|session_captured)\b/.test(error?.message ?? "")
+  )
+    throw new MissingReceiptSession("No se pudo cargar la caja");
   if (error || !Array.isArray(data)) throw new Error("No se pudo cargar la caja");
   return data;
 }
@@ -73,17 +79,25 @@ export async function readCashLedger(
     if (!includeCancelled) q = q.eq("status", "completed");
     return own(q, "created_by");
   });
-  const fees = await cashPages(() =>
-    own(
-      client
-        .from("membership_receipts")
-        .select("id,amount_cents,recorded_by,recorded_at,payment_method,cash_session_id,session_captured")
-        .eq("club_id", scope.clubId)
-        .gte("recorded_at", start)
-        .lt("recorded_at", end),
-      "recorded_by",
-    ),
-  );
+  const legacyFields = "id,amount_cents,recorded_by,recorded_at,payment_method";
+  const receipts = (fields: string) =>
+    cashPages(() =>
+      own(
+        client
+          .from("membership_receipts")
+          .select(fields)
+          .eq("club_id", scope.clubId)
+          .gte("recorded_at", start)
+          .lt("recorded_at", end),
+        "recorded_by",
+      ),
+    );
+  // Only pre-migration databases have no drawer snapshot. Keep the same club,
+  // user, dates and paging for them. Never retry a denial or a transport error.
+  const fees = await receipts(legacyFields + ",cash_session_id,session_captured").catch((error) => {
+    if (!(error instanceof MissingReceiptSession)) throw error;
+    return receipts(legacyFields);
+  });
   if (
     orders.some(
       (o) => typeof o.status !== "string" || (!includeCancelled && o.status !== "completed"),
