@@ -1,7 +1,7 @@
 {
-  "engine": "PostgreSQL 17.11",
+  "engine": "PostgreSQL 17.12",
   "sessions": 7,
-  "lockWaitersObserved": 3,
+  "lockWaitersObserved": 5,
   "synthetic": true,
   "network": "none",
   "productionDatabase": false,

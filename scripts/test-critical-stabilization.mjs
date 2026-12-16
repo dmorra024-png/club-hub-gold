@@ -274,14 +274,19 @@ for (const [label, engine, device] of [
         data = data[0] ?? null;
       return route.fulfill({ status, headers, contentType: "application/json", body: JSON.stringify(data) });
     });
-    const page = await context.newPage();
-    page.setDefaultTimeout(15000);
+    let page;
     const errors = [];
-    page.on("pageerror", (e) => errors.push(page.url()+" — "+e.message));
     // A render can finish before the access and theme requests it caused.
     // Wait for this document before replacing it or changing its role.
     const visit = async path => {
-      await page.waitForLoadState("networkidle");
+      if (page) {
+        await page.waitForLoadState("networkidle");
+        await page.close();
+      }
+      const documentPage = await context.newPage();
+      documentPage.setDefaultTimeout(15000);
+      documentPage.on("pageerror", (e) => errors.push(documentPage.url()+" — "+e.message));
+      page = documentPage;
       await page.goto(base + path, { waitUntil: "networkidle" });
     };
     if (!process.env.CRITICAL_CASE || process.env.CRITICAL_CASE === "reload") {
