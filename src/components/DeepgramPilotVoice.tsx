@@ -1,4 +1,18 @@
-import { AudioLines, ChevronDown, Ellipsis, Headphones, Mic, Square, X } from "lucide-react";
+import {
+  AudioLines,
+  ChevronDown,
+  Ellipsis,
+  Headphones,
+  Languages,
+  Mic,
+  Pause,
+  Square,
+  X,
+} from "lucide-react";
+import { flushSync } from "react-dom";
+import { translatorHandoff, type TranslatorPair } from "@/lib/translator/handoff";
+import { handleWorkspaceRequest } from "@/lib/gervis-snoop/workspace";
+import { useCommittedEffect } from "@/hooks/useCommittedEffect";
 import {
   voiceCopy,
   voiceField,
@@ -9,10 +23,10 @@ import {
 import "./gervis.css";
 import { pendingExecution } from "@/lib/voice/pending-execution";
 import { getClubTheme } from "@/lib/club-theme-storage";
-import { CaptureHealth, type ServerAudioHealthValue } from "@/lib/voice/audio-health";
+import { BargeIn, CaptureHealth, type ServerAudioHealthValue } from "@/lib/voice/audio-health";
 import { PcmPlayback, resumePlaybackForAssistantText } from "@/lib/voice/pcm-playback";
 import { VoiceTransport } from "@/lib/voice/transport";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useNavigate, useLocation } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { supabase } from "@/integrations/supabase/client";
@@ -36,6 +50,8 @@ type AudioState = {
   sink: GainNode;
   speaker: PcmPlayback;
   ready: boolean;
+  gervis: boolean;
+  openTranslator?: (pair: TranslatorPair, id?: string) => void;
   captureHealth: CaptureHealth;
   serverHealth: ServerAudioHealthValue | null;
   healthTimer?: ReturnType<typeof setInterval>;
@@ -69,8 +85,15 @@ export function DeepgramPilotVoice({
   const catalog = useServerFn(deepgramPilotCatalog);
   const audio = useRef<AudioState | null>(null);
   const activatingContext = useRef<AudioContext | null>(null);
+  const activatingStream = useRef<MediaStream | null>(null);
   const generation = useRef(0);
   const [open, setOpen] = useState(false);
+  const translator = useSyncExternalStore(
+    translatorHandoff.subscribe,
+    translatorHandoff.snapshot,
+    translatorHandoff.serverSnapshot,
+  );
+  const [paused, setPaused] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const expandedRef = useRef(false);
   expandedRef.current = expanded;
@@ -102,13 +125,26 @@ export function DeepgramPilotVoice({
   const panelRef = useRef<HTMLElement>(null);
   const [formatDiagnostic, setFormatDiagnostic] = useState<string | null>(null);
   const [language, setLanguage] = useState<VoiceLanguage>("es");
-  const t = (key: Parameters<typeof voiceCopy>[1]) => voiceCopy(language, key);
+  const languageRef = useRef<VoiceLanguage>("es");
+  const t = (key: Parameters<typeof voiceCopy>[1]) => voiceCopy(languageRef.current, key);
+  const selectLanguage = (selected: VoiceLanguage) => {
+    languageRef.current = selected;
+    setLanguage(selected);
+    try {
+      window.localStorage.setItem("snoop:voice-language", selected);
+    } catch {
+      // Private browsing may disable persistence.
+    }
+  };
   // The new-member form uses the same voice-language preference; otherwise
   // selecting Spanish here can silently leave its local dictation in Italian.
   useEffect(() => {
     try {
       const selected = window.localStorage.getItem("snoop:voice-language");
-      if (selected === "es" || selected === "it" || selected === "en") setLanguage(selected);
+      if (selected === "es" || selected === "it" || selected === "en") {
+        languageRef.current = selected;
+        setLanguage(selected);
+      }
     } catch {
       // Storage can be blocked in a private tab. Keep the current language.
     }
@@ -126,7 +162,7 @@ export function DeepgramPilotVoice({
     const state = audio.current;
     if (!state) return;
     state.speaker.interrupt();
-    setStatus("");
+    setStatus(voiceCopy(languageRef.current, "listening"));
   }, []);
 
   const stop = useCallback(
@@ -147,12 +183,15 @@ export function DeepgramPilotVoice({
       setCitations(null);
       const state = audio.current;
       const pending = activatingContext.current;
+      activatingStream.current?.getTracks().forEach((track) => track.stop());
+      activatingStream.current = null;
       activatingContext.current = null;
       if (pending && pending !== state?.ctx) void pending.close().catch(() => {});
       audio.current = null;
       if (state) {
         resumeRef.current = preserveContext ? state.transport.checkpoint : undefined;
         clearInterval(state.healthTimer);
+        state.ctx.onstatechange = null;
         state.node.port.onmessage = null;
         state.node.onprocessorerror = null;
         state.transport.stop();
@@ -169,6 +208,7 @@ export function DeepgramPilotVoice({
       }
       setResultNotice("");
       setStatus(reason);
+      setPaused(preserveContext);
       setRunning(false);
       setAudioSuspended(false);
       onPhaseChange?.("idle");
@@ -177,26 +217,32 @@ export function DeepgramPilotVoice({
   );
 
   useEffect(() => {
-    const handleToggle = () => setOpen((value) => !value);
+    const handleToggle = () => {
+      if (!translatorHandoff.snapshot()) setOpen((value) => !value);
+    };
     window.addEventListener("snoop:voice-toggle", handleToggle);
     return () => window.removeEventListener("snoop:voice-toggle", handleToggle);
   }, []);
   useEffect(() => {
-    const onHidden = () => {
-      if (document.hidden) stop(voiceCopy(language, "paused"), true);
+    const onPageHide = () => {
+      if (audio.current || starting.current) stop(voiceCopy(languageRef.current, "paused"), true);
     };
-    const onPageHide = () => stop(voiceCopy(language, "paused"), true);
+    const onHidden = () => {
+      if (document.hidden) onPageHide();
+    };
     document.addEventListener("visibilitychange", onHidden);
+    document.addEventListener("freeze", onPageHide);
     window.addEventListener("pagehide", onPageHide);
     return () => {
       document.removeEventListener("visibilitychange", onHidden);
+      document.removeEventListener("freeze", onPageHide);
       window.removeEventListener("pagehide", onPageHide);
       stop();
     };
-  }, [stop, language]);
+  }, [stop]);
   useEffect(() => {
-    if (!open && (audio.current || starting.current)) stop();
-  }, [open, stop]);
+    if (!open && (audio.current || starting.current || paused)) stop();
+  }, [open, paused, stop]);
 
   const play = useCallback((data: ArrayBuffer) => {
     const state = audio.current;
@@ -205,8 +251,17 @@ export function DeepgramPilotVoice({
   }, []);
 
   const start = async () => {
-    if (audio.current || starting.current || !consent) return;
+    if (
+      audio.current ||
+      starting.current ||
+      !consent ||
+      document.hidden ||
+      translatorHandoff.snapshot()
+    )
+      return;
     starting.current = true;
+    onPhaseChange?.("starting");
+    setPaused(false);
     setStatus(t("checking"));
     setRunning(true);
     const current = ++generation.current;
@@ -227,10 +282,15 @@ export function DeepgramPilotVoice({
       });
       ctx.onstatechange = () => {
         if (audio.current?.ctx !== ctx) return;
-        const paused = ctx?.state === "suspended" || (ctx?.state as string) === "interrupted";
+        if ((ctx?.state as string) === "interrupted" || ctx?.state === "closed") {
+          stop(t("paused"), true);
+          return;
+        }
+        const paused = ctx?.state === "suspended";
         setAudioSuspended(paused);
         audio.current?.speaker.contextChanged();
         if (paused) setStatus(t("resume"));
+        else if (audio.current?.ready) onPhaseChange?.("recording");
       };
       stream = await navigator.mediaDevices.getUserMedia({
         audio: {
@@ -241,26 +301,30 @@ export function DeepgramPilotVoice({
         },
         video: false,
       });
-      if (generation.current !== current) {
+      if (generation.current !== current || document.hidden || translatorHandoff.snapshot()) {
         stream.getTracks().forEach((track) => track.stop());
-        void ctx.close().catch(() => {});
+        if (generation.current === current) stop(t("paused"), true);
         return;
+      }
+      activatingStream.current = stream;
+      for (const track of stream.getAudioTracks()) {
+        const lost = () => {
+          if (generation.current === current) stop(t(track.muted ? "muted" : "micEnded"), true);
+        };
+        track.addEventListener("mute", lost, { once: true });
+        track.addEventListener("ended", lost, { once: true });
+        if (track.readyState !== "live" || track.muted) {
+          lost();
+          return;
+        }
       }
       setStatus(t("checking"));
       // This call also verifies current club scope and the consented vocabulary.
       const names = await catalog({ data: { consent: true } });
-      if (generation.current !== current) {
-        stream.getTracks().forEach((t) => t.stop());
-        void ctx.close().catch(() => {});
-        return;
-      }
+      if (generation.current !== current) return;
       setVerifiedCount(names.categories.length);
       const { data: auth } = await supabase.auth.getSession();
-      if (generation.current !== current) {
-        stream.getTracks().forEach((t) => t.stop());
-        void ctx.close().catch(() => {});
-        return;
-      }
+      if (generation.current !== current) return;
       if (!auth.session?.access_token) throw Error(t("expired"));
       if (![16000, 24000, 44100, 48000].includes(ctx.sampleRate)) throw Error(t("unsupported"));
       const worklet =
@@ -271,11 +335,7 @@ export function DeepgramPilotVoice({
       } finally {
         URL.revokeObjectURL(blob);
       }
-      if (generation.current !== current) {
-        stream.getTracks().forEach((track) => track.stop());
-        void ctx.close().catch(() => {});
-        return;
-      }
+      if (generation.current !== current) return;
       const source = ctx.createMediaStreamSource(stream);
       const node = new AudioWorkletNode(ctx, "snoop-app-capture");
       const sink = ctx.createGain();
@@ -306,40 +366,99 @@ export function DeepgramPilotVoice({
           else setStatus(t(notice === "empty" ? "noAudio" : notice));
         }),
         ready: false,
+        gervis: false,
         captureHealth: new CaptureHealth(),
         serverHealth: null,
       };
       audio.current = state;
+      activatingStream.current = null;
       if (activatingContext.current === ctx) activatingContext.current = null;
       state.speaker.contextChanged();
-      stream.getTracks().forEach((track) =>
-        track.addEventListener("ended", () => {
-          if (generation.current === current) stop(t("micEnded"));
-        }),
-      );
       setLines([]);
       setResultNotice("");
       setGervisSession(requireGervis);
 
       setRunning(true);
-      onPhaseChange?.("starting");
       const supportsEchoCancellation =
         stream.getAudioTracks()[0]?.getSettings?.().echoCancellation === true;
+      const bargeIn = new BargeIn(supportsEchoCancellation);
       node.port.onmessage = (event: MessageEvent<ArrayBuffer>) => {
-        if (generation.current !== current || audio.current !== state) return;
-        if (!state.captureHealth.record(event.data)) return;
-        // Native acoustic echo cancellation permits provider-side spoken interruption.
-        // On devices that do not confirm AEC support, retain the safe manual fallback.
-        if (!supportsEchoCancellation && state.ctx.currentTime < state.speaker.playUntil + 0.12)
+        if (
+          generation.current !== current ||
+          audio.current !== state ||
+          document.hidden ||
+          state.ctx.state !== "running" ||
+          translatorHandoff.snapshot()
+        )
           return;
+        if (!state.captureHealth.record(event.data)) return;
+        const decision = bargeIn.inspect(
+          event.data,
+          state.ctx.currentTime,
+          state.speaker.playUntil,
+        );
+        if (decision === "echo") return;
+        if (decision === "interrupt") interrupt();
         state.transport.capture(event.data);
       };
       let actionQueue = Promise.resolve();
       // A late receipt from an older transaction can never close this review.
       let executionId: string | null = null;
-      const receive = async (message: GatewayEvent) => {
-        if (generation.current !== current) return;
+      state.openTranslator = (pair, id) => {
+        if (generation.current !== current || audio.current !== state) return;
+        const club = accessRef.current.clubId;
+        const opened =
+          state.ready &&
+          state.gervis &&
+          !document.hidden &&
+          accessRef.current.status === "active" &&
+          accessRef.current.role === "admin" &&
+          !!club &&
+          !executionId &&
+          !applying.current &&
+          (!id || pathRef.current === utterancePath.current) &&
+          translatorHandoff.open(voiceOwner(auth.session!.user.id, club), pair, flushSync);
         try {
+          if (id) state.transport.send({ type: "AppTranslatorResult", id, opened });
+          if (!opened) setResultNotice(t(executionId ? "reviewFirst" : "unavailable"));
+        } finally {
+          // Acknowledgement and teardown run in one task. Only a separate
+          // operator gesture in the local translator can request its mic.
+          if (opened) stop(t("paused"), true);
+        }
+      };
+      const receive = async (message: GatewayEvent) => {
+        if (generation.current !== current || document.hidden || translatorHandoff.snapshot())
+          return;
+        try {
+          if (message.type === "AppWorkspace") {
+            if (!state.ready || !state.gervis) return;
+            void handleWorkspaceRequest(
+              message,
+              voiceOwner(auth.session!.user.id, accessRef.current.clubId!),
+              () =>
+                generation.current === current &&
+                audio.current === state &&
+                state.ready &&
+                !document.hidden,
+              (result) => state.transport.send(result),
+            ).catch(() => {
+              if (generation.current === current) setResultNotice(t("unavailable"));
+            });
+            return;
+          }
+          if (message.type === "AppTranslator") {
+            state.openTranslator?.({ source: message.source, target: message.target }, message.id);
+            return;
+          }
+          if (message.type === "AppLanguage") {
+            if (state.ready && state.gervis) {
+              selectLanguage(message.language);
+              setResultNotice("");
+              setStatus(t("listening"));
+            }
+            return;
+          }
           if (message.type === "AppPrivateRecords" && Array.isArray(message.rows)) {
             setPrivateRecords(message.rows.slice(0, 6));
             if (message.gervis !== true) setExpanded(true);
@@ -359,7 +478,7 @@ export function DeepgramPilotVoice({
                 message.summary?.enabled &&
                   typeof message.summary.balanceCents === "number" &&
                   Number.isSafeInteger(message.summary.balanceCents)
-                  ? `${t("balance")} · ${new Intl.NumberFormat(language, { style: "currency", currency: "EUR" }).format(message.summary.balanceCents / 100)}`
+                  ? `${t("balance")} · ${new Intl.NumberFormat(languageRef.current, { style: "currency", currency: "EUR" }).format(message.summary.balanceCents / 100)}`
                   : t("walletOff"),
               );
             else if (
@@ -368,7 +487,7 @@ export function DeepgramPilotVoice({
               Number.isSafeInteger(message.summary.recordedCents)
             )
               setResultNotice(
-                `${t("income")} · ${new Intl.NumberFormat(language, { style: "currency", currency: "EUR" }).format(message.summary.recordedCents / 100)}`,
+                `${t("income")} · ${new Intl.NumberFormat(languageRef.current, { style: "currency", currency: "EUR" }).format(message.summary.recordedCents / 100)}`,
               );
             else
               setResultNotice(
@@ -391,7 +510,7 @@ export function DeepgramPilotVoice({
               port.open?.("history");
             }
           } else if (message.type === "AppExecutionRejected") {
-            const notice = voiceRejection(language, message.code);
+            const notice = voiceRejection(languageRef.current, message.code);
             setResultNotice(notice);
             setExecution((current) => (current ? { ...current, busy: false, notice } : null));
           } else if (message.type === "AppExecutionPrepared") {
@@ -523,6 +642,7 @@ export function DeepgramPilotVoice({
               return;
             }
             state.ready = true;
+            state.gervis = message.gervis === true;
             setGervisSession(message.gervis === true);
             const oldRequest = pendingExecution(
               window.sessionStorage,
@@ -642,8 +762,10 @@ export function DeepgramPilotVoice({
                 },
                 last: voiceValues.current,
                 reportDay: message.cashDay,
+                operatorWords: message.correctionText,
                 verifyNavigation: message.gervis === true,
               });
+              if (generation.current !== current) return;
               if (message.shortcut === true && message.id)
                 state.transport.send({
                   type: "AppShortcutResult",
@@ -690,6 +812,7 @@ export function DeepgramPilotVoice({
                           : t("draft"),
               );
             } catch (error) {
+              if (generation.current !== current) return;
               const reason = error instanceof Error ? error.message : "";
               const reference =
                 reason === "SNOOP_PRODUCT_NOT_FOUND" && message.gervis === true
@@ -775,7 +898,7 @@ export function DeepgramPilotVoice({
             const summary = message.summary;
             if (Number.isSafeInteger(summary?.cents)) {
               const dates = summary.day ?? [summary.from, summary.to].join(" – ");
-              const amount = new Intl.NumberFormat(language, {
+              const amount = new Intl.NumberFormat(languageRef.current, {
                 style: "currency",
                 currency: "EUR",
               }).format(summary.cents / 100);
@@ -806,14 +929,15 @@ export function DeepgramPilotVoice({
             stop(t("closed") + " · " + String(message.code || "STOP"));
           }
         } catch {
-          stop(t("invalidResponse"));
+          if (generation.current === current) stop(t("invalidResponse"));
         }
       };
       transport = new VoiceTransport({
         url: target,
         sampleRate: ctx.sampleRate,
         resume: resumeRef.current,
-        foreground: () => !document.hidden && generation.current === current,
+        foreground: () =>
+          !document.hidden && !translatorHandoff.snapshot() && generation.current === current,
         payload: async () => {
           const { data } = await supabase.auth.getSession();
           if (!data.session || data.session.user.id !== auth.session!.user.id)
@@ -824,7 +948,7 @@ export function DeepgramPilotVoice({
             consent: true,
             synthetic: true,
             ...(requireGervis ? { engine: "gervis" } : {}),
-            language,
+            language: languageRef.current,
             sampleRate: state.ctx.sampleRate,
           };
         },
@@ -835,15 +959,18 @@ export function DeepgramPilotVoice({
             setResultNotice(t("invalidResponse"));
             return;
           }
-          if (event.data.type === "AppProposal")
+          if (event.data.type === "AppProposal" || event.data.type === "AppTranslator")
             actionQueue = actionQueue
               .then(() => receive(event.data))
-              .catch(() => stop(t("interrupted")));
+              .catch(() => {
+                if (generation.current === current) stop(t("interrupted"));
+              });
           else void receive(event.data);
         },
         phase: (phase) => {
           if (generation.current !== current) return;
           if (phase === "paused" || phase === "reconnecting") {
+            state.ready = false;
             setResultNotice("");
             setExecution((current) =>
               current ? { ...current, busy: false, uncertain: true } : null,
@@ -858,7 +985,11 @@ export function DeepgramPilotVoice({
             setStatus(t("reconnecting"));
           }
         },
-        fatal: (code) => stop("SNOOP: " + code),
+        fatal: (code) => {
+          if (generation.current !== current) return;
+          if (code === "GERVIS_UNAVAILABLE") stop("GERVIS · " + t("invalidResponse"));
+          else stop("SNOOP: " + code, true);
+        },
       });
       state.transport = transport;
       let previousFault: string | null = null;
@@ -870,36 +1001,49 @@ export function DeepgramPilotVoice({
         server: state.serverHealth,
         connection: state.transport.diagnostics(),
       });
-      state.node.onprocessorerror = () => state.captureHealth.processorFailed();
+      state.node.onprocessorerror = () => {
+        if (audio.current !== state) return;
+        state.captureHealth.processorFailed();
+        stop(t("processor"), true);
+      };
+      let blockedSince: number | undefined;
       state.healthTimer = setInterval(() => {
         if (audio.current !== state || document.hidden) return;
         const fault = state.captureHealth.fault(
           state.ctx.state === "running",
           state.stream.getAudioTracks().some((t) => t.muted),
         );
-        if (fault && fault !== previousFault) {
-          setStatus(
-            {
-              AUDIO_CONTEXT_BLOCKED: t("resume"),
-              AUDIO_PROCESSOR_ERROR: t("processor"),
-              MICROPHONE_MUTED: t("muted"),
-              CAPTURE_NO_FRAMES: t("noFrames"),
-            }[fault],
+        if (fault === "AUDIO_CONTEXT_BLOCKED") {
+          blockedSince ??= performance.now();
+          // Keep the tap-to-resume path for autoplay blocks. An abandoned or
+          // interrupted session must not hold an open provider connection.
+          if (performance.now() - blockedSince > 15000) {
+            stop(t("paused"), true);
+            return;
+          }
+          setAudioSuspended(true);
+          setStatus(t("resume"));
+        } else if (fault) {
+          stop(
+            t(
+              fault === "MICROPHONE_MUTED"
+                ? "muted"
+                : fault === "AUDIO_PROCESSOR_ERROR"
+                  ? "processor"
+                  : "noFrames",
+            ),
+            true,
           );
-        } else if (!fault && previousFault)
+          return;
+        } else if (previousFault)
           setStatus(state.speaker.snapshot().scheduledNodes ? t("speaking") : t("listening"));
+        if (!fault) blockedSince = undefined;
         previousFault = fault;
         if (accessRef.current.role === "admin" && expandedRef.current)
           setAudioDiagnostic(diagnostic());
       }, 1000);
       await transport.start();
     } catch (error) {
-      if (!audio.current) {
-        if (activatingContext.current === ctx) activatingContext.current = null;
-        stream?.getTracks().forEach((track) => track.stop());
-        void ctx?.close().catch(() => {});
-        transport?.stop();
-      }
       if (generation.current === current)
         stop(
           error instanceof DOMException &&
@@ -909,18 +1053,23 @@ export function DeepgramPilotVoice({
                 [t("expired"), t("unsupported")].some((notice) => notice === error.message)
               ? error.message
               : t("technical"),
+          paused,
         );
     } finally {
       if (generation.current === current) starting.current = false;
     }
   };
 
-  const compact = running && !expanded && !execution;
+  const compact = (running || paused) && !expanded && !execution;
+  const visible = open && !translator;
+  const pauseLabel = language === "it" ? "Pausa" : language === "es" ? "Pausar" : "Pause";
+  const translatorLabel =
+    language === "it" ? "Traduttore" : language === "es" ? "Traductor" : "Translator";
   // Reserve exactly the live bar's measured height in the management shell,
   // including the safe-area inset and changes in language or text size.
-  useEffect(() => {
+  useCommittedEffect(() => {
     const element = panelRef.current;
-    if (!open || !compact || !element) return;
+    if (!visible || !compact || !element) return;
     const update = () =>
       document.body.style.setProperty(
         "--gervis-height",
@@ -935,14 +1084,16 @@ export function DeepgramPilotVoice({
       window.removeEventListener("resize", update);
       document.body.style.removeProperty("--gervis-height");
     };
-  }, [open, compact]);
-  return open ? (
+  }, [visible, compact]);
+  return visible ? (
     <section
       ref={panelRef}
       role="dialog"
       aria-label="SNOOP Voice"
       className="gervis-panel"
       data-compact={compact}
+      data-live={running && !audioSuspended}
+      data-speaking={running && status === t("speaking")}
       lang={language}
     >
       <div className="gervis-heading">
@@ -1095,9 +1246,15 @@ export function DeepgramPilotVoice({
         </section>
       )}
       <p role="status">
+        {compact &&
+          running &&
+          !audioSuspended &&
+          resultNotice &&
+          status &&
+          status !== resultNotice && <span className="gervis-operation">{status} · </span>}
         {execution
           ? (execution.notice ?? t("reviewFirst"))
-          : audioSuspended && !resultNotice
+          : audioSuspended
             ? t("resume")
             : resultNotice || status || (running ? t("listening") : t("ready"))}
         {formatDiagnostic && !compact && (
@@ -1114,7 +1271,7 @@ export function DeepgramPilotVoice({
           </span>
         )}
       </p>
-      <div hidden={running}>
+      <div hidden={running || paused}>
         <label className="gervis-language">
           {t("language")}
           <select
@@ -1122,13 +1279,8 @@ export function DeepgramPilotVoice({
             disabled={running}
             onChange={(event) => {
               const selected = event.target.value as VoiceLanguage;
-              setLanguage(selected);
+              selectLanguage(selected);
               setStatus("");
-              try {
-                window.localStorage.setItem("snoop:voice-language", selected);
-              } catch {
-                // The in-memory selection still applies to this session.
-              }
             }}
           >
             <option value="es">Español</option>
@@ -1161,11 +1313,14 @@ export function DeepgramPilotVoice({
                   if (audio.current !== state) return;
                   const paused = state.ctx.state !== "running";
                   setAudioSuspended(paused);
+                  if (!paused && state.ready) onPhaseChange?.("recording");
                   state.speaker.contextChanged();
                   if (paused) setStatus(t("resume"));
                   else if (!state.speaker.snapshot().scheduledNodes) setStatus(t("listening"));
                 })
-                .catch(() => setStatus(t("resume")));
+                .catch(() => {
+                  if (audio.current === state) setStatus(t("resume"));
+                });
             }}
           >
             <Headphones size={17} />
@@ -1175,12 +1330,24 @@ export function DeepgramPilotVoice({
         {!running && (
           <button
             type="button"
-            className="gervis-primary"
+            className={paused ? "gervis-primary gervis-resume" : "gervis-primary"}
             disabled={!consent}
             onClick={() => void start()}
           >
             <Mic size={17} />
-            {t("start")}
+            {paused ? t("resume") : t("start")}
+          </button>
+        )}
+        {paused && (
+          <button
+            type="button"
+            aria-label={t("close")}
+            onClick={() => {
+              stop();
+              setOpen(false);
+            }}
+          >
+            <X size={18} />
           </button>
         )}
         {running && (
@@ -1199,10 +1366,35 @@ export function DeepgramPilotVoice({
               <Mic size={17} />
               {!compact && t("interrupt")}
             </button>
-            <button type="button" aria-label={t("stop")} onClick={() => stop(t("stopped"))}>
-              <Square size={14} fill="currentColor" />
-              {!compact && t("stop")}
-            </button>
+            {!execution && (
+              <button type="button" aria-label={pauseLabel} onClick={() => stop(t("paused"), true)}>
+                <Pause size={15} fill="currentColor" />
+                {!compact && pauseLabel}
+              </button>
+            )}
+            {!compact && (
+              <button type="button" aria-label={t("stop")} onClick={() => stop(t("stopped"))}>
+                <Square size={14} fill="currentColor" />
+                {t("stop")}
+              </button>
+            )}
+            {!compact &&
+              !execution &&
+              gervisSession &&
+              import.meta.env.VITE_SNOOP_TRANSLATOR_PREVIEW !== "false" && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    audio.current?.openTranslator?.({
+                      source: language,
+                      target: language === "es" ? "en" : "es",
+                    })
+                  }
+                >
+                  <Languages size={17} />
+                  {translatorLabel}
+                </button>
+              )}
             {compact && (
               <button
                 type="button"
@@ -1281,30 +1473,24 @@ export function DeepgramPilotVoice({
           )}
         </details>
       )}
-      {!running && verifiedCount !== null && (
+      {!running && !paused && verifiedCount !== null && (
         <p>
           {t("verifiedCategories")} · {verifiedCount}
         </p>
       )}
-      {gervisSession && running && !compact && lastHeard && (
-        <p
-          data-testid="gervis-last-heard"
-          style={{ fontSize: 12, margin: "4px 0", overflowWrap: "anywhere" }}
-        >
+      {gervisSession && running && lastHeard && (
+        <p data-testid="gervis-last-heard" className="gervis-last-heard" title={lastHeard.content}>
           <b>
             {language === "es" ? "Te he oído:" : language === "it" ? "Ho sentito:" : "I heard:"}
           </b>{" "}
           {lastHeard.content}
         </p>
       )}
-      <div
-        hidden={compact}
-        aria-live="polite"
-        style={{ maxHeight: running ? 44 : 140, overflow: "auto" }}
-      >
-        {(running ? lines.slice(-1) : lines).map((line, i) => (
+      <div hidden={compact} aria-live="polite" style={{ maxHeight: 140, overflow: "auto" }}>
+        {lines.map((line, i) => (
           <p key={i} style={{ fontSize: 13, margin: running ? 0 : undefined }}>
-            <b>{line.role === "user" ? t("you") : "SNOOP"}:</b> {line.content}
+            <b>{line.role === "user" ? t("you") : gervisSession ? "GERVIS" : "SNOOP"}:</b>{" "}
+            {line.content}
           </p>
         ))}
       </div>

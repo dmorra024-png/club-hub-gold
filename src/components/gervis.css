@@ -157,6 +157,58 @@
   margin: 0 4px;
   line-height: 1.35;
   font-size: 12px;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+.gervis-panel .gervis-last-heard {
+  font-size: 12px;
+  margin: 4px 0;
+  overflow-wrap: anywhere;
+}
+.gervis-panel[data-compact="true"] .gervis-last-heard {
+  grid-column: 1 / -1;
+  grid-row: 3;
+  margin: 0 4px;
+  line-height: 1.35;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.gervis-panel[data-compact="true"] .gervis-resume {
+  padding-inline: 10px;
+  font-size: 12px;
+}
+.gervis-operation {
+  color: var(--voice-gold);
+}
+.snoop-translator-panel .translator-return {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  font-size: 13px;
+}
+@keyframes gervis-signal {
+  from {
+    transform: scaleY(0.45);
+  }
+  to {
+    transform: scaleY(1.05);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .gervis-panel[data-live="true"] .gervis-heading strong svg > path {
+    transform-origin: center;
+    animation: gervis-signal 0.85s ease-in-out infinite alternate;
+  }
+  .gervis-panel[data-speaking="true"] .gervis-heading strong svg > path {
+    animation-duration: 0.32s;
+  }
+  .gervis-panel[data-live="true"] .gervis-heading strong svg > path:nth-child(even) {
+    animation-delay: -0.5s;
+  }
 }
 .gervis-mode {
   color: #c6d5e7;
@@ -202,7 +254,7 @@ body:has(.gervis-panel[data-compact="true"]) .premium-shell {
     font-size: 11px;
     letter-spacing: 0.02em;
   }
-  .gervis-panel[data-compact="true"] .gervis-heading strong svg {
+  .gervis-panel[data-compact="true"][data-live="false"] .gervis-heading strong svg {
     display: none;
   }
 }

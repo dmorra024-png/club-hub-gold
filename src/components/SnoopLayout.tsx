@@ -1,5 +1,7 @@
 import { useMobileKeyboard } from "@/hooks/useMobileKeyboard";
 import { useClubTheme } from "@/hooks/useClubTheme";
+import { useVoiceToolPort } from "@/hooks/useVoiceToolPort";
+import { useCommittedEffect } from "@/hooks/useCommittedEffect";
 import { useVoicePhase } from "@/components/VoiceSession";
 import { SnoopWordmark } from "@/components/SnoopWordmark";
 import { SnoopDockIcon } from "@/components/SnoopDockIcon";
@@ -26,8 +28,11 @@ import type { Permission } from "@/lib/access-context";
 import { useAuth } from "@/hooks/useAuth";
 import { supabase } from "@/integrations/supabase/client";
 import {getClubAccessControl} from "@/lib/club-access-control.functions";
-import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
-const Translator=lazy(()=>import("./SnoopTranslator"));
+import { Suspense, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { flushSync } from "react-dom";
+import { translatorHandoff } from "@/lib/translator/handoff";
+import { voiceOwner } from "@/lib/voice/application-ports";
+import Translator from "./SnoopTranslator";
 const translatorEnabled = import.meta.env.VITE_SNOOP_TRANSLATOR_PREVIEW !== "false";
 const enterprise = import.meta.env.VITE_SNOOP_DESIGN_PREVIEW !== "false";
 const NAV: {
@@ -67,15 +72,41 @@ export function SnoopLayout({
   const nav = useNavigate();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const [open, setOpen] = useState(false);
-  const [translatorOpen, setTranslatorOpen] = useState(false);
+  const translation = useSyncExternalStore(
+    translatorHandoff.subscribe,
+    translatorHandoff.snapshot,
+    translatorHandoff.serverSnapshot,
+  );
+  const owner = user?.id && access.clubId ? voiceOwner(user.id, access.clubId) : "";
+  const translatorOpen = translation?.owner === owner;
+  const translatorPanel = useRef<HTMLElement>(null);
   const translatorTrigger = useRef<HTMLButtonElement>(null);
   const overlay = open || translatorOpen;
+  const mainContent = useRef<HTMLElement>(null);
+  useVoiceToolPort(
+    "screen:" + pathname,
+    {
+      ready: () =>
+        !loading && !accessError && !overlay && !!mainContent.current?.getClientRects().length,
+    },
+    pathname,
+  );
   const closeTranslator = () => {
-    setTranslatorOpen(false);
-    requestAnimationFrame(() => translatorTrigger.current?.focus());
+    if (!translation) return;
+    translatorHandoff.close(translation);
+    requestAnimationFrame(() => {
+      if (translatorHandoff.snapshot()) return;
+      const resume = document.querySelector<HTMLButtonElement>(".gervis-resume");
+      (resume ?? translatorTrigger.current)?.focus({ preventScroll: true });
+    });
   };
-  const translatorAvailable=translatorEnabled&&!loading&&!accessError&&access.status==="active"&&!!access.clubId;
-  useEffect(()=>{if(!translatorAvailable||voicePhase!=="idle")setTranslatorOpen(false);},[translatorAvailable,voicePhase,access.clubId,user?.id]);
+  const translatorAvailable =
+    translatorEnabled&&!loading&&!accessError&&access.status==="active"&&!!access.clubId &&
+    !!owner && !isSuperAdmin;
+  useCommittedEffect(() => {
+    if (translatorAvailable && !open)
+      return translatorHandoff.attach(owner, () => !!translatorPanel.current?.isConnected);
+  }, [translatorAvailable, owner, open]);
   const [accessClub, setAccessClub] = useState<string | null>(null);
   const clubAccessEnabled = !!access.clubId && accessClub === access.clubId;
   useEffect(()=>{
@@ -242,7 +273,13 @@ export function SnoopLayout({
           </aside>
         </>
       )}
-      <main id="main-content" inert={overlay} className={`premium-main ${contentClassName ?? ""}`} tabIndex={-1}>
+      <main
+        ref={mainContent}
+        id="main-content"
+        inert={overlay}
+        className={`premium-main ${contentClassName ?? ""}`}
+        tabIndex={-1}
+      >
         {title && (
           <div className="premium-page-heading">
             <h1>{title}</h1>
@@ -257,7 +294,21 @@ export function SnoopLayout({
         )}
         <div hidden={loading || !!accessError}>{children}</div>
       </main>
-      {translatorAvailable&&translatorOpen&&<Suspense fallback={<div className="snoop-translator-overlay"><p role="status">Cargando traductor…</p><button onClick={closeTranslator}>Cerrar</button></div>}><Translator key={access.clubId} onClose={closeTranslator}/></Suspense>}
+      {translatorAvailable&&translatorOpen&&<Suspense
+        fallback={
+          <div className="snoop-translator-overlay">
+            <p role="status">Cargando traductor…</p>
+            <button onClick={closeTranslator}>Cerrar</button>
+          </div>
+        }
+      >
+        <Translator
+          key={owner}
+          panelRef={translatorPanel}
+          pair={translation.pair}
+          onClose={closeTranslator}
+        />
+      </Suspense>}
       <nav inert={overlay} aria-label="Navegación principal" className={"premium-bottom-nav"+(translatorAvailable?" snoop-dock-five":"")} hidden={keyboard}>
         <Link to="/" activeOptions={{ exact: true }} aria-current={pathname === "/" ? "page" : undefined} title="Inicio">
           <SnoopDockIcon kind="home" />
@@ -296,7 +347,6 @@ export function SnoopLayout({
             loading ||
             !!accessError ||
             access.status !== "active" ||
-            voicePhase === "starting" ||
             voicePhase === "processing" || translatorOpen
           }
           onClick={() => window.dispatchEvent(new Event("snoop:voice-toggle"))}
@@ -304,7 +354,21 @@ export function SnoopLayout({
           <span className="snoop-approved-assistant-mark" aria-hidden="true"><SnoopDockIcon kind="jarvis" /><span className="snoop-jarvis-microbrand">GERVIS</span></span>
 
         </button>
-        {translatorAvailable&&<button type="button" title="Traductor" ref={translatorTrigger} className="snoop-dock-translator" aria-label="Traductor" aria-pressed={translatorOpen} disabled={voicePhase!=="idle"} onClick={()=>setTranslatorOpen(true)}><SnoopDockIcon kind="translator"/><span>Traductor</span></button>}
+        {translatorAvailable && (
+          <button
+            type="button"
+            title="Traductor"
+            ref={translatorTrigger}
+            className="snoop-dock-translator"
+            aria-label="Traductor"
+            aria-pressed={translatorOpen}
+            disabled={voicePhase!=="idle"}
+            onClick={() => translatorHandoff.open(owner, undefined, flushSync)}
+          >
+            <SnoopDockIcon kind="translator" />
+            <span>Traductor</span>
+          </button>
+        )}
         <Link to="/perfil" title="Perfil" aria-current={pathname === "/perfil" ? "page" : undefined}>
           <SnoopDockIcon kind="profile" />
           <span>Perfil</span>

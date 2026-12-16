@@ -14,6 +14,40 @@ export const ServerAudioHealth = z
   })
   .strict();
 export type ServerAudioHealthValue = z.infer<typeof ServerAudioHealth>;
+
+/** Only use local speech to silence playback when the microphone confirms
+ * acoustic echo cancellation. Detection never submits a command or transcript. */
+export class BargeIn {
+  private loudSamples = 0;
+  private ambient = 0.006;
+  private aec: boolean;
+  constructor(echoCancellation: boolean) {
+    this.aec = echoCancellation;
+  }
+  inspect(data: ArrayBuffer, now: number, playUntil: number) {
+    if (!this.aec) return playUntil > 0 && now < playUntil + 0.12 ? "echo" : "forward";
+    const samples = new DataView(data);
+    let energy = 0;
+    for (let i = 0; i + 1 < samples.byteLength; i += 2) {
+      const sample = samples.getInt16(i, true) / 32768;
+      energy += sample * sample;
+    }
+    const rms = Math.sqrt(energy / Math.max(1, samples.byteLength / 2));
+    if (now >= playUntil) {
+      this.ambient = this.ambient * 0.96 + Math.min(rms, 0.045) * 0.04;
+      this.loudSamples = 0;
+      return "forward";
+    }
+    // At 16–48 kHz, two consecutive 2048-sample frames span 85–256 ms.
+    // A single short click or quiet residual echo should not cut off a reply.
+    this.loudSamples =
+      rms > Math.max(0.035, this.ambient * 2.8) ? this.loudSamples + samples.byteLength / 2 : 0;
+    if (this.loudSamples < 4096) return "forward";
+    this.loudSamples = 0;
+    return "interrupt";
+  }
+}
+
 export class CaptureHealth {
   private frames = 0;
   private bytes = 0;

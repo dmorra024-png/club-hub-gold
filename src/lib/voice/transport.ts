@@ -1,9 +1,5 @@
 export type VoiceConnectionPhase =
-  | "connecting"
-  | "listening"
-  | "paused"
-  | "reconnecting"
-  | "stopped";
+  "connecting" | "listening" | "paused" | "reconnecting" | "stopped";
 /** One foreground microphone, replaceable sockets, bounded volatile pre-roll, no storage. */
 export class VoiceTransport {
   private socket?: WebSocket;
@@ -85,7 +81,7 @@ export class VoiceTransport {
       this.checkpointSequence = 0;
       const current = () => !this.stopped && generation === this.version && ws === this.socket;
       ws.onopen = () => {
-        if (current())
+        if (current() && this.options.foreground())
           ws.send(
             JSON.stringify({
               ...payload,
@@ -94,9 +90,9 @@ export class VoiceTransport {
           );
       };
       ws.onmessage = (e) => {
-        if (!current()) return;
+        if (!current() || !this.options.foreground()) return;
         if (e.data instanceof ArrayBuffer) {
-          this.options.binary(e.data);
+          if (this.ready) this.options.binary(e.data);
           return;
         }
         try {
@@ -115,6 +111,13 @@ export class VoiceTransport {
             return;
           }
           if (m.type === "AppReady") {
+            // Validate the requested engine before releasing queued microphone
+            // frames, including after a reconnect with a renewed session.
+            if (payload.engine === "gervis" && m.gervis !== true) {
+              this.options.fatal("GERVIS_UNAVAILABLE");
+              this.stop();
+              return;
+            }
             clearTimeout(this.opening);
             this.ready = true;
             this.connecting = false;
@@ -166,7 +169,9 @@ export class VoiceTransport {
     this.socket = undefined;
     try {
       old?.close();
-    } catch {}
+    } catch {
+      // A revoked network connection may have already closed the socket.
+    }
   }
   private reconnect() {
     if (this.stopped || this.retry) return;
@@ -224,7 +229,8 @@ export class VoiceTransport {
   }
   private flush() {
     const ws = this.socket;
-    if (!this.ready || !ws || ws.readyState !== WebSocket.OPEN) return;
+    if (!this.ready || !ws || ws.readyState !== WebSocket.OPEN || !this.options.foreground())
+      return;
     while (this.queue.length && ws.bufferedAmount < 128000) {
       const frame = this.queue.shift()!;
       this.queuedBytes -= frame.byteLength;
@@ -239,11 +245,14 @@ export class VoiceTransport {
     this.socket.send(JSON.stringify(message));
   }
   stop() {
+    if (this.stopped) return;
     this.stopped = true;
     clearTimeout(this.retry);
     try {
       if (this.socket?.readyState === WebSocket.OPEN) this.socket.send("STOP");
-    } catch {}
+    } catch {
+      // Local capture and playback must still be released if STOP cannot be sent.
+    }
     this.detach();
     this.queue = [];
     this.queuedBytes = 0;
