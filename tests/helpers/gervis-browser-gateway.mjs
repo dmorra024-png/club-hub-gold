@@ -84,6 +84,8 @@ function fixture({ user, club, token }) {
           return;
         }
         const msg = JSON.parse(data);
+        if (msg.type === "UpdateSpeak") send({ type: "SpeakUpdated" });
+        if (msg.type === "UpdatePrompt") send({ type: "PromptUpdated" });
         if (msg.type === "Settings") {
           if (
             msg.agent.think.provider.model !== "gpt-4.1-mini" ||

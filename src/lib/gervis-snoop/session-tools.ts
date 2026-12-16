@@ -17,6 +17,12 @@ const tool = (
   defer_until_eot: true,
 });
 const code = { type: "string", enum: speechLocale.options };
+export const memberExpiryTool = tool(
+  "snoop_member_expiry",
+  "Show card expiration privately on the current member's screen. Use a fresh selected_member reference from snoop_workspace. Never say a private date aloud.",
+  {reference:{type:"string"}},
+  ["reference"],
+);
 export const sessionTools = [
   tool(
     "snoop_translator",

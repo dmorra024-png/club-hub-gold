@@ -612,14 +612,15 @@ export async function deepgramAppSocket(
                   );
                   continue;
                 }
-                if (f.name === "snoop_inspect" && f.client_side === true) {
+                if ((f.name === "snoop_inspect" || (gervisMode && f.name === "snoop_member_expiry")) && f.client_side === true) {
                   if (typeof f.id !== "string" || seen.has(f.id)) continue;
                   seen.add(f.id);
                   const requestTurn = turn;
                   try {
                     if (!newTurn || ++calls > 8) throw Error("DENIED");
-                    const args = z
-                      .object({
+                    const args = f.name === "snoop_member_expiry"
+                      ? {kind:"member_expiry",page:0,...z.object({reference:z.string().max(100)}).strict().parse(JSON.parse(f.arguments))}
+                      : z.object({
                         kind: z.enum([
                           "member_history",
                           "cash_session",
@@ -657,6 +658,7 @@ export async function deepgramAppSocket(
                       },
                       { kind: args.kind, id: ref.id, page: args.page },
                     );
+                    if (requestTurn !== turn || ended) throw Error("VOICE_READ_SUPERSEDED");
                     send({ type: "AppInspectionResult", ...result, turn: requestTurn });
                     upstream?.send(
                       JSON.stringify({
@@ -667,7 +669,9 @@ export async function deepgramAppSocket(
                           ok: true,
                           status: "read",
                           kind: result.kind,
-                          summary: gervisMode ? gervisSpokenRead(result.summary,result.kind==="cash_session") : result.summary,
+                          summary: !gervisMode ? result.summary : kind === "members"
+                            ? {privateDisplay: true, instruction: "Tell the operator to check the private display. Do not speak private data."}
+                            : gervisSpokenRead(result.summary, result.kind==="cash_session"),
                           persisted: false,
                         }),
                       }),

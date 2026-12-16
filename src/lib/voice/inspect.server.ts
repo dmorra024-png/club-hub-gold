@@ -5,11 +5,12 @@ import type { AccountAccess } from "../access-context.ts";
 import { memberOrderHistory } from "../member-order-history.server.ts";
 import { loadCash } from "../cash-sessions.server.ts";
 import { sessionRevenue, reconcileCash } from "../cash-sessions.ts";
-import { madridToday } from "../member-administration.ts";
+import { calendarDate, madridToday } from "../member-administration.ts";
 export const VoiceInspection = z
   .object({
     kind: z.enum([
       "member_history",
+      "member_expiry",
       "cash_session",
       "stock_history",
       "stock_locations",
@@ -67,6 +68,18 @@ export async function voiceInspect(
       },
     },
   });
+  if (args.kind === "member_expiry") {
+    const { data, error } = await client
+      .from("members")
+      .select("expires_at")
+      .eq("club_id", a.clubId)
+      .eq("id", args.id)
+      .maybeSingle();
+    if (error) throw Error(error.code === "42501" ? "VOICE_READ_FORBIDDEN" : "VOICE_READ_UNAVAILABLE");
+    if (!data || typeof data.expires_at !== "string" || !calendarDate(data.expires_at))
+      throw Error("VOICE_REFERENCE_NOT_FOUND");
+    return { kind: args.kind, summary: { expiresAt: data.expires_at }, destination: { memberId: args.id } };
+  }
   if (args.kind === "member_history") {
     const result = await memberOrderHistory(
       client,

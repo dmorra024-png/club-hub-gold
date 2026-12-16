@@ -60,6 +60,7 @@ try {
     let audioCalls = 0,
       extractCalls = 0,
       writes = 0;
+    let role = "admin";
     await context.route("**/*", async (route) => {
       const req = route.request(),
         url = new URL(req.url());
@@ -102,7 +103,7 @@ try {
       if (url.pathname.endsWith("/auth/v1/user")) data = user;
       else if (url.pathname.endsWith("/rpc/snoop_access_context"))
         data = {
-          role: "admin",
+          role,
           status: "active",
           clubId: club,
           clubName: "Synthetic",
@@ -156,6 +157,15 @@ try {
     page.on("dialog", (d) => d.accept());
     await page.goto(base + "/soci/nuovo", { waitUntil: "networkidle" });
     await page.getByRole("button", { name: "SNOOP", exact: true }).click();
+    // An old transcription capability response is not a valid admin GERVIS handshake.
+    await page.getByRole("alert").filter({hasText:"No se pudo verificar el asistente"}).waitFor();
+    assert.equal(await page.getByRole("button",{name:"Permitir y escuchar",exact:true}).count(),0);
+    assert.equal(audioCalls,0); assert.equal(writes,0);
+    // The existing dictation path remains available to permitted collaborators.
+    role = "collaborator";
+    await page.reload({waitUntil:"networkidle"});
+    await page.getByRole("button", { name: "SNOOP", exact: true }).click();
+    await page.getByText("Permite transcribir con Cloudflare Whisper. El audio no se guarda.",{exact:true}).waitFor();
     await page.getByRole("button", { name: "Permitir y escuchar", exact: true }).click();
     await page.getByRole("button", { name: "Apagar SNOOP", exact: true }).waitFor();
     // Record a real MediaRecorder chunk from Chromium's synthetic microphone.

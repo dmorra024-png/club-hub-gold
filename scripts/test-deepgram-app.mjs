@@ -4,6 +4,7 @@ import { existsSync } from "node:fs";
 import { chromium, webkit, devices } from "playwright-core";
 import { fromJSON } from "seroval";
 const pendingResume = process.argv.includes("--pending-resume");
+const handoff = process.argv.includes("--handoff");
 const gervisDrafts = process.argv.includes("--gervis-drafts");
 const thirdExecutionId = "70000000-0000-4000-8000-000000000003";
 const secondExecutionId = "70000000-0000-4000-8000-000000000002";
@@ -84,6 +85,7 @@ await mkdir(".sandbox/deepgram", { recursive: true });
 const browserResults = [];
 const selectedDevice = process.argv.find((arg) => arg.startsWith("--device="))?.slice(9);
 for (const [label, engine, device] of [
+  ["pixel", chromium, devices["Pixel 7"]],
   ["samsung", chromium, devices["Galaxy S9+"]],
   ["iphone-webkit", webkit, devices["iPhone 13"]],
   ["desktop-chromium", chromium, { viewport: { width: 1440, height: 1000 } }],
@@ -312,7 +314,14 @@ for (const [label, engine, device] of [
       if (u.pathname.endsWith("/" + statusId)) {
         statusCalls++;
         await new Promise((r) => setTimeout(r, 650));
-        return json({ result: { enabled: !unavailable, unavailable }, context: {} });
+        return json({
+          result: {
+            enabled: !unavailable,
+            unavailable,
+            ...(gervisDrafts ? { engine: "gervis" } : {}),
+          },
+          context: {},
+        });
       }
       if (u.pathname.endsWith("/" + catalogId)) {
         const data = fromJSON(JSON.parse(req.postData())).data;
@@ -519,6 +528,10 @@ for (const [label, engine, device] of [
           return;
         }
         const m = JSON.parse(message);
+        if (["AppWorkspaceResult", "AppTranslatorResult"].includes(m.type)) {
+          gateway.send(message);
+          return;
+        }
         if (executionUI && m.type === "AppExecutionRecover") {
           executionRecoveries++;
           assert([recoveredExecutionId, reloadExecutionId].includes(m.id));
@@ -1204,6 +1217,68 @@ for (const [label, engine, device] of [
         "anaprueba@example.test",
       );
       await capture("member", "Bozza aggiornata");
+      const ask = (name, args, utterance) =>
+        gateway.turn(page, { id: "action-" + crypto.randomUUID(), name, args, utterance });
+      const fields = await ask("snoop_workspace", { operation: "form_status" }, "Che altro manca?");
+      assert.equal(fields.status, "read", JSON.stringify(fields));
+      assert.equal(fields.screen, "member_create");
+      assert.deepEqual(
+        fields.filled.filter((f) => ["email", "first_name", "birth_date"].includes(f)).sort(),
+        ["birth_date", "email", "first_name"],
+      );
+      assert(!fields.missing.includes("phone"));
+      assert(!fields.visible.includes("postal_code"));
+      assert.doesNotMatch(JSON.stringify(fields), /@|Prueba|12345678Z/);
+      if (handoff) {
+        const original = await page
+          .locator("input[data-voice-field]")
+          .evaluateAll((nodes) => nodes.map((n) => n.value));
+        assert(original.includes("anaprueba@example.test"));
+        const opening = await ask(
+          "snoop_translator",
+          { source: "it", target: "es" },
+          "Aprimi il traduttore italiano spagnolo",
+        );
+        assert.equal(opening.status, "opened", JSON.stringify(opening));
+        const closeTranslator = page.getByRole("button", { name: "Cerrar traductor" });
+        await closeTranslator.waitFor();
+        await page.waitForFunction(() => window.__audio.stopped === 1);
+        await page.screenshot({ path: ".sandbox/deepgram/" + label + "-translator.png" });
+        await closeTranslator.click();
+        await closeTranslator.waitFor({ state: "hidden" });
+        assert.deepEqual(
+          await page
+            .locator("input[data-voice-field]")
+            .evaluateAll((nodes) => nodes.map((n) => n.value)),
+          original,
+        );
+        assert.equal(writes, 0);
+        assert.equal(sockets, 1);
+        assert.equal(stops, 1);
+        assert.deepEqual(errors, []);
+        browserResults.push({
+          browser: label,
+          scenario: "translator-return",
+          syntheticProvider: true,
+          syntheticAudio: true,
+          automaticWrites: writes,
+          result: "PASS",
+        });
+        console.log(label, "Translator handoff PASS");
+        await context.close();
+        continue;
+      }
+      for (const [language, phrase] of [
+        ["es", "Da adesso parlami in spagnolo"],
+        ["it", "Háblame en italiano"],
+      ]) {
+        const reply = await ask("snoop_language", { language }, phrase);
+        assert.equal(reply.status, "applied", JSON.stringify(reply));
+        await page.waitForFunction(
+          (lang) => document.querySelector(".gervis-panel")?.lang === lang,
+          language,
+        );
+      }
       const hidden = await send(draft({ postal_code: "07001" }));
       assert.equal(hidden.status, "rejected");
       assert.equal(hidden.code, "FIELD_DISABLED");
@@ -1344,6 +1419,13 @@ for (const [label, engine, device] of [
       );
       assert.equal(member.status, "opened", JSON.stringify(member));
       await page.waitForURL("**/soci/" + club);
+      const selected = await ask(
+        "snoop_workspace",
+        { operation: "selected_member" },
+        "Quando gli scade la tessera?",
+      );
+      assert.equal(selected.status, "read", JSON.stringify(selected));
+      assert(selected.reference && !JSON.stringify(selected).includes(club));
       const activity = await gateway.turn(page, {
         id: "count-new-members",
         name: "snoop_activity_summary",
@@ -1891,7 +1973,9 @@ await writeFile(
   executionUI
     ? ".sandbox/deepgram/execution-results.json"
     : gervisDrafts
-      ? ".sandbox/deepgram/gervis-drafts-results.json"
+      ? handoff
+        ? ".sandbox/deepgram/handoff-results.json"
+        : ".sandbox/deepgram/gervis-drafts-results.json"
       : startupOnly
         ? `.sandbox/deepgram/${nativeAudio ? "native-duplex" : "pending-resume"}-results.json`
         : ".sandbox/deepgram/administrative-results.json",

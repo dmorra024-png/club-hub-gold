@@ -20,7 +20,7 @@ await new Promise(r=>server.listen(0,"127.0.0.1",r));const url="http://127.0.0.1
 const failures=[];
 try{
  for(const [label,provider] of [["Chromium",chromium],["WebKit",webkit]]){
-  const browser=await provider.launch({headless:true});try{
+  const browser=await provider.launch({headless:true,...(provider===webkit && process.env.TEST_WEBKIT_EXECUTABLE_PATH ? {executablePath:process.env.TEST_WEBKIT_EXECUTABLE_PATH} : {})});try{
    const context=await browser.newContext();const page=await context.newPage();
    page.on("console",msg=>console.log(label+" browser: "+msg.text()));
    page.on("pageerror",error=>console.error(label+" browser error: "+error.message));

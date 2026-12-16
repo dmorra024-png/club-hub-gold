@@ -252,8 +252,39 @@ test("current Almacén/Dispensario reads are separate, exactly reconciled, and n
   );
   quantities = [{ location: "dispensario", quantity: "10.000" }];
   const initial = await voiceInspect({ ...base, fetch: fetcher }, { kind: "stock_locations", id });
-  assert("almacen" in initial.summary && "dispensario" in initial.summary && "inferredZeroLocations" in initial.summary);
+  assert(
+    "almacen" in initial.summary &&
+      "dispensario" in initial.summary &&
+      "inferredZeroLocations" in initial.summary,
+  );
   assert.equal(initial.summary.almacen, 0);
   assert.equal(initial.summary.dispensario, "10.000");
   assert.deepEqual(initial.summary.inferredZeroLocations, ["almacen"]);
+});
+test("an expiry is read on a club-scoped, authorized selection only", async () => {
+  let calls = 0;
+  const opts = {
+    ...base,
+    fetch: async (input: URL | RequestInfo) => {
+      const url = new URL(input instanceof Request ? input.url : input);
+      assert.equal(url.pathname, "/rest/v1/members");
+      assert.equal(url.searchParams.get("select"), "expires_at");
+      assert.equal(url.searchParams.get("id"), "eq." + id);
+      assert.equal(url.searchParams.get("club_id"), "eq." + club);
+      calls++;
+      return Response.json([{ expires_at: "2030-10-28" }]);
+    },
+  };
+  const query = { kind: "member_expiry", id };
+  const result = await voiceInspect(opts, query);
+  assert.deepEqual(result.summary, { expiresAt: "2030-10-28" });
+  await assert.rejects(
+    voiceInspect({ ...opts, access: { ...access, permissions: ["use_cash"] } }, query),
+    /FORBIDDEN/,
+  );
+  assert.equal(calls, 1);
+  await assert.rejects(
+    voiceInspect({ ...opts, fetch: async () => Response.json([]) }, query),
+    /REFERENCE_NOT_FOUND/,
+  );
 });

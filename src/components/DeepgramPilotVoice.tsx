@@ -469,7 +469,16 @@ export function DeepgramPilotVoice({
           ) {
             setResultNotice(t(message.enabled ? "accessOn" : "accessOff"));
           } else if (message.type === "AppInspectionResult") {
-            if (message.kind === "stock_locations")
+            if (message.kind === "member_expiry") {
+              const date = message.summary?.expiresAt;
+              if (providerTurn.current !== message.turn || pathRef.current !== "/soci/" + message.destination?.memberId ||
+                  typeof date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+                setResultNotice(t("unavailable"));
+                return;
+              }
+              const label = { it: "Scadenza", es: "Caducidad", en: "Expiry" }[languageRef.current];
+              setResultNotice(label + " · " + new Intl.DateTimeFormat(languageRef.current,{dateStyle:"medium",timeZone:"UTC"}).format(new Date(date)));
+            } else if (message.kind === "stock_locations")
               setResultNotice(
                 `${t("warehouse")} · ${String(message.summary.almacen)} · Stock · ${String(message.summary.dispensario)} · ${t("total")} · ${String(message.summary.total)} ${message.summary.unit_type === "gr" ? "g" : t("units")}`,
               );
@@ -872,9 +881,11 @@ export function DeepgramPilotVoice({
             setResultNotice(
               message.reason === "permission"
                 ? t("PERMISSION_DENIED")
-                : message.reason === "format"
-                  ? t("format")
-                  : t("technical"),
+                : message.reason === "not_found"
+                  ? t("VOICE_REFERENCE_NOT_FOUND")
+                  : message.reason === "format"
+                    ? t("format")
+                    : t("technical"),
             );
           } else if (message.type === "AppActivityResult") {
             const summary = message.summary;
@@ -1254,9 +1265,7 @@ export function DeepgramPilotVoice({
           status !== resultNotice && <span className="gervis-operation">{status} · </span>}
         {execution
           ? (execution.notice ?? t("reviewFirst"))
-          : audioSuspended
-            ? t("resume")
-            : resultNotice || status || (running ? t("listening") : t("ready"))}
+          : resultNotice || (audioSuspended ? t("resume") : status || (running ? t("listening") : t("ready")))}
         {formatDiagnostic && !compact && (
           <span
             className="block text-xs text-muted-foreground break-words"

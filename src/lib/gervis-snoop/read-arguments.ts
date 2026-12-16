@@ -31,6 +31,8 @@ export function gervisReadFailure(error: unknown, fallback: string) {
     })) : [{ field: "arguments", code: "invalid_json" }];
     return { ok: false, persisted: false, code: "SNOOP_READ_ARGUMENTS_INVALID", reason: "format", fields };
   }
+  if (error instanceof Error && error.message === "VOICE_REFERENCE_NOT_FOUND")
+    return {ok:false, persisted:false, code:error.message, reason:"not_found"};
   return { ok: false, persisted: false, code: fallback,
     ...(error instanceof Error && ["AUTH_FORBIDDEN", "VOICE_READ_FORBIDDEN"].includes(error.message) ? { reason: "permission" } : {}) };
 }
