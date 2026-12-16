@@ -1,4 +1,4 @@
-name: GERVIS filtered microphone and speech onset tests
+name: Verify and stage SNOOP voice on the existing Worker
 on:
   push:
     branches: [integration/snoop-preserve-20261216-f0f500b]
@@ -36,7 +36,11 @@ jobs:
           const latest=(await get('deployments')).deployments[0];
           assert.equal(latest.versions.length,1);
           assert.equal(latest.versions[0].percentage,100);
-          assert.equal(latest.versions[0].version_id,'95d1fc9c-097a-40cf-8a4d-0ff158be03df');
+          assert.equal(latest.versions[0].version_id,'df5d66c2-3eb6-43e2-b83e-e88d0ea7db46');
+          const rollback=await get('versions/'+latest.versions[0].version_id);
+          assert.equal(rollback.id,latest.versions[0].version_id);
+          assert.ok(rollback.resources.bindings.some(x=>x.name==='ASSETS'));
+          console.log('Previous Worker and assets available for rollback',rollback.id);
           console.log('Active Worker version',latest.versions[0].version_id,'since',latest.created_on);
           NODE
       - uses: actions/checkout@v4
@@ -58,7 +62,8 @@ jobs:
           SUPABASE_PUBLISHABLE_KEY: sb_publishable_synthetic_browser_fixture
         run: |
           npm run typecheck
-          node --test --experimental-test-isolation=none tests/gervis-reply-guard.test.ts tests/voice-*.test.ts
+          node --test --experimental-test-isolation=none tests/gervis-reply-guard.test.ts tests/gervis-conversations.test.ts tests/snoop-adaptive-audio.test.ts tests/snoop-botanical-sources.test.ts tests/snoop-translator-confidence.test.mjs tests/voice-*.test.ts
+          node scripts/test-snoop-wake.mjs
       - name: Build current pilot without publishing
         env:
           VITE_SUPABASE_URL: https://bnwanxbmprbymbutoths.supabase.co
@@ -73,7 +78,7 @@ jobs:
           npm run build:worker
           npm run worker:dry-run
           npm run test:security:bundle
-      - name: Prepare same-origin GERVIS settings and preserve existing bindings
+      - name: Prepare same-origin SNOOP voice settings and preserve existing bindings
         run: |
           node --input-type=module <<'NODE'
           import fs from 'node:fs';
@@ -95,5 +100,17 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.SNOOP_CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: 0cc8106f8820d22996af3aed9e081e93
           WRANGLER_SEND_METRICS: 'false'
+          GH_TOKEN: ${{ github.token }}
         run: |
-          node_modules/.bin/wrangler versions upload --config .output/server/wrangler.json --keep-vars --message "GERVIS filtered speech onset"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/$GITHUB_REF_NAME" --jq .object.sha)" = "$GITHUB_SHA"
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          const url='https://api.cloudflare.com/client/v4/accounts/'+process.env.CLOUDFLARE_ACCOUNT_ID+'/workers/scripts/snoop-pilot/deployments';
+          const res=await fetch(url,{headers:{authorization:'Bearer '+process.env.CLOUDFLARE_API_TOKEN},redirect:'error',signal:AbortSignal.timeout(20000)});
+          assert.equal(res.status,200);
+          const versions=(await res.json()).result.deployments[0].versions;
+          assert.equal(versions.length,1);
+          assert.equal(versions[0].percentage,100);
+          assert.equal(versions[0].version_id,'df5d66c2-3eb6-43e2-b83e-e88d0ea7db46');
+          NODE
+          node_modules/.bin/wrangler versions upload --config .output/server/wrangler.json --keep-vars --message "SNOOP voice $GITHUB_SHA"
