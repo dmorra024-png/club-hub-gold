@@ -48,7 +48,9 @@ export function cashMovements(orders: any[], fees: any[], sessions: CashSession[
     })),
     ...uniqueLedgerRows(fees).map((r: any) => {
       const at = cashInstant(r.recorded_at);
-      const matches = sessions.filter(
+      // New receipts carry a locked snapshot, including explicit collection
+      // outside a session. Only legacy receipts need time-based attribution.
+      const matches = r.session_captured === true ? [] : sessions.filter(
         (s) =>
           s.user_id === r.recorded_by &&
           cashInstant(s.opened_at) <= at &&
@@ -60,7 +62,9 @@ export function cashMovements(orders: any[], fees: any[], sessions: CashSession[
         at: r.recorded_at,
         by: r.recorded_by ?? null,
         cents: r.amount_cents,
-        session_id: matches.length === 1 ? matches[0].id : null,
+        session_id: r.session_captured === true
+          ? r.cash_session_id ?? null
+          : matches.length === 1 ? matches[0].id : null,
         payment_method: r.payment_method ?? null,
       };
     }),

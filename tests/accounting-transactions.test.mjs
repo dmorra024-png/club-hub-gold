@@ -58,7 +58,7 @@ async function fixture(t, files) {
 test("checkout migration accepts the baseline without optional wallet or reversal modules", async (t) => {
   const { pay, read } = await fixture(t, [
     ...accountingSchemaFiles.slice(0, 4),
-    ...accountingSchemaFiles.slice(-2),
+    ...accountingSchemaFiles.slice(-3),
   ]);
   const id = await pay([gramLine]);
   assert.equal(await pay([gramLine]), id);
@@ -386,5 +386,64 @@ test("supplier, purchase and expense enforce author, club, unique requests and a
   assert.deepEqual(
     await read("select amount_cents,cancelled_by,cancel_reason from snoop_expenses"),
     [{ amount_cents: 125, cancelled_by: uid(1), cancel_reason: "Duplicado" }],
+  );
+});
+
+test("cash sessions capture fees only when open and keep identity, history and retries immutable", async (t) => {
+  const { actor, call, open, read } = await fixture(t);
+  const fee = (n, request) =>
+    call(n, "(record_membership_receipt($1,$2,500,'cash','Cuota',$3)).id", [
+      club,
+      member,
+      uid(request),
+    ]);
+  const first = await fee(1, 930);
+  await open();
+  assert.equal(await fee(1, 930), first);
+  await assert.rejects(fee(2, 931), (e) => e.code === "42501");
+  await assert.rejects(fee(4, 931), (e) => e.code === "42501");
+  const second = await fee(1, 931);
+  await assert.rejects(
+    actor(1, "update cash_sessions set id=$1 where id=$2", [uid(902), session]),
+    /immutable/,
+  );
+  await assert.rejects(
+    actor(1, "update cash_sessions set closing_cash_cents=500 where id=$1", [session]),
+    /open drawer/,
+  );
+  await assert.rejects(
+    actor(1, "update cash_sessions set status='closed' where id=$1", [session]),
+    /Missing closing/,
+  );
+  assert.deepEqual(
+    await actor(
+      3,
+      "update cash_sessions set status='closed', closing_cash_cents=1 where id=$1 returning id",
+      [session],
+    ),
+    [],
+  );
+  await actor(
+    1,
+    "update cash_sessions set status='closed', closing_cash_cents=1500, closed_by=$2 where id=$1",
+    [session, uid(3)],
+  );
+  assert.equal(await fee(1, 931), second);
+  const third = await fee(1, 932);
+  assert.deepEqual(
+    await read(
+      "select id,session_captured,cash_session_id from membership_receipts order by request_id",
+    ),
+    [
+      { id: first, session_captured: true, cash_session_id: null },
+      { id: second, session_captured: true, cash_session_id: session },
+      { id: third, session_captured: true, cash_session_id: null },
+    ],
+  );
+  assert.deepEqual(
+    await read(
+      "select s.closed_by,s.closing_cash_cents,sum(r.amount_cents)::int as assigned from cash_sessions s join membership_receipts r on r.cash_session_id=s.id group by s.id",
+    ),
+    [{ closed_by: uid(1), closing_cash_cents: 1500, assigned: 500 }],
   );
 });

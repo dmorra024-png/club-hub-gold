@@ -311,6 +311,101 @@ try {
   );
   assert.equal(await balance(), 2000);
   await verifyStock(7.295, 2.705);
+  // A holder and several independently connected operations must actually
+  // overlap. This also catches inconsistent lock order (cash session/account).
+  async function race(hold, after, contenders) {
+    let signal;
+    const locked = new Promise((resolve) => {
+      signal = resolve;
+    });
+    const first = full(
+      admin + hold + "\n\\echo SESSION_LOCKED\nSELECT pg_sleep(3);\n" + after + "COMMIT;",
+      (data) => {
+        if (data.includes("SESSION_LOCKED")) signal();
+      },
+    );
+    await Promise.race([
+      locked,
+      first.then(() => {
+        throw Error("Session lock not acquired");
+      }),
+    ]);
+    const others = contenders.map((sql) => full(admin + sql + "COMMIT;"));
+    const complete = Promise.allSettled([first, ...others]);
+    let waiters = 0;
+    for (let n = 0; n < 10; n++) {
+      waiters = Number(
+        (
+          await full(
+            "select count(*) from pg_stat_activity where datname='snoop_full' and wait_event_type='Lock';",
+          )
+        ).trim(),
+      );
+      if (waiters === contenders.length) break;
+      await new Promise((resolve) => setTimeout(resolve, 75));
+    }
+    const replies = await complete;
+    for (const result of replies) if (result.status === "rejected") throw result.reason;
+    assert.equal(waiters, contenders.length, "every contender must wait on the cash session");
+    return { sessions: replies.length, lockWaitersObserved: waiters };
+  }
+  const walletCentsAfterRefund = await balance();
+  const original = (
+    await full(`select id from socio_wallet_ledger where operation_id='${uid(820)}';`)
+  ).trim();
+  const rechargeRace = await race(
+    `select id from cash_sessions where id='${cashSession}' for update;`,
+    `select socio_wallet_topup_with_method('${club}','${member}','${cashSession}','${uid(850)}',2000,'card');`,
+    [
+      `select socio_wallet_void_topup('${original}','${cashSession}','${uid(851)}','Reintegro de prueba','card',true);`,
+    ],
+  );
+  assert.equal(await balance(), 2000);
+  assert.equal(
+    (
+      await full(`select kind,count(*),sum(delta_cents) from socio_wallet_ledger
+      group by kind order by kind;`)
+    )
+      .trim()
+      .split(/\r?\n/)
+      .join(","),
+    "refund|1|1500,spend|1|-1500,topup|2|4000,topup_reversal|1|-2000",
+  );
+  cases.push({ operation: "topup_during_void", ...rechargeRace, uniqueEntries: 2, status: "PASS" });
+
+  await full(`${admin}select socio_wallet_set_club_enabled(false,true);COMMIT;`);
+  const closeRace = await race(
+    `update cash_sessions set status='closed', closing_cash_cents=2500 where id='${cashSession}';`,
+    "",
+    [
+      `select create_order_with_items_and_payment('${member}',null,'${lines}','cash','${uid(860)}');`,
+      `select record_membership_receipt('${club}','${member}',500,'cash','Cuota simultánea','${uid(861)}');`,
+    ],
+  );
+  const tied = (
+    await full(`select o.cash_session_id is null,r.cash_session_id is null,r.session_captured,
+      s.status,s.closing_cash_cents,s.closed_by='${uid(1)}',
+      o.created_at >= s.closed_at,r.recorded_at >= s.closed_at
+    from orders o cross join membership_receipts r cross join cash_sessions s
+    where o.checkout_request_id='${uid(860)}' and r.request_id='${uid(861)}' and s.id='${cashSession}';`)
+  ).trim();
+  assert.equal(tied, "t|t|t|closed|2500|t|t|t");
+  assert.equal(await countRows("orders"), 3);
+  assert.equal(await countRows("membership_receipts"), 1);
+  cases.push({
+    operation: "close_during_checkout_and_fee",
+    ...closeRace,
+    uniqueEntries: 2,
+    status: "PASS",
+  });
+  await verifyStock(6, 2.705);
+  const last = (
+    await full(`select id from orders where checkout_request_id='${uid(860)}';`)
+  ).trim();
+  await full(
+    `${admin}select annul_financial_order('${member}','${last}','Ajuste de prueba');COMMIT;`,
+  );
+  await verifyStock(7.295, 2.705);
   const version = (await psql("SHOW server_version;")).trim();
   const result = {
     engine: `PostgreSQL ${version}`,
@@ -322,7 +417,7 @@ try {
     cases,
     stockUnchanged: true,
     fullSchemaStockRestored: true,
-    walletCentsAfterRefund: await balance(),
+    walletCentsAfterRefund,
     paymentExecuted: false,
   };
   await writeFile(

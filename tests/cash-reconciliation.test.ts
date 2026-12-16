@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   reconcileCash,
+  cashMovements,
   cashDaySummary,
   countedCashOnDay,
   dayRevenue,
@@ -134,4 +135,30 @@ test("closing-day reconciliation includes full overnight interval but daily rece
       ),
     /duplicada incoherente/,
   );
+});
+
+test("an explicit receipt session wins over clock inference, including no drawer", () => {
+  const historical = {
+    id: "legacy",
+    amount_cents: 500,
+    payment_method: "cash",
+    recorded_by: session.user_id,
+    recorded_at: "2026-11-08T00:30:00Z",
+  };
+  const captured = { ...historical, session_captured: true };
+  const entries = cashMovements(
+    [],
+    [
+      historical,
+      { ...captured, id: "outside", cash_session_id: null },
+      { ...captured, id: "different", cash_session_id: "another" },
+      { ...captured, id: "this", cash_session_id: session.id },
+    ],
+    [session],
+  );
+  assert.equal(entries.find((m) => m.id === "legacy")?.session_id, session.id);
+  assert.equal(entries.find((m) => m.id === "outside")?.session_id, null);
+  assert.equal(entries.find((m) => m.id === "different")?.session_id, "another");
+  assert.equal(reconcileCash(session, entries).cash, 1000);
+  assert.equal(dayRevenue(entries, "2026-11-08T00:00:00Z", "2026-11-09T00:00:00Z"), 2000);
 });

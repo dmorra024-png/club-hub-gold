@@ -24,6 +24,8 @@ export type Database = {
           recorded_by: string;
           operator_name: string;
           recorded_at: string;
+          cash_session_id: string | null;
+          session_captured: boolean;
           amount_cents: number;
           payment_method: string;
           description: string;
@@ -38,6 +40,8 @@ export type Database = {
           recorded_by: string;
           operator_name: string;
           recorded_at?: string;
+          cash_session_id?: string | null;
+          session_captured?: boolean;
           amount_cents: number;
           payment_method: string;
           description: string;
@@ -50,6 +54,7 @@ export type Database = {
       cash_sessions: {
         Row: {
           closed_at: string | null
+          closed_by: string | null
           closing_cash_cents: number | null
           club_id: string
           created_at: string

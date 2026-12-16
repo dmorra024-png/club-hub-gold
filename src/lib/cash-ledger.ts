@@ -77,7 +77,7 @@ export async function readCashLedger(
     own(
       client
         .from("membership_receipts")
-        .select("id,amount_cents,recorded_by,recorded_at,payment_method")
+        .select("id,amount_cents,recorded_by,recorded_at,payment_method,cash_session_id,session_captured")
         .eq("club_id", scope.clubId)
         .gte("recorded_at", start)
         .lt("recorded_at", end),
