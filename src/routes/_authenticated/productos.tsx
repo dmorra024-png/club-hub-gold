@@ -6,7 +6,7 @@ import { transcribeAudio } from "@/lib/voice-agent.functions";
 import { productFormVoice, contextualProductDictation } from "@/lib/product-form-voice";
 import { voiceStockCandidates } from "@/lib/voice/stock-candidates";
 import { parseVoiceStockMovement } from "@/lib/voice/stock-command";
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, useRouterState } from "@tanstack/react-router";
 import { SnoopLayout } from "@/components/SnoopLayout";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
@@ -205,7 +205,11 @@ function ProductosPage() {
   const [loadedScope, setLoadedScope] = useState("");
   const [catalogError, setCatalogError] = useState("");
   const catalogRequest = useRef(0);
-  const [tab, setTab] = useState<TabId>("stock");
+  // The Stock shortcut opens location balances directly, including on reload.
+  const hash = useRouterState({ select: (state) => state.location.hash });
+  const initialTab = hash === "almacen" ? "almacen" : "stock";
+  const [tab, setTab] = useState<TabId>(initialTab);
+  useEffect(() => setTab(initialTab), [initialTab]);
   const activeTab = useRef(tab);
   activeTab.current = tab;
   const [cats, setCats] = useState<Category[]>([]);
@@ -537,16 +541,13 @@ function ProductosPage() {
   return (
     <SnoopLayout title="Productos" subtitle="Stock, categorías y altas">
       <span data-snoop-products-page={loading ? undefined : "ready"} hidden />
-      <div className="flex gap-2 overflow-x-auto -mx-1 px-1 mb-4 sm:mb-6 sm:flex-wrap scrollbar-thin">
+      <div className="snoop-product-tabs" role="group" aria-label="Secciones de productos">
         {TABS.map((t) => (
           <button
             key={t.id}
+            type="button"
+            aria-pressed={tab === t.id}
             onClick={() => setTab(t.id)}
-            className={`shrink-0 px-3 sm:px-4 py-2 rounded-lg text-[11px] sm:text-xs uppercase tracking-[0.18em] font-display border transition ${
-              tab === t.id
-                ? "border-neon text-neon bg-neon/10 glow-neon-soft"
-                : "border-border text-muted-foreground hover:text-neon hover:border-neon/40"
-            }`}
           >
             {t.label}
           </button>
