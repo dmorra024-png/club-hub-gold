@@ -427,16 +427,23 @@ test("authorized records adapter reads real synthetic SQL rows and RLS hides ano
   for (const kind of ["members", "products", "stock", "categories", "membership_plans"]) {
     const found = await voiceRecordsRead(options, { kind, query: "" });
     assert(found.rows.length > 0);
-    if (kind === "members")
+    if (kind === "members") {
       await assert.rejects(
         () =>
           voiceRecordsRead(
             { ...options, access: { ...access, clubId: other } },
             { kind, query: "" },
           ),
-        /UNAVAILABLE/,
+        { message: "VOICE_READ_FORBIDDEN" },
       );
-    else {
+      await assert.rejects(
+        () => voiceRecordsRead(
+          { ...options, fetch: async () => new Response(null, { status: 503 }) },
+          { kind, query: "" },
+        ),
+        { message: "VOICE_READ_UNAVAILABLE" },
+      );
+    } else {
       const hidden = await voiceRecordsRead(
         { ...options, access: { ...access, clubId: other } },
         { kind, query: "" },
