@@ -208,9 +208,19 @@ test("manual and signed access verify scope, evidence, status and stable receipt
   await assert.rejects(scan(member, 812), { code: "23505" });
   const totals = await call(1, "snoop_access_totals()");
   assert.equal(totals.inside, totals.entries);
-  await db.query(
-    "insert into socio_member_cards(club_id,member_id,club_name,member_number,active) values($1,$2,'A','1',true)",
-    [club, member],
+  // An eligible member has a usable card even with Monedero off.
+  // Require the real provisioning trigger to have created it before scanning.
+  assert.deepEqual(
+    (
+      await db.query(
+        `select c.active,c.wallet_enabled,c.revoked_at,m.member_number=c.member_number as same_number,
+         exists(select from socio_wallet_accounts where club_id=c.club_id and member_id=c.member_id) as account
+       from socio_member_cards c join members m on m.id=c.member_id and m.club_id=c.club_id
+       where c.club_id=$1 and c.member_id=$2`,
+        [club, member],
+      )
+    ).rows,
+    [{ active: true, wallet_enabled: false, revoked_at: null, same_number: true, account: false }],
   );
   const nonce = () =>
     call(1, "socio_staff_consume_qr($1,$2,'synthetic-scanner-00001')", [club, member]);

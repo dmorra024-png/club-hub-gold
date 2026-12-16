@@ -27,31 +27,34 @@ CREATE POLICY snoop_wallet_still_valid ON public.socio_wallet_accounts AS RESTRI
 CREATE POLICY snoop_wallet_entries_still_valid ON public.socio_wallet_ledger AS RESTRICTIVE
  FOR SELECT TO authenticated USING(public.can_operate_club(club_id,'use_cash')
   OR public.can_operate_club(club_id,'view_reports') OR snoop_private.socio_access_current(club_id,member_id));
--- A new eligible member in an enabled club starts with a zero balance.
+-- The digital card exists independently of Monedero. Only an enabled
+-- wallet can provision an account, with an initial balance of zero.
 -- Changing a fee or renewing a membership must never erase a balance or lift a revocation.
 CREATE OR REPLACE FUNCTION public.socio_wallet_sync_member_on_change()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
-DECLARE club_name text;
+DECLARE club_name text; enable_wallet boolean;
 BEGIN
  IF new.registration_pending OR NOT snoop_private.adult(new.birth_date) THEN RETURN new; END IF;
- SELECT c.name INTO club_name FROM public.clubs c JOIN public.socio_club_wallet_settings w ON w.club_id=c.id
- WHERE c.id=new.club_id AND c.active AND w.enabled
+ SELECT c.name,coalesce(w.enabled,false) INTO club_name,enable_wallet
+ FROM public.clubs c LEFT JOIN public.socio_club_wallet_settings w ON w.club_id=c.id
+ WHERE c.id=new.club_id AND c.active
  AND (c.subscription_expires_at IS NULL OR c.subscription_expires_at>now());
  IF NOT FOUND OR NOT snoop_private.member_ready(new) THEN RETURN new; END IF;
  INSERT INTO public.socio_member_cards(club_id,member_id,club_name,member_number,active,wallet_enabled)
- VALUES(new.club_id,new.id,club_name,new.member_number,true,true)
+ VALUES(new.club_id,new.id,club_name,new.member_number,true,enable_wallet)
  ON CONFLICT(club_id,member_id) DO UPDATE SET
-  club_name=excluded.club_name,member_number=excluded.member_number,wallet_enabled=true,updated_at=now()
+  club_name=excluded.club_name,member_number=excluded.member_number,
+  wallet_enabled=excluded.wallet_enabled,updated_at=now()
  WHERE public.socio_member_cards.active AND public.socio_member_cards.revoked_at IS NULL;
- IF FOUND THEN
+ IF FOUND AND enable_wallet THEN
   INSERT INTO public.socio_wallet_accounts(club_id,member_id,balance_cents)
   VALUES(new.club_id,new.id,0) ON CONFLICT(club_id,member_id) DO NOTHING;
  END IF;
  RETURN new;
 END $$;
 REVOKE ALL ON FUNCTION public.socio_wallet_sync_member_on_change() FROM PUBLIC,anon,authenticated;
-DROP TRIGGER IF EXISTS socio_wallet_member_auto_sync ON public.members;
-CREATE TRIGGER socio_wallet_member_auto_sync
- AFTER INSERT OR UPDATE OF registration_pending,expires_at,member_number,avalador_member_id,birth_date ON public.members
+CREATE OR REPLACE TRIGGER socio_wallet_member_auto_sync
+ AFTER INSERT OR UPDATE OF registration_pending,expires_at,member_number,avalador_member_id,birth_date,
+  dni_photo_path,signature_path,contract_signed_at,contract_version ON public.members
  FOR EACH ROW EXECUTE FUNCTION public.socio_wallet_sync_member_on_change();
 COMMIT;

@@ -74,7 +74,9 @@ BEGIN
  UPDATE snoop_private.socio_invitations SET consumed_at=now() WHERE id=candidate.id;
  RETURN true;
 END $$;
-CREATE FUNCTION public.socio_issue_member_claim_from_auth(p_club_id uuid,p_member_id uuid,p_code text)
+-- The installed pilot already exposes this exact signature. Keep the same
+-- function OID and dependent objects, then enforce the grants below.
+CREATE OR REPLACE FUNCTION public.socio_issue_member_claim_from_auth(p_club_id uuid,p_member_id uuid,p_code text)
 RETURNS boolean LANGUAGE sql SECURITY INVOKER SET search_path='' AS $$
  SELECT snoop_private.issue_socio_invitation(p_club_id,p_member_id,p_code)
 $$;
