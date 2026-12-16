@@ -45,3 +45,20 @@ for (const rate of [16000, 24000, 44100, 48000]) {
     assert.equal(received.length,input.length+2);
   });
 }
+
+test("short syllable gaps survive but separate clatters do not join", () => {
+  function check(gap: number) {
+    const guard = new ReplyGuard(48000,true);
+    let at = 0;
+    for(const level of [0.1,0.2,0.12,0.19,...Array(gap).fill(0),0.2,0.13,0.23,0.15]){
+      const data = new ArrayBuffer(4096);
+      const view = new DataView(data);
+      for(let i=0;i<2048;i++)view.setInt16(i*2,level*32767*Math.sin(i*2*Math.PI*180/48000),true);
+      guard.capture(data,at,10,()=>{});
+      at+=2048/48000;
+    }
+    return guard.canInterrupt(at,10);
+  }
+  assert.ok(check(2));
+  assert.equal(check(6),false);
+});

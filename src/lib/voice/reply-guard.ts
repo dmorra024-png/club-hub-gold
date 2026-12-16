@@ -3,7 +3,7 @@
 // during playback until a sustained, modulated signal is detected.
 export class ReplyGuard {
   private floor = 0.006;
-  private pending: Array<{ data: ArrayBuffer; rms: number; duration: number }> = [];
+  private pending: Array<{ data: ArrayBuffer; rms: number; voiced: boolean }> = [];
   private confirmed = false;
   private last = -Infinity;
   private rate: number;
@@ -45,7 +45,7 @@ export class ReplyGuard {
     }
     if (now >= until) {
       // Preserve the onset of a command that straddles the end of a reply.
-      if (this.aec && rms > 0.025 && this.pending.length && this.pending.length * duration >= 0.12)
+      if (this.aec && rms > 0.025 && this.pending.length && this.pending.filter(f => f.voiced).length * duration >= 0.12)
         for (const frame of this.pending) send(frame.data);
       this.reset();
       this.floor += (Math.min(rms, 0.035) - this.floor) * (1 - Math.exp(-duration / 1.8));
@@ -61,17 +61,21 @@ export class ReplyGuard {
     // because a 2048-sample frame spans 43–128 ms on supported devices.
     const hz = crossings / (2 * duration);
     const candidate = rms >= Math.max(0.044, this.floor * 2.4) && hz >= 80 && hz < 3400;
+    // A word often has quiet consonants or a short break between syllables.
+    // Keep at most 600 ms, never concatenate speech across separate noises.
+    this.pending.push({ data, rms, voiced: candidate });
+    while (this.pending.length * duration > 0.6) this.pending.shift();
+    const voiced = this.pending.filter(f => f.voiced);
     if (!candidate) {
-      this.pending = [];
+      const lastVoiced = voiced.at(-1);
+      if (!lastVoiced || (this.pending.length - 1 - this.pending.indexOf(lastVoiced)) * duration > 0.13)
+        this.pending = [];
       send(new ArrayBuffer(data.byteLength));
       return;
     }
-    this.pending.push({ data, rms, duration });
-    const length = () => this.pending.reduce((sum, f) => sum + f.duration, 0);
-    while (this.pending.length > 1 && length() - this.pending[0].duration >= 0.32)
-      this.pending.shift();
-    const levels = this.pending.map(f => f.rms);
-    if (length() >= 0.32 && Math.max(...levels) >= 1.28 * Math.min(...levels)) {
+    const levels = voiced.map(f => f.rms);
+    if (voiced.length * duration >= 0.30 && this.pending.length * duration >= 0.32 &&
+        Math.max(...levels) >= 1.28 * Math.min(...levels)) {
       this.confirmed = true;
       for (const frame of this.pending) send(frame.data);
       this.pending = [];

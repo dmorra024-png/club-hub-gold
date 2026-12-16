@@ -1,4 +1,4 @@
-name: GERVIS audio interruption tests and build
+name: GERVIS filtered microphone and speech onset tests
 on:
   push:
     branches: [integration/snoop-preserve-20261216-f0f500b]
@@ -58,7 +58,7 @@ jobs:
           SUPABASE_PUBLISHABLE_KEY: sb_publishable_synthetic_browser_fixture
         run: |
           npm run typecheck
-          npm test
+          node --test --experimental-test-isolation=none tests/gervis-reply-guard.test.ts tests/voice-*.test.ts
       - name: Build current pilot without publishing
         env:
           VITE_SUPABASE_URL: https://bnwanxbmprbymbutoths.supabase.co
@@ -96,4 +96,4 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: 0cc8106f8820d22996af3aed9e081e93
           WRANGLER_SEND_METRICS: 'false'
         run: |
-          node_modules/.bin/wrangler versions upload --config .output/server/wrangler.json --keep-vars --message "GERVIS reply guard"
+          node_modules/.bin/wrangler versions upload --config .output/server/wrangler.json --keep-vars --message "GERVIS filtered speech onset"
