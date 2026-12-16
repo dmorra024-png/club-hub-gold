@@ -680,6 +680,16 @@ function Stock({
     raw: string;
     candidates: Product[];
   } | null>(null);
+  const stockReview = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    // Voice search may leave the list scrolled below the confirmation controls.
+    // Bring the review into view without focusing a destructive action.
+    if (!pendingChoice && !pendingAdj) return;
+    const frame = requestAnimationFrame(() =>
+      stockReview.current?.scrollIntoView({ block: "center", behavior: "instant" }),
+    );
+    return () => cancelAnimationFrame(frame);
+  }, [pendingChoice, pendingAdj]);
   const dict = useDictation((t) => applyVoice(t));
 
   const q = norm(search);
@@ -837,6 +847,8 @@ function Stock({
       const candidates = voiceStockCandidates(prods, norm(name), norm);
       const raw = name + " " + (delta > 0 ? "+" : "") + change.replace(/^\+/, "");
       if (candidates.length > 1) {
+        setFilter("all");
+        setSearch(name);
         setPendingChoice({ delta, raw, candidates: candidates.slice(0, 12) });
         return "multiple";
       }
@@ -846,6 +858,8 @@ function Stock({
       if (!category || (category.unit_type === "unit" && !Number.isInteger(delta))) return false;
       const newStock = Math.round((Number(prod.stock) + delta) * 100) / 100;
       if (!Number.isFinite(newStock) || newStock < 0) return false;
+      setFilter("all");
+      setSearch(prod.name);
       setPendingAdj({ prod, delta, newStock, raw });
       return true;
     },
@@ -899,7 +913,7 @@ function Stock({
   return (
     <div className="space-y-6">
       {pendingChoice && (
-        <div className="rounded-2xl border-2 border-neon bg-neon/10 p-4 glow-neon-soft">
+        <div ref={stockReview} className="rounded-2xl border-2 border-neon bg-neon/10 p-4 glow-neon-soft">
           <div className="flex items-start justify-between gap-3 mb-3">
             <div>
               <div className="text-[10px] uppercase tracking-[0.3em] text-neon-dim">
@@ -941,7 +955,7 @@ function Stock({
       )}
 
       {pendingAdj && (
-        <div className="rounded-2xl border-2 border-neon bg-neon/10 p-4 flex flex-col sm:flex-row sm:items-center gap-3 glow-neon-soft">
+        <div ref={stockReview} className="rounded-2xl border-2 border-neon bg-neon/10 p-4 flex flex-col sm:flex-row sm:items-center gap-3 glow-neon-soft">
           <div className="flex-1 min-w-0">
             <div className="text-[10px] uppercase tracking-[0.3em] text-neon-dim">
               Confirmar movimiento
