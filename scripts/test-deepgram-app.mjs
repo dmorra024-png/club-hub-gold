@@ -1057,6 +1057,36 @@ for (const [label, engine, device] of [
       throw Error("Application did not acknowledge synthetic action " + p.intent);
     };
     if (gervisDrafts) {
+      // A settled screenshot misses the frames where a Sonner toast slides in
+      // or is swiped away. Record the actual hit target throughout the journey.
+      await page.evaluate(() => {
+        const sample = { frames: 0, withToast: 0, blocked: null, request: 0 };
+        window.__voiceHitTest = sample;
+        function inspect() {
+          sample.request = requestAnimationFrame(inspect);
+          const bar = document.querySelector('.gervis-panel[data-compact="true"]');
+          if (!bar) return;
+          sample.frames++;
+          if (document.querySelector("[data-sonner-toast]")) sample.withToast++;
+          for (const control of bar.querySelectorAll('button,[role="status"]')) {
+            const box = control.getBoundingClientRect();
+            if (!box.height || !box.width) continue;
+            const top = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+            if (!control.contains(top) && !sample.blocked) {
+              sample.blocked = {
+                path: location.pathname,
+                target: control.getAttribute("aria-label") || control.getAttribute("role"),
+                hit: top?.tagName,
+                className: top?.getAttribute("class"),
+                toast: Boolean(top?.closest("[data-sonner-toast]")),
+                controlTop: box.top,
+                hitTop: top?.getBoundingClientRect().top,
+              };
+            }
+          }
+        }
+        inspect();
+      });
       const { compileGervisAction } = await import("../src/lib/gervis-snoop/action-contract.ts");
       const semantic = (name, args, utterance = Object.values(args).join(" ")) => {
         const r = compileGervisAction(name, args);
@@ -1324,6 +1354,14 @@ for (const [label, engine, device] of [
       assert.equal(activity.summary.count, 14);
       assert.equal(activity.summary.scope, "club");
       await capture("activity", "Nuovi soci · 14 · Club");
+      const samples = await page.evaluate(() => {
+        const check = window.__voiceHitTest;
+        cancelAnimationFrame(check.request);
+        return check;
+      });
+      console.log(label, "voice hit targets", JSON.stringify(samples));
+      assert(samples.frames > 0 && samples.withToast > 0, "No live notification frames checked");
+      assert.equal(samples.blocked, null, JSON.stringify(samples));
       assert.equal(await panel.getAttribute("lang"), "it");
       assert.equal(await page.evaluate(() => localStorage.getItem("snoop:voice-language")), "it");
       assert(capturedInputSignal && capturedInputBytes > 0, "PCM signal never reached the gateway");
@@ -1341,6 +1379,9 @@ for (const [label, engine, device] of [
       browserResults.push({
         browser: label,
         scenario: "gervis-drafts",
+        checkedFrames: samples.frames,
+        notificationFrames: samples.withToast,
+        blockedTarget: samples.blocked,
         gateway: "local-workerd",
         syntheticProvider: true,
         syntheticAudio: true,

@@ -168,6 +168,9 @@
    the current recognition result and the stop button operable. */
 body:has(.gervis-panel[data-compact="true"]) [data-sonner-toaster][data-y-position="top"] {
   top: var(--gervis-height, 116px);
+  /* Sonner starts top notices at translateY(-100%). Clip only that edge,
+     including swipe/exit hit areas, while leaving the stack below interactive. */
+  clip-path: inset(0 -100vw -100vh);
 }
 
 html:has(.gervis-panel[data-compact="true"]) {

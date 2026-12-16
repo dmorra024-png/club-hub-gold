@@ -1,6 +1,6 @@
 # SNOOP · Stato della versione integrata
 
-**16 dicembre 2026 · branch `snoop-final-release` · codice fino a `6e0d3dd`.** Candidato al collaudo in staging. Nessun deploy, nessun accesso a dati reali, nessuna migrazione applicata a progetti esterni. I test e la demo usano solo dati sintetici.
+**16 dicembre 2026 · branch `snoop-final-release` · integrazione e collaudo.** Candidato al collaudo in staging. Nessun deploy, nessun accesso a dati reali, nessuna migrazione applicata a progetti esterni. I test e la demo usano solo dati sintetici.
 
 ## Provenienza verificata
 
@@ -43,6 +43,10 @@ Usare Node 24, Bun 1.3.12 e il lockfile bloccato. Le variabili sintetiche e i co
 | App Socio | 6 casi browser con 36 immagini. Attivazione, cambio club, QR, saldo, logout e indisponibilità del backend con Auth simulata |
 | GERVIS | gateway Workerd locale, 32 turni sintetici, 25 riscontri dell'interfaccia per profilo su 4 profili, conferma, ripresa e Web Audio con segnale sintetico. Nessuna scrittura automatica nei percorsi di bozza |
 | Traduttore | modelli reali, testo e voce eSpeak sintetica, due direzioni, rilevamento automatico e selezione manuale in entrambi i motori |
+
+### Correzione finale della barra vocale
+
+Il controllo GERVIS della [seconda esecuzione](https://github.com/dmorra024-png/club-hub-gold/actions/runs/49748460339) su `fcca268` ha rilevato una sovrapposizione intermittente sul profilo Samsung. Riprodotta durante l'ingresso di una notifica Sonner nella scheda socio. La zona interattiva dell'animazione arrivava a 47,5 px dalla sommità, sopra il messaggio vocale a 52 px. La barra ora riserva quest'area anche durante la transizione. Conservata l'asserzione originaria e aggiunta l'analisi dei bersagli a ogni fotogramma. Nel nuovo collaudo locale, nessuna intercettazione su 520 fotogrammi, di cui 52 con notifica, nei quattro profili. Ricompilazione e scansione dei file pubblici superate.
 
 ## Ripresa e limiti del collaudo
 
