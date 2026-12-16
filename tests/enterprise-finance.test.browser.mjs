@@ -16,13 +16,15 @@ test("Finanzas rendered component isolates club snapshots and distinguishes erro
   "@/components/SnoopLayout":'import React from "react";export function SnoopLayout(p){return React.createElement("main",null,React.createElement("h1",null,p.title),p.children)}',
   "@/hooks/useVoiceToolPort":'export const useVoiceToolPort=(name,port)=>{window.__refresh=port.refresh};',
   "@/hooks/useAuth":'import {useSyncExternalStore} from "react";export function useAuth(){return useSyncExternalStore(cb=>{window.__listeners.add(cb);return()=>window.__listeners.delete(cb)},()=>window.__auth)}',
-  "@/integrations/supabase/client":'export const supabase={from(table){let club;const q={select(){return q},eq(k,v){if(k==="club_id")club=v;return q},order(){return q},limit(){return q},then(a,b){return window.__read(table,club).then(a,b)}};return q}};',
+  "@/integrations/supabase/client":'export const supabase={from(table){let club;const q={select(){return q},eq(k,v){if(k==="club_id")club=v;return q},order(){return q},range(start,end){return window.__read(table,club).then(r=>({...r,count:r.data?.length,data:r.data?.slice(start,end+1)??null}))}};return q}};',
  };
  const source=`import React from 'react';import{createRoot}from'react-dom/client';import{Route}from'./src/routes/_authenticated/ajustes.finanzas.tsx';
  window.__listeners=new Set();window.__auth={isAdmin:true,loading:false,access:{clubId:'club-a'},user:{id:'admin-a'}};window.__held=[];window.__mode='held';window.__writes=0;
  window.__switch=(club,user)=>{window.__auth={...window.__auth,access:{clubId:club},user:{id:user}};for(const cb of window.__listeners)cb()};
  window.__read=(table,club)=>{if(window.__mode==='held')return new Promise(resolve=>window.__held.push({table,club,resolve}));return Promise.resolve(window.__reply(table,club,window.__mode))};
  window.__reply=(table,club,mode)=>mode==='error'?{data:null,error:{message:'private upstream'}}:{error:null,data:table==='snoop_expenses'?[{id:club+'-expense',category:'otros',description:club==='club-a'?'A confidential rent':'B authorized rent',amount_cents:club==='club-a'?98765:2300,payment_method:'efectivo',occurred_on:'2026-12-05',supplier_id:null,cancelled_at:null}]:[]};
+ const priorReply=window.__reply;
+ window.__reply=(table,club,mode)=> mode==="large" && table==="snoop_expenses" ? {error:null,data:Array.from({length:501},(_,n)=>({id:"expense-"+n,description:"Synthetic",amount_cents:100,payment_method:"efectivo",cancelled_at:null}))} : priorReply(table,club,mode);
  window.__release=(club,mode)=>{const held=window.__held.filter(x=>x.club===club);window.__held=window.__held.filter(x=>x.club!==club);for(const q of held)q.resolve(window.__reply(q.table,q.club,mode))};
  createRoot(document.getElementById('root')).render(React.createElement(Route.component));`;
  const bundle=await build({stdin:{contents:source,resolveDir:process.cwd(),loader:'tsx'},bundle:true,write:false,platform:'browser',format:'iife',jsx:'automatic',plugins:[{name:'synthetic-ports',setup(b){b.onResolve({filter:/.*/},args=>args.path in stubs?{path:args.path,namespace:'synthetic'}:null);b.onLoad({filter:/.*/,namespace:'synthetic'},args=>({contents:stubs[args.path],loader:'js',resolveDir:process.cwd()}));b.onResolve({filter:/^@\//},args=>({path:resolve('src',args.path.slice(2))+'.ts'}));}}]});
@@ -59,17 +61,19 @@ test("Finanzas rendered component isolates club snapshots and distinguishes erro
    await page.getByRole('button',{name:'Contabilidad',exact:true}).click();
    assert(!(await page.locator('body').innerText()).includes('0,00'));
    assert(!(await page.locator('body').innerText()).includes('23,00'));
-   await mkdir('docs/enterprise/finance',{recursive:true});
-   await page.screenshot({path:`docs/enterprise/finance/${name}-read-error.png`,fullPage:true});
+   await mkdir('.sandbox/screenshots/finance',{recursive:true});
+   await page.screenshot({path:`.sandbox/screenshots/finance/${name}-read-error.png`,fullPage:true});
    await page.evaluate(()=>window.__mode='ready');
    await page.getByRole('button',{name:'Reintentar carga'}).click();
    await page.getByText('23,00',{exact:false}).first().waitFor();
    assert.equal(await page.getByRole('alert').count(),0);
+   await page.evaluate(()=>{window.__mode='large';return window.__refresh()});
+   await page.getByText('501,00',{exact:false}).first().waitFor();
    assert.deepEqual(errors,[]);
    assert.equal(await page.evaluate(()=>window.__writes),0);
-   results.push({browser:name,result:'PASS',component:'actual Finanzas route',syntheticAuthAndData:true,fullAppStylingVerified:false,scopeSwitch:true,outOfOrder:true,staleScopeRefresh:true,errorNotZero:true,retry:true,writes:0});
+   results.push({browser:name,result:'PASS',component:'actual Finanzas route',syntheticAuthAndData:true,fullAppStylingVerified:false,scopeSwitch:true,outOfOrder:true,staleScopeRefresh:true,errorNotZero:true,retry:true,paginated:501,writes:0});
   }finally{await browser.close()}
  }
- await writeFile('docs/enterprise/finance/browser-results.json',JSON.stringify(results,null,2)+'\n');
+ await writeFile('.sandbox/screenshots/finance/browser-results.json',JSON.stringify(results,null,2)+'\n');
  }finally{await new Promise(r=>server.close(r))}
 });

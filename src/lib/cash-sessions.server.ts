@@ -106,13 +106,18 @@ export async function loadCash(client: any, scope: CashScope, day: string, now =
           r.recorded_by === session.user_id,
       )
       .reduce((n: number, r: any) => n + r.cents, 0);
-    // Original orders do not record payment method: annulment cannot imply cash was returned.
-    session.unverified_cancelled_cash = ordersWithPayment.some(
-      (o: any) =>
-        o.status === "cancelled" && o.payment_method !== "wallet" &&
-        o.cash_session_id === session.id &&
-        o.created_by === session.user_id,
-    );
+    // A cancellation removes revenue, but the original receipt stays in the
+    // drawer until a refund is recorded, possibly in another session or method.
+    const cancelled = ordersWithPayment.filter((o:any) =>
+      o.status==="cancelled" && o.cash_session_id===session.id && o.created_by===session.user_id);
+    session.unverified_cancelled_cash = cancelled.some((o:any) =>
+      !["cash","card","transfer","wallet"].includes(o.payment_method));
+    session.cancelled_cash_cents = cancelled.filter((o:any)=>o.payment_method==="cash")
+      .reduce((n:number,o:any)=>{
+        if (!Number.isSafeInteger(o.total_cents) || o.total_cents < 0 ||
+            !Number.isSafeInteger(n+o.total_cents)) throw new Error("Importe de anulación no válido");
+        return n+o.total_cents;
+      },0);
   }
   const movements = cashMovements(ordersWithPayment, fees, sessions, walletEvidence.topups);
   const cancelled = orders.filter((o: any) => o.status === "cancelled");

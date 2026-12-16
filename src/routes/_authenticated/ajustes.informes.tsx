@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { addCalendarDays, madridToday } from "@/lib/member-administration";
 import { clubDayRange } from "@/lib/cash-summary";
+import { readReportPages, stockAtCutoff } from "@/lib/report-pages";
 import { InventoryCostReport } from "@/components/InventoryCostReport";
 import {
   ResponsiveContainer,
@@ -50,6 +51,11 @@ const RANGES: { id: Exclude<Range, "custom">; label: string; days: number }[] = 
 ];
 
 function InformesPage() {
+  const { user, access } = useAuth();
+  return <ScopedReports key={JSON.stringify([access.clubId, user?.id])}/>;
+}
+
+function ScopedReports() {
   const { can, loading, access } = useAuth();
   const isAdmin = can("view_reports");
   const nav = useNavigate();
@@ -73,6 +79,8 @@ function InformesPage() {
   }, [range, appliedCustom]);
   const [items, setItems] = useState<any[]>([]);
   const [movs, setMovs] = useState<any[]>([]);
+  const [retry, setRetry] = useState(0);
+  const [closingStock, setClosingStock] = useState(new Map<string, number>());
   const [products, setProducts] = useState<any[]>([]);
   const [cats, setCats] = useState<any[]>([]);
   const [checkIns, setCheckIns] = useState<any[]>([]);
@@ -89,60 +97,56 @@ function InformesPage() {
     setDataError(null);
     let cancelled = false;
     (async () => {
-      async function pages(make: () => any) {
-        const data: any[] = [];
-        for (let offset = 0; ; offset += 1000) {
-          const result = await make()
-            .order("id")
-            .range(offset, offset + 999);
-          if (result.error) return result;
-          data.push(...(result.data ?? []));
-          if ((result.data ?? []).length < 1000) return { data, error: null };
-        }
-      }
-      const [oi, sm, pr, ct, ci, orders] = await Promise.all([
-        pages(() =>
-          supabase.from("order_items").select("*").eq("club_id", clubId).gte("created_at", since).lt("created_at", until),
-        ),
-        supabase.from("stock_movements").select("*").gte("created_at", since).lt("created_at", until),
-        supabase.from("products").select("id,name,stock,buy_price,sell_price,category_id"),
-        supabase.from("product_categories").select("id,name,unit_type"),
-        supabase
-          .from("check_ins")
-          .select("id,direction,created_at,member_id")
-          .gte("created_at", since).lt("created_at", until),
-        pages(() =>
-          supabase
-            .from("orders")
-            .select("id,status")
-            .eq("club_id", clubId)
-            .eq("status", "completed")
-            .gte("created_at", since).lt("created_at", until),
-        ),
+      const pages = (make: () => any) => readReportPages<any>((from,to)=>{
+        if (cancelled) throw Error("STALE_REPORT");
+        return make().order("id").range(from,to);
+      });
+      const counted = { count: "exact" as const };
+      const [oi, sm, pr, ct, ci, orders, later] = await Promise.all([
+        pages(() => supabase.from("order_items").select("*",counted)
+          .eq("club_id", clubId).gte("created_at", since).lt("created_at", until)),
+        pages(() => supabase.from("stock_movements").select("*",counted)
+          .eq("club_id", clubId).gte("created_at", since).lt("created_at", until)),
+        pages(() => supabase.from("products").select("id,name,stock,buy_price,sell_price,category_id",counted)
+          .eq("club_id", clubId)),
+        pages(() => supabase.from("product_categories").select("id,name,unit_type",counted)
+          .eq("club_id", clubId)),
+        pages(() => supabase.from("check_ins").select("id,direction,created_at,member_id",counted)
+          .eq("club_id", clubId).gte("created_at", since).lt("created_at", until)),
+        pages(() => supabase.from("orders").select("id,status,total_cents",counted)
+          .eq("club_id", clubId).eq("status", "completed")
+          .gte("created_at", since).lt("created_at", until)),
+        Date.parse(until) <= Date.now() ?
+          pages(() => supabase.from("stock_movements").select("id,product_id,delta",counted)
+            .eq("club_id", clubId).gte("created_at", until)) : [],
       ]);
       if (cancelled) return;
-      if ([oi, sm, pr, ct, ci, orders].some((result) => result.error)) {
-        setDataError(
-          "No se pudieron cargar los informes. Comprueba la conexión y vuelve a intentarlo.",
-        );
-        setDataLoading(false);
-        return;
+      const completed = orders.filter(o => o.status === "completed");
+      const completedIds = new Set(completed.map(o => o.id));
+      const sales = oi.filter(i => completedIds.has(i.order_id));
+      const orderTotals = new Map<string, number>();
+      for (const line of sales) {
+        if (!Number.isSafeInteger(line.line_total_cents)) throw Error("INVALID_ITEM");
+        orderTotals.set(line.order_id,(orderTotals.get(line.order_id)??0)+line.line_total_cents);
       }
-      const completedIds = new Set(
-        (orders.data ?? []).filter((o: any) => o.status === "completed").map((o: any) => o.id),
-      );
-      setItems((oi.data ?? []).filter((i: any) => completedIds.has(i.order_id)));
+      if(completed.some(o => o.total_cents !== orderTotals.get(o.id))) throw Error("INCONSISTENT_REPORT");
+      setClosingStock(stockAtCutoff(pr,later));
+      setItems(sales);
       setCompletedOrderCount(completedIds.size);
-      setMovs(sm.data ?? []);
-      setProducts(pr.data ?? []);
-      setCats(ct.data ?? []);
-      setCheckIns(ci.data ?? []);
+      setMovs(sm);
+      setProducts(pr);
+      setCats(ct);
+      setCheckIns(ci);
       setDataLoading(false);
-    })();
+    })().catch(()=>{
+      if(cancelled)return;
+      setDataError("No se pudieron verificar los informes. Comprueba la conexión y vuelve a intentarlo.");
+      setDataLoading(false);
+    });
     return () => {
       cancelled = true;
     };
-  }, [period.start, period.end, isAdmin, access.clubId]);
+  }, [period.start, period.end, isAdmin, access.clubId, retry]);
 
   const accessStats = useMemo(() => {
     const todayStart = clubDayRange(madridToday()).start;
@@ -288,14 +292,13 @@ function InformesPage() {
 
     const totals = new Map<string, Map<string, number>>();
     for (const [productId, list] of byProduct.entries()) {
-      const p = prodMap.get(productId);
-      let running = Number(p?.stock ?? 0);
+      let running = closingStock.get(productId) ?? 0;
       const totalByMovement = new Map<string, number>();
       [...list]
         .sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))
         .forEach((m) => {
           totalByMovement.set(m.id, running);
-          running -= Number(m.delta || 0);
+          running = (Math.round(running*1000)-Math.round(Number(m.delta)*1000))/1000;
         });
       totals.set(productId, totalByMovement);
     }
@@ -309,8 +312,9 @@ function InformesPage() {
           id: m.id,
           productId: m.product_id,
           productName: p?.name ?? "Producto eliminado",
-          day: String(m.created_at).slice(0, 10),
+          day: madridDay(String(m.created_at)),
           time: new Date(m.created_at).toLocaleTimeString("es-ES", {
+            timeZone:"Europe/Madrid",
             hour: "2-digit",
             minute: "2-digit",
           }),
@@ -320,7 +324,7 @@ function InformesPage() {
           totalAfter: totals.get(m.product_id)?.get(m.id) ?? Number(p?.stock ?? 0),
         };
       });
-  }, [movs, products]);
+  }, [movs, products, closingStock]);
 
   const dailyProductHistory = useMemo(() => {
     const map = new Map<
@@ -369,6 +373,7 @@ function InformesPage() {
       <SnoopLayout title="Informes">
         <div role="alert" className="p-6 text-destructive">
           {dataError}
+          <button type="button" className="block mt-2 underline" onClick={()=>setRetry(n=>n+1)}>Reintentar</button>
         </div>
       </SnoopLayout>
     );

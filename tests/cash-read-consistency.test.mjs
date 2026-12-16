@@ -3,7 +3,12 @@ import assert from "node:assert/strict";
 import { cashDataset, cashBackend, actor, club, day } from "../scripts/lib/cash-totals-fixture.mjs";
 import { readCashLedger, cashInstant } from "../src/lib/cash-ledger.ts";
 import { loadCash } from "../src/lib/cash-sessions.server.ts";
-import { cashMovements, cashDaySummary, sessionRevenue } from "../src/lib/cash-sessions.ts";
+import {
+  cashMovements,
+  cashDaySummary,
+  sessionRevenue,
+  reconcileCash,
+} from "../src/lib/cash-sessions.ts";
 import { clubDayRange } from "../src/lib/cash-summary.ts";
 import { madridToday } from "../src/lib/member-administration.ts";
 import { madridMidnight } from "../src/lib/membership-receipts.ts";
@@ -111,4 +116,45 @@ test("Home and report paginate the same ledger beyond the API row limit; a genui
   assert.equal(cashDaySummary(report.movements, [], start, end).totalCents, 1005);
   assert.equal(cashDaySummary([], [], start, end).totalCents, 0);
   assert.equal(client.writes, 0);
+});
+
+test("cancelled receipts stay in their original drawer until an actual cash refund, without inflating revenue", async () => {
+  const cases = [
+    ["cash", undefined, 6500],
+    ["cash", "cash", 5000],
+    ["cash", "card", 6500],
+    ["card", "cash", 3500],
+    ["card", "card", 5000],
+    ["transfer", undefined, 5000],
+    ["wallet", undefined, 5000],
+    [null, "cash", null],
+  ];
+  for (const [received, returned, expected] of cases) {
+    const records = cashDataset();
+    const [order] = records.orders.filter((o) => o.status === "cancelled");
+    records.orders = [{ ...order, payment_method: received, total_cents: 1500 }];
+    records.membership_receipts = [];
+    if (returned)
+      records.financial_order_refunds.push({
+        id: "refund",
+        club_id: club,
+        recorded_by: actor,
+        recorded_at: "2026-11-10T11:00:00Z",
+        cents: 1500,
+        method: returned,
+        cash_session_id: returned === "cash" ? "session-a" : null,
+      });
+    const report = await loadCash(
+      cashBackend(records),
+      { userId: actor, clubId: club },
+      day,
+      () => new Date("2026-11-10T18:00:00Z"),
+    );
+    assert.deepEqual(report.movements, []);
+    assert.equal(reconcileCash(report.sessions[0], report.movements).expected, expected);
+    assert.equal(
+      cashDaySummary(report.movements, report.sessions, report.start, report.end).totalCents,
+      0,
+    );
+  }
 });

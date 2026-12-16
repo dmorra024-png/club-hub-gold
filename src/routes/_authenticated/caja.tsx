@@ -207,6 +207,9 @@ function Caja() {
                           <strong>{money(sessionRevenue(session, data.movements))}</strong>
                         </p>
                         <p>Ingresos en efectivo: {money(reconciliation!.cash)}</p>
+                        {(session.cancelled_cash_cents ?? 0) > 0 && (
+                          <p>Efectivo recibido en pedidos anulados: {money(session.cancelled_cash_cents!)}</p>
+                        )}
                         {(session.refund_cash_cents ?? 0) > 0 && (
                           <p>
                             Reembolsos de efectivo registrados: {money(session.refund_cash_cents!)}
@@ -335,6 +338,8 @@ function Caja() {
                           </div>
                           <div className="snoop-caja-shift-revenue"><span>Ingresos registrados</span><strong>{money(sessionRevenue(s, data.movements))}</strong></div>
                           <div className="snoop-caja-shift-detail"><span>Fondo inicial</span><strong>{money(s.opening_cash_cents)}</strong></div>
+                          {!!s.cancelled_cash_cents && <div className="snoop-caja-shift-detail"><span>Cobros de pedidos anulados</span><strong>{money(s.cancelled_cash_cents)}</strong></div>}
+                          {!!s.refund_cash_cents && <div className="snoop-caja-shift-detail"><span>Reembolsos en efectivo</span><strong>−{money(s.refund_cash_cents)}</strong></div>}
                           {s.closing_cash_cents !== null && <div className="snoop-caja-shift-detail"><span>Efectivo contado al cierre</span><strong>{money(s.closing_cash_cents)}</strong></div>}
                           <div className="snoop-caja-shift-detail"><span>Efectivo esperado</span><strong>{balance.expected === null ? "No determinable" : money(balance.expected)}</strong></div>
                           {balance.expected === null && <p className="snoop-caja-shift-note">No determinable: hay pagos sin método identificado o anulaciones sin efectivo verificado.</p>}

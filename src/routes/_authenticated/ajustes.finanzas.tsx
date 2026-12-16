@@ -4,6 +4,7 @@ import { useAuth } from "@/hooks/useAuth";
 import { supabase } from "@/integrations/supabase/client";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ReceiptText, Truck, ChartNoAxesCombined, Plus, AlertTriangle } from "lucide-react";
+import { readReportPages } from "@/lib/report-pages";
 import { useVoiceToolPort } from "@/hooks/useVoiceToolPort";
 import { FinanceReadCoordinator, currentFinanceState, financeScope, type FinanceLoadState } from "@/lib/finance-load-state";
 
@@ -65,16 +66,27 @@ function Finanzas(){
   const requestScope=scope;
   if(!clubId||!requestScope||scopeRef.current!==requestScope)return;
   await reads.current.load(requestScope,async()=>{
-   const [s,e,p]=await Promise.all([
-    db.from("snoop_suppliers").select("id,name,contact,notes").eq("club_id",clubId).order("name").limit(500),
-    db.from("snoop_expenses").select("id,category,description,amount_cents,payment_method,occurred_on,created_at,supplier_id,cancelled_at,cancel_reason").eq("club_id",clubId).order("created_at",{ascending:false}).limit(500),
-    db.from("snoop_purchases").select("id,supplier_id,reference,description,amount_cents,status,created_at").eq("club_id",clubId).order("created_at",{ascending:false}).limit(500),
+   const page = <T extends {id:string},>(table:string, fields:string, order:string) =>
+     readReportPages<T>((from,to)=>{
+       if(scopeRef.current!==requestScope) throw Error("STALE_SCOPE");
+       return db.from(table).select(fields,{count:"exact"}).eq("club_id",clubId)
+         .order(order,{ascending:order==="name"}).order("id").range(from,to);
+     });
+   const [suppliers,expenses,purchases]=await Promise.all([
+    page<Supplier>("snoop_suppliers","id,name,contact,notes","name"),
+    page<Expense>("snoop_expenses","id,category,description,amount_cents,payment_method,occurred_on,created_at,supplier_id,cancelled_at,cancel_reason","created_at"),
+    page<Purchase>("snoop_purchases","id,supplier_id,reference,description,amount_cents,status,created_at","created_at"),
    ]);
-   if(s.error||e.error||p.error)throw Error("FINANCE_READ_FAILED");
-   return {suppliers:s.data??[],expenses:e.data??[],purchases:p.data??[]};
+   if([...expenses,...purchases].some(row=>!Number.isSafeInteger(row.amount_cents)||row.amount_cents<=0))
+     throw Error("INVALID_AMOUNT");
+   return {suppliers,expenses,purchases};
   },next=>{if(scopeRef.current===requestScope)setSnapshot(next);});
  }
  useEffect(()=>{
+  setSupplierName("");setSupplierContact("");setSupplierNotes("");
+  setDescription("");setAmount("");setSupplierId("");setPurchaseSupplier("");
+  setPurchaseDescription("");setPurchaseAmount("");setPurchaseRef("");
+  setError("");setNotice("");setMethod("pendiente");setCategory("otros");
   if(scope)void reload();
   else reads.current.invalidate();
   return ()=>reads.current.invalidate();
@@ -82,14 +94,14 @@ function Finanzas(){
  async function submit(write:()=>Promise<void>){
   if(busy||!access.clubId||!isAdmin)return;
   setBusy(true);setError("");setNotice("");
-  try{await write();await reload();setNotice("Registro guardado correctamente.");}
-  catch(e){setError(e instanceof Error?e.message:"No se pudo guardar");}
+  try{await write();await reload();if(scopeRef.current===scope)setNotice("Registro guardado correctamente.");}
+  catch(e){if(scopeRef.current===scope)setError(e instanceof Error?e.message:"No se pudo guardar");}
   finally{setBusy(false);}
  }
  const committed=useMemo(()=>expenses.filter(e=>!e.cancelled_at&&e.payment_method!=="pendiente"),[expenses]);
  const totalPaid=committed.reduce((n,e)=>n+e.amount_cents,0);
  const totalDue=expenses.filter(e=>!e.cancelled_at&&e.payment_method==="pendiente").reduce((n,e)=>n+e.amount_cents,0);
- const purchased=purchases.reduce((n,p)=>n+p.amount_cents,0);
+ const purchased=purchases.filter(p=>p.status!=="cancelado").reduce((n,p)=>n+p.amount_cents,0);
  const name=(id:string|null)=>suppliers.find(s=>s.id===id)?.name??"—";
  if(loading||!isAdmin)return <SnoopLayout title="Finanzas"><p className="text-muted-foreground">Verificando permisos…</p></SnoopLayout>;
  return <SnoopLayout title="Finanzas" subtitle="Gastos, proveedores, compras y control administrativo">

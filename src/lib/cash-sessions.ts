@@ -11,6 +11,7 @@ export type CashSession = {
   status: string;
   notes?: string | null;
   refund_cash_cents?: number;
+  cancelled_cash_cents?: number;
   unverified_cancelled_cash?: boolean;
 };
 export type CashMovement = {
@@ -89,7 +90,7 @@ export function reconcileCash(session: CashSession, movements: CashMovement[]) {
     entries.some((m) => !["cash", "card", "transfer", "wallet"].includes(m.payment_method ?? ""));
   const expected = unknown
     ? null
-    : session.opening_cash_cents + cash - (session.refund_cash_cents ?? 0);
+    : session.opening_cash_cents + cash + (session.cancelled_cash_cents ?? 0) - (session.refund_cash_cents ?? 0);
   return {
     cash,
     expected,
