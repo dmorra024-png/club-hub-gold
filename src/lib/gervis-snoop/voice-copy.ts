@@ -8,11 +8,24 @@ const messages = {
   details: ["Detalles SNOOP", "Dettagli SNOOP", "SNOOP details"],
   compact: ["Minimizar SNOOP", "Riduci SNOOP", "Minimise SNOOP"],
   language: ["Idioma", "Lingua", "Language"],
-  ready: [
-    "Elige el idioma para empezar.",
-    "Scegli la lingua per iniziare.",
-    "Choose a language to start.",
+  ready: ["Asistente de voz", "Assistente vocale", "Voice assistant"],
+  move: [
+    "Arrastra para mover, toca para cambiar de vista",
+    "Trascina per spostare, tocca per cambiare vista",
+    "Drag to move, tap to switch views",
   ],
+  webVerified: ["Fuentes verificadas", "Fonti verificate", "Verified sources"],
+  webAmbiguous: [
+    "Nombre ambiguo. Acláralo.",
+    "Nome ambiguo. Precisa la ricerca.",
+    "Ambiguous name. Please clarify.",
+  ],
+  webUnavailable: [
+    "Fuentes no disponibles por ahora",
+    "Fonti al momento indisponibili",
+    "Sources temporarily unavailable",
+  ],
+  webMissing: ["Sin resultados en la web", "Nessun risultato sul web", "No results on the web"],
   consent: [
     "Acepto el procesamiento de voz y usaré datos ficticios.",
     "Accetto il trattamento della voce e userò dati fittizi.",
@@ -352,19 +365,19 @@ const messages = {
     "Club voice allowance reached.",
   ],
   providerRate: [
-    "Deepgram está limitando solicitudes. Reintenta más tarde.",
-    "Deepgram limita le richieste. Riprova tra poco.",
-    "Deepgram rate limit. Try again later.",
+    "Servicio de voz ocupado. Inténtalo más tarde.",
+    "Servizio vocale occupato. Riprova tra poco.",
+    "Voice service busy. Try again later.",
   ],
   providerCredit: [
-    "Deepgram requiere crédito disponible.",
-    "Deepgram richiede credito disponibile.",
-    "Deepgram requires available credit.",
+    "Crédito de voz agotado.",
+    "Credito vocale esaurito.",
+    "Voice credit exhausted.",
   ],
   providerKey: [
-    "Revisa la conexión de Deepgram.",
-    "Controlla la configurazione Deepgram.",
-    "Check the Deepgram configuration.",
+    "Revisa la conexión del servicio de voz.",
+    "Controlla la connessione del servizio vocale.",
+    "Check the voice service connection.",
   ],
   sessionBusy: [
     "Ya hay una sesión activa.",
@@ -436,16 +449,8 @@ const messages = {
   ],
   overflow: ["Búfer de audio lleno.", "Buffer audio pieno.", "Audio buffer full."],
   invalid: ["Formato de audio no válido.", "Formato audio non valido.", "Invalid audio format."],
-  noAudio: [
-    "Deepgram no envió audio.",
-    "Deepgram non ha inviato audio.",
-    "Deepgram sent no audio.",
-  ],
-  silent: [
-    "Audio de Deepgram sin señal.",
-    "Audio Deepgram senza segnale.",
-    "Silent audio from Deepgram.",
-  ],
+  noAudio: ["No se recibió audio.", "Nessun audio ricevuto.", "No audio received."],
+  silent: ["Respuesta sin sonido.", "Risposta senza audio.", "No sound in this reply."],
   minutesLeft: ["Voz disponible", "Voce disponibile", "Voice time remaining"],
   pendingCost: [
     "Coste pendiente de tarifa verificada",

@@ -2,20 +2,22 @@ import { getClubAccessControl } from "@/lib/club-access-control.functions";
 import { connectionNotice } from "@/lib/voice/connection-result";
 import { GervisGlossary } from "./GervisGlossary";
 import {
-  AudioLines,
   ChevronDown,
   Ellipsis,
   Headphones,
+  Play,
+  VolumeX,
   Languages,
   Mic,
   Pause,
-  Square,
   X,
 } from "lucide-react";
 import { flushSync } from "react-dom";
 import { translatorHandoff, type TranslatorPair } from "@/lib/translator/handoff";
 import { handleWorkspaceRequest } from "@/lib/gervis-snoop/workspace";
-import { useCommittedEffect } from "@/hooks/useCommittedEffect";
+import { useVoiceDock } from "@/hooks/useVoiceDock";
+import { SnoopVoiceCore, type VoicePhase } from "./SnoopVoiceCore";
+import { SnoopWordmark } from "./SnoopWordmark";
 import {
   voiceCopy,
   voiceField,
@@ -103,8 +105,8 @@ export function DeepgramPilotVoice({
   );
   const [paused, setPaused] = useState(false);
   const [expanded, setExpanded] = useState(false);
-  const expandedRef = useRef(false);
-  expandedRef.current = expanded;
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const diagnosticRef = useRef<HTMLDetailsElement>(null);
   const [running, setRunning] = useState(false);
   const [audioSuspended, setAudioSuspended] = useState(false);
   const [audioDiagnostic, setAudioDiagnostic] = useState<
@@ -172,9 +174,16 @@ export function DeepgramPilotVoice({
   const [lines, setLines] = useState<Entry[]>([]);
   const [gervisSession, setGervisSession] = useState(requireGervis);
   // Already-received session transcript only. No new storage or telemetry.
-  const lastHeard = [...lines].reverse().find((line) => line.role === "user" && line.content.trim());
+  const lastHeard = [...lines]
+    .reverse()
+    .find((line) => line.role === "user" && line.content.trim());
 
-  const [citations, setCitations] = useState<{ name: string; sources: string[] } | null>(null);
+  const [citations, setCitations] = useState<{
+    name: string;
+    sources: string[];
+    summary?: string;
+    label: "webVerified" | "webUnavailable" | "webAmbiguous" | "webMissing";
+  } | null>(null);
   const [verifiedCount, setVerifiedCount] = useState<number | null>(null);
 
   const interrupt = useCallback(() => {
@@ -194,7 +203,8 @@ export function DeepgramPilotVoice({
       }
       setExpanded(false);
       setAudioDiagnostic(null);
-      setLines([]);
+      setHistoryOpen(false);
+      if (!preserveContext) setLines([]);
 
       setFormatDiagnostic(null);
       setExecution(null);
@@ -393,7 +403,7 @@ export function DeepgramPilotVoice({
       activatingStream.current = null;
       if (activatingContext.current === ctx) activatingContext.current = null;
       state.speaker.contextChanged();
-      setLines([]);
+      if (!paused) setLines([]);
       setResultNotice("");
       setGervisSession(requireGervis);
 
@@ -401,7 +411,11 @@ export function DeepgramPilotVoice({
       const supportsEchoCancellation =
         stream.getAudioTracks()[0]?.getSettings?.().echoCancellation === true;
       const bargeIn = new BargeIn(supportsEchoCancellation);
-      const replyGuard = new ReplyGuard(state.ctx.sampleRate, supportsEchoCancellation);
+      const replyGuard = new ReplyGuard(
+        state.ctx.sampleRate,
+        supportsEchoCancellation,
+        state.speaker,
+      );
       node.port.onmessage = (event: MessageEvent<ArrayBuffer>) => {
         if (
           generation.current !== current ||
@@ -413,8 +427,9 @@ export function DeepgramPilotVoice({
           return;
         if (!state.captureHealth.record(event.data)) return;
         if (state.gervis) {
-          replyGuard.capture(event.data, state.ctx.currentTime, state.speaker.playUntil,
-            (frame) => state.transport.capture(frame));
+          replyGuard.capture(event.data, state.ctx.currentTime, state.speaker.playUntil, (frame) =>
+            state.transport.capture(frame),
+          );
           return;
         }
         const decision = bargeIn.inspect(
@@ -577,7 +592,8 @@ export function DeepgramPilotVoice({
               });
               setPrivateRecords([]);
               setResultNotice("");
-              setExpanded(true);
+              setExpanded(false);
+              setHistoryOpen(false);
             }
           } else if (message.type === "AppExecutionExpired") {
             if (message.id !== executionId) return;
@@ -590,7 +606,6 @@ export function DeepgramPilotVoice({
             setResultNotice(t("reviewExpired"));
           } else if (message.type === "AppExecutionCancelRequested") {
             if (message.id !== executionId) return;
-            setExpanded(true);
             const notice = t("cancelFirst");
             setStatus(notice);
             setExecution((current) => (current ? { ...current, notice } : null));
@@ -683,7 +698,7 @@ export function DeepgramPilotVoice({
               });
           } else if (message.type === "AppReady") {
             if (requireGervis && message.gervis !== true) {
-              stop("GERVIS · " + t("invalidResponse"));
+              stop(t("invalidResponse"));
               return;
             }
             state.ready = true;
@@ -712,19 +727,20 @@ export function DeepgramPilotVoice({
             // An assistant transcript is a trustworthy new-turn boundary:
             // release the barge-in mute before its PCM audio arrives.
             resumePlaybackForAssistantText(state.speaker, message.role);
-            setLines((prev) =>
-              [
-                ...prev,
-                {
-                  role: message.role,
-                  content: String(message.content).slice(0, 1200),
-                },
-              ].slice(-8),
-            );
+            setLines((prev) => [
+              ...prev,
+              {
+                role: message.role,
+                content: String(message.content).slice(0, 1200),
+              },
+            ]);
           } else if (message.type === "UserStartedSpeaking") {
             providerTurn.current = message.turn ?? null;
             utterancePath.current = pathRef.current;
-            if (state.gervis && !replyGuard.canInterrupt(state.ctx.currentTime, state.speaker.playUntil))
+            if (
+              state.gervis &&
+              !replyGuard.canInterrupt(state.ctx.currentTime, state.speaker.playUntil)
+            )
               return;
             replyGuard.reset();
             setResultNotice("");
@@ -748,7 +764,10 @@ export function DeepgramPilotVoice({
           } else if (message.type === "AppProposal") {
             const result = message.result;
             setPrivateRecords([]);
-            if (message.gervis === true) setExpanded(false);
+            if (message.gervis === true) {
+              setExpanded(false);
+              setHistoryOpen(false);
+            }
             if (!result.ok || !result.proposal) {
               if (message.gervis === true && result.reason === "format") {
                 const safe = (s: unknown) =>
@@ -868,35 +887,35 @@ export function DeepgramPilotVoice({
                 reason === "SNOOP_ACCESS_DISABLED" && message.gervis === true
                   ? "ACCESS_DISABLED"
                   : reason === "SNOOP_PRODUCT_NOT_FOUND" && message.gervis === true
-                  ? "PRODUCT_NOT_FOUND"
-                  : reason === "SNOOP_PROPOSAL_NOT_AUTHORIZED" && message.gervis === true
-                    ? "PERMISSION_DENIED"
-                    : reason === "SNOOP_FORM_FIELD_UNSUPPORTED" && message.gervis === true
-                      ? "FIELD_UNSUPPORTED"
-                      : reason === "SNOOP_FORM_FIELD_READ_ONLY" && message.gervis === true
-                        ? "FIELD_READ_ONLY"
-                        : reason === "SNOOP_FORM_NOT_APPLIED" && message.gervis === true
-                          ? "FORM_NOT_APPLIED"
-                          : reason === "SNOOP_STOCK_DRAFT_UNAVAILABLE" && message.gervis === true
-                            ? "STOCK_DRAFT_UNAVAILABLE"
-                            : reason === "SNOOP_MEMBER_NOT_FOUND" && message.gervis === true
-                              ? "MEMBER_NOT_FOUND"
-                              : reason === "SNOOP_MEMBER_SEARCH_UNAVAILABLE" &&
-                                  message.gervis === true
-                                ? "MEMBER_SEARCH_UNAVAILABLE"
-                                : reason === "SNOOP_SURNAME_SPELLING_UNCLEAR" &&
+                    ? "PRODUCT_NOT_FOUND"
+                    : reason === "SNOOP_PROPOSAL_NOT_AUTHORIZED" && message.gervis === true
+                      ? "PERMISSION_DENIED"
+                      : reason === "SNOOP_FORM_FIELD_UNSUPPORTED" && message.gervis === true
+                        ? "FIELD_UNSUPPORTED"
+                        : reason === "SNOOP_FORM_FIELD_READ_ONLY" && message.gervis === true
+                          ? "FIELD_READ_ONLY"
+                          : reason === "SNOOP_FORM_NOT_APPLIED" && message.gervis === true
+                            ? "FORM_NOT_APPLIED"
+                            : reason === "SNOOP_STOCK_DRAFT_UNAVAILABLE" && message.gervis === true
+                              ? "STOCK_DRAFT_UNAVAILABLE"
+                              : reason === "SNOOP_MEMBER_NOT_FOUND" && message.gervis === true
+                                ? "MEMBER_NOT_FOUND"
+                                : reason === "SNOOP_MEMBER_SEARCH_UNAVAILABLE" &&
                                     message.gervis === true
-                                  ? "SURNAME_SPELLING_UNCLEAR"
-                                  : reason === "SNOOP_EMAIL_CORRECTION_UNCLEAR" &&
+                                  ? "MEMBER_SEARCH_UNAVAILABLE"
+                                  : reason === "SNOOP_SURNAME_SPELLING_UNCLEAR" &&
                                       message.gervis === true
-                                    ? "EMAIL_CORRECTION_UNCLEAR"
-                                    : reason === "SNOOP_MEMBERSHIP_FEE_NOT_FOUND"
-                                      ? "REFERENCE_NOT_FOUND"
-                                      : reason === "SNOOP_MEMBERSHIP_FEE_AMBIGUOUS"
-                                        ? "AMBIGUOUS_REFERENCE"
-                                        : reason === "SNOOP_MEMBER_FIELD_DISABLED"
-                                          ? "FIELD_DISABLED"
-                                          : "FORM_UNAVAILABLE";
+                                    ? "SURNAME_SPELLING_UNCLEAR"
+                                    : reason === "SNOOP_EMAIL_CORRECTION_UNCLEAR" &&
+                                        message.gervis === true
+                                      ? "EMAIL_CORRECTION_UNCLEAR"
+                                      : reason === "SNOOP_MEMBERSHIP_FEE_NOT_FOUND"
+                                        ? "REFERENCE_NOT_FOUND"
+                                        : reason === "SNOOP_MEMBERSHIP_FEE_AMBIGUOUS"
+                                          ? "AMBIGUOUS_REFERENCE"
+                                          : reason === "SNOOP_MEMBER_FIELD_DISABLED"
+                                            ? "FIELD_DISABLED"
+                                            : "FORM_UNAVAILABLE";
               if (message.shortcut === true && message.id)
                 state.transport.send({
                   type: "AppShortcutResult",
@@ -988,14 +1007,24 @@ export function DeepgramPilotVoice({
             typeof message.name === "string" &&
             Array.isArray(message.sources)
           ) {
+            const sources = [
+              ...new Set(message.sources.filter((s) => voiceGeneticsSource(s, message.name))),
+            ].slice(0, 9);
+            const label =
+              message.status === "ambiguous"
+                ? "webAmbiguous"
+                : message.status === "not_found"
+                  ? "webMissing"
+                  : message.status === "unavailable" || !sources.length
+                    ? "webUnavailable"
+                    : "webVerified";
             setCitations({
               name: message.name.slice(0, 100),
-              sources: message.sources
-                .filter(
-                  (s: unknown) => typeof s === "string" && voiceGeneticsSource(s, message.name),
-                )
-                .slice(0, 9),
+              label,
+              sources: label === "webVerified" ? sources : [],
+              summary: label === "webVerified" ? message.summary : undefined,
             });
+            setResultNotice(t(label));
           } else if (message.type === "AppError") {
             stop(t(connectionNotice("PROVIDER_ERROR")), true);
           } else if (message.type === "AppClosed") {
@@ -1124,7 +1153,7 @@ export function DeepgramPilotVoice({
           setStatus(state.speaker.snapshot().scheduledNodes ? t("speaking") : t("listening"));
         if (!fault) blockedSince = undefined;
         previousFault = fault;
-        if (accessRef.current.role === "admin" && expandedRef.current)
+        if (accessRef.current.role === "admin" && diagnosticRef.current?.open)
           setAudioDiagnostic(diagnostic());
       }, 1000);
       await transport.start();
@@ -1150,26 +1179,43 @@ export function DeepgramPilotVoice({
   const pauseLabel = language === "it" ? "Pausa" : language === "es" ? "Pausar" : "Pause";
   const translatorLabel =
     language === "it" ? "Traduttore" : language === "es" ? "Traductor" : "Translator";
-  // Reserve exactly the live bar's measured height in the management shell,
-  // including the safe-area inset and changes in language or text size.
-  useCommittedEffect(() => {
-    const element = panelRef.current;
-    if (!visible || !compact || !element) return;
-    const update = () =>
-      document.body.style.setProperty(
-        "--gervis-height",
-        Math.ceil(element.getBoundingClientRect().bottom + 6) + "px",
-      );
-    update();
-    const observer = new ResizeObserver(update);
-    observer.observe(element);
-    window.addEventListener("resize", update);
-    return () => {
-      observer.disconnect();
-      window.removeEventListener("resize", update);
-      document.body.style.removeProperty("--gervis-height");
-    };
-  }, [visible, compact]);
+
+  const failed =
+    !running &&
+    !!status &&
+    ![t("stopped"), t("closed"), t("paused")].some((entry) => entry === status);
+  const phase: VoicePhase = failed
+    ? "error"
+    : audioSuspended || paused || status === t("localStandby")
+      ? "paused"
+      : !running
+        ? "idle"
+        : execution
+          ? "review"
+          : status === t("speaking")
+            ? "speaking"
+            : [t("thinking"), t("checking"), t("reconnecting")].some((entry) => entry === status)
+              ? "working"
+              : [t("noAudio"), t("invalid"), t("silent"), t("overflow")].some(
+                    (entry) => entry === status,
+                  )
+                ? "error"
+                : "listening";
+  const canFloat = compact && running && !audioSuspended && phase !== "error";
+  const { toggleDock, ...drag } = useVoiceDock(panelRef, visible, canFloat, preferenceOwner);
+  const close = () => {
+    stop();
+    setOpen(false);
+  };
+  const operation = execution ? (execution.notice ?? t("reviewFirst")) : resultNotice;
+  const caption = audioSuspended
+    ? t("resume")
+    : status && status !== operation
+      ? status
+      : running
+        ? t("listening")
+        : t("ready");
+  const latest = lines.at(-1);
   return visible ? (
     <section
       ref={panelRef}
@@ -1178,38 +1224,152 @@ export function DeepgramPilotVoice({
       className="gervis-panel"
       data-compact={compact}
       data-live={running && !audioSuspended}
-      data-speaking={running && status === t("speaking")}
+      data-speaking={phase === "speaking"}
+      data-phase={phase}
       lang={language}
     >
       <div className="gervis-heading">
-        <strong>
-          <AudioLines aria-hidden="true" size={18} />
-          {gervisSession ? "GERVIS" : "SNOOP"}
-          {running && <span className="gervis-mode">{language.toUpperCase()}</span>}
-        </strong>
-        {!compact && running && !execution && (
+        {canFloat ? (
           <button
             type="button"
-            aria-label={t("compact")}
-            aria-expanded={true}
-            onClick={() => setExpanded(false)}
+            className="snoop-voice-handle"
+            {...drag}
+            aria-label={t("move")}
+            title={t("move")}
+            onClick={toggleDock}
           >
-            <ChevronDown size={18} />
+            <SnoopVoiceCore audio={audio} phase={phase} />
           </button>
+        ) : (
+          <SnoopVoiceCore audio={audio} phase={phase} />
         )}
-        {!compact && (
+        <div className="snoop-voice-identity">
+          <SnoopWordmark />
+          <p role={operation ? undefined : "status"} title={caption}>
+            {caption}
+          </p>
+        </div>
+        <div className="gervis-actions">
+          {running && !execution && (
+            <button
+              type="button"
+              aria-label={t(expanded ? "compact" : "details")}
+              title={t(expanded ? "compact" : "details")}
+              aria-expanded={expanded}
+              onClick={() => {
+                setExpanded(!expanded);
+                setHistoryOpen(!expanded);
+                if (panelRef.current) panelRef.current.scrollTop = 0;
+              }}
+            >
+              {expanded ? <ChevronDown size={19} /> : <Ellipsis size={19} />}
+            </button>
+          )}
+          {running && audioSuspended && (
+            <button
+              type="button"
+              aria-label={t("resume")}
+              onClick={() => {
+                const state = audio.current;
+                if (!state) return;
+                void state.ctx
+                  .resume()
+                  .then(() => {
+                    if (audio.current !== state) return;
+                    const paused = state.ctx.state !== "running";
+                    setAudioSuspended(paused);
+                    if (!paused && state.ready) onPhaseChange?.("recording");
+                    state.speaker.contextChanged();
+                    if (paused) setStatus(t("resume"));
+                    else if (!state.speaker.snapshot().scheduledNodes) setStatus(t("listening"));
+                  })
+                  .catch(() => {
+                    if (audio.current === state) setStatus(t("resume"));
+                  });
+              }}
+            >
+              <Headphones size={18} />
+            </button>
+          )}
+
+          {paused && (
+            <button
+              type="button"
+              className="gervis-resume"
+              aria-label={t("resume")}
+              title={t("resume")}
+              disabled={!consent}
+              onClick={() => void start()}
+            >
+              <Play size={17} fill="currentColor" />
+            </button>
+          )}
+          {running && !audioSuspended && (
+            <button
+              type="button"
+              aria-label={t("interrupt")}
+              title={t("interrupt")}
+              onClick={interrupt}
+            >
+              <VolumeX size={18} />
+            </button>
+          )}
+          {running && !execution && (
+            <button
+              type="button"
+              aria-label={pauseLabel}
+              title={pauseLabel}
+              onClick={() => stop(t("paused"), true)}
+            >
+              <Pause size={15} fill="currentColor" />
+            </button>
+          )}
           <button
             type="button"
-            onClick={() => {
-              stop();
-              setOpen(false);
-            }}
+            className="snoop-voice-close"
             aria-label={t("close")}
+            title={t("close")}
+            onClick={close}
           >
-            <X size={18} />
+            <X size={19} />
           </button>
-        )}
+        </div>
       </div>
+      {operation && (
+        <p className="gervis-operation" role="status" title={operation}>
+          {operation}
+        </p>
+      )}
+      {gervisSession && compact && running && lastHeard && (
+        <p data-testid="gervis-last-heard" className="gervis-last-heard" title={lastHeard.content}>
+          {lastHeard.content}
+        </p>
+      )}
+      {!running && !paused && (
+        <div className="snoop-voice-start">
+          <p>{t("privacy")}</p>
+          <label>
+            <input
+              type="checkbox"
+              checked={consent}
+              onChange={(e) => setConsent(e.target.checked)}
+            />
+            {t("consent")}
+          </label>
+          <button
+            type="button"
+            className="gervis-primary"
+            disabled={!consent}
+            onClick={() => void start()}
+          >
+            <Mic size={17} />
+            {t("start")}
+          </button>
+          {requireGervis && access.role === "admin" && (
+            <GervisGlossary language={language} remoteEnabled={glossary} />
+          )}
+        </div>
+      )}
       {!!privateRecords.length && expanded && (
         <section aria-label={t("authorized")}>
           <ol>
@@ -1330,173 +1490,67 @@ export function DeepgramPilotVoice({
           </div>
         </section>
       )}
-      <p role="status">
-        {compact &&
-          running &&
-          !audioSuspended &&
-          resultNotice &&
-          status &&
-          status !== resultNotice && <span className="gervis-operation">{status} · </span>}
-        {execution
-          ? (execution.notice ?? t("reviewFirst"))
-          : resultNotice ||
-            (audioSuspended ? t("resume") : status || (running ? t("listening") : t("ready")))}
-        {formatDiagnostic && !compact && (
-          <span
-            className="block text-xs text-muted-foreground break-words"
-            data-testid="gervis-format-diagnostic"
-          >
-            {language === "es"
-              ? "Error técnico: "
-              : language === "it"
-                ? "Errore tecnico: "
-                : "Technical error: "}
-            {formatDiagnostic}
-          </span>
-        )}
-      </p>
-      <div hidden={running || paused}>
-        <label className="gervis-language">
-          {t("language")}
-          <select
-            value={language}
-            disabled={running}
-            onChange={(event) => {
-              const selected = event.target.value as VoiceLanguage;
-              selectLanguage(selected);
-              setStatus("");
-            }}
-          >
-            <option value="es">Español</option>
-            <option value="it">Italiano</option>
-            <option value="en">English</option>
-          </select>
-        </label>
-        {requireGervis && glossary && !running && !paused && <GervisGlossary language={language} />}
-        <p style={{ fontSize: 12 }}>{t("privacy")}</p>
-        <label style={{ display: "flex", gap: 8 }}>
-          <input
-            type="checkbox"
-            checked={consent}
-            disabled={running}
-            onChange={(e) => setConsent(e.target.checked)}
-          />
-          {t("consent")}
-        </label>
-      </div>
-      <div className="gervis-actions">
-        {running && audioSuspended && (
+
+      {execution && latest?.role === "assistant" && (
+        <p className="snoop-review-reply" aria-live="polite">
+          {latest.content}
+        </p>
+      )}
+      {expanded &&
+        !execution &&
+        running &&
+        gervisSession &&
+        import.meta.env.VITE_SNOOP_TRANSLATOR_PREVIEW !== "false" && (
           <button
             type="button"
-            aria-label={t("resume")}
-            onClick={() => {
-              const state = audio.current;
-              if (!state) return;
-              void state.ctx
-                .resume()
-                .then(() => {
-                  if (audio.current !== state) return;
-                  const paused = state.ctx.state !== "running";
-                  setAudioSuspended(paused);
-                  if (!paused && state.ready) onPhaseChange?.("recording");
-                  state.speaker.contextChanged();
-                  if (paused) setStatus(t("resume"));
-                  else if (!state.speaker.snapshot().scheduledNodes) setStatus(t("listening"));
-                })
-                .catch(() => {
-                  if (audio.current === state) setStatus(t("resume"));
-                });
-            }}
+            className="snoop-voice-handoff"
+            onClick={() =>
+              audio.current?.openTranslator?.({
+                source: language,
+                target: language === "es" ? "en" : "es",
+              })
+            }
           >
-            <Headphones size={17} />
-            {!compact && t("resume")}
+            <Languages size={17} />
+            {translatorLabel}
           </button>
         )}
-        {!running && (
-          <button
-            type="button"
-            className={paused ? "gervis-primary gervis-resume" : "gervis-primary"}
-            disabled={!consent}
-            onClick={() => void start()}
-          >
-            <Mic size={17} />
-            {paused ? t("resume") : t("start")}
-          </button>
-        )}
-        {paused && (
-          <button
-            type="button"
-            aria-label={t("close")}
-            onClick={() => {
-              stop();
-              setOpen(false);
-            }}
-          >
-            <X size={18} />
-          </button>
-        )}
-        {running && (
-          <>
-            {compact && (
-              <button
-                type="button"
-                aria-label={t("details")}
-                aria-expanded={false}
-                onClick={() => setExpanded(true)}
+      {citations && expanded && !execution && (
+        <details className="snoop-web-citations">
+          <summary>
+            {t("sources")} · {citations.name}
+          </summary>
+          <p>{t(citations.label)}</p>
+          {citations.summary && <p>{citations.summary}</p>}
+          {citations.sources.length ? (
+            citations.sources.map((source) => (
+              <a
+                key={source}
+                href={source}
+                target="_blank"
+                rel="noopener noreferrer"
+                style={{ display: "block", overflowWrap: "anywhere" }}
               >
-                <Ellipsis size={18} />
-              </button>
-            )}
-            <button type="button" aria-label={t("interrupt")} onClick={interrupt}>
-              <Mic size={17} />
-              {!compact && t("interrupt")}
-            </button>
-            {!execution && (
-              <button type="button" aria-label={pauseLabel} onClick={() => stop(t("paused"), true)}>
-                <Pause size={15} fill="currentColor" />
-                {!compact && pauseLabel}
-              </button>
-            )}
-            {!compact && (
-              <button type="button" aria-label={t("stop")} onClick={() => stop(t("stopped"))}>
-                <Square size={14} fill="currentColor" />
-                {t("stop")}
-              </button>
-            )}
-            {!compact &&
-              !execution &&
-              gervisSession &&
-              import.meta.env.VITE_SNOOP_TRANSLATOR_PREVIEW !== "false" && (
-                <button
-                  type="button"
-                  onClick={() =>
-                    audio.current?.openTranslator?.({
-                      source: language,
-                      target: language === "es" ? "en" : "es",
-                    })
-                  }
-                >
-                  <Languages size={17} />
-                  {translatorLabel}
-                </button>
-              )}
-            {compact && (
-              <button
-                type="button"
-                aria-label={t("close")}
-                onClick={() => {
-                  stop();
-                  setOpen(false);
-                }}
-              >
-                <X size={18} />
-              </button>
-            )}
-          </>
-        )}
-      </div>
-      {access.role === "admin" && running && !compact && (
-        <details>
+                {new URL(source).hostname}
+              </a>
+            ))
+          ) : (
+            <p>{t("noSources")}</p>
+          )}
+        </details>
+      )}
+
+      {historyOpen && expanded && !execution && lines.length > 0 && (
+        <ol className="snoop-voice-history" aria-live="polite">
+          {lines.map((line, i) => (
+            <li key={i} data-role={line.role}>
+              <b>{line.role === "user" ? t("you") : "SNOOP"}</b> {line.content}
+            </li>
+          ))}
+        </ol>
+      )}
+      {access.role === "admin" && running && expanded && !execution && (
+        <details ref={diagnosticRef}>
           <summary>{t("privateAudio")}</summary>
           <button
             type="button"
@@ -1526,59 +1580,34 @@ export function DeepgramPilotVoice({
             </pre>
           )}
           <small>{t("diagnosticPrivacy")}</small>
-        </details>
-      )}
-      {usage && !compact && (
-        <p style={{ fontSize: 11 }}>
-          {t("minutesLeft")} · {(usage.remainingSeconds / 60).toFixed(1)} min ·{" "}
-          {usage.estimatedMicrousd === null
-            ? t("pendingCost")
-            : `${t("estimate")} ${(usage.estimatedMicrousd / 1000000).toFixed(2)} USD`}
-        </p>
-      )}
-      {citations && !compact && (
-        <details style={{ fontSize: 11, marginTop: 4 }}>
-          <summary>
-            {t("sources")} · {citations.name}
-          </summary>
-          {citations.sources.length ? (
-            citations.sources.map((source) => (
-              <a
-                key={source}
-                href={source}
-                target="_blank"
-                rel="noopener noreferrer"
-                style={{ display: "block", overflowWrap: "anywhere" }}
-              >
-                {new URL(source).hostname}
-              </a>
-            ))
-          ) : (
-            <p>{t("noSources")}</p>
+          {formatDiagnostic && (
+            <span
+              className="block text-xs text-muted-foreground break-words"
+              data-testid="gervis-format-diagnostic"
+            >
+              {language === "es"
+                ? "Error técnico: "
+                : language === "it"
+                  ? "Errore tecnico: "
+                  : "Technical error: "}
+              {formatDiagnostic}
+            </span>
+          )}
+          {usage && !compact && (
+            <p style={{ fontSize: 11 }}>
+              {t("minutesLeft")} · {(usage.remainingSeconds / 60).toFixed(1)} min ·{" "}
+              {usage.estimatedMicrousd === null
+                ? t("pendingCost")
+                : `${t("estimate")} ${(usage.estimatedMicrousd / 1000000).toFixed(2)} USD`}
+            </p>
+          )}
+          {verifiedCount !== null && (
+            <p>
+              {t("verifiedCategories")} · {verifiedCount}
+            </p>
           )}
         </details>
       )}
-      {!running && !paused && verifiedCount !== null && (
-        <p>
-          {t("verifiedCategories")} · {verifiedCount}
-        </p>
-      )}
-      {gervisSession && running && lastHeard && (
-        <p data-testid="gervis-last-heard" className="gervis-last-heard" title={lastHeard.content}>
-          <b>
-            {language === "es" ? "Te he oído:" : language === "it" ? "Ho sentito:" : "I heard:"}
-          </b>{" "}
-          {lastHeard.content}
-        </p>
-      )}
-      <div hidden={compact} aria-live="polite" style={{ maxHeight: 140, overflow: "auto" }}>
-        {lines.map((line, i) => (
-          <p key={i} style={{ fontSize: 13, margin: running ? 0 : undefined }}>
-            <b>{line.role === "user" ? t("you") : gervisSession ? "GERVIS" : "SNOOP"}:</b>{" "}
-            {line.content}
-          </p>
-        ))}
-      </div>
     </section>
   ) : null;
 }
