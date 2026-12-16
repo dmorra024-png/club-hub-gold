@@ -26,6 +26,7 @@ import {
 import "./gervis.css";
 import { pendingExecution } from "@/lib/voice/pending-execution";
 import { getClubTheme } from "@/lib/club-theme-storage";
+import { ReplyGuard } from "@/lib/voice/reply-guard";
 import { BargeIn, CaptureHealth, type ServerAudioHealthValue } from "@/lib/voice/audio-health";
 import { PcmPlayback, resumePlaybackForAssistantText } from "@/lib/voice/pcm-playback";
 import { VoiceTransport } from "@/lib/voice/transport";
@@ -400,6 +401,7 @@ export function DeepgramPilotVoice({
       const supportsEchoCancellation =
         stream.getAudioTracks()[0]?.getSettings?.().echoCancellation === true;
       const bargeIn = new BargeIn(supportsEchoCancellation);
+      const replyGuard = new ReplyGuard(state.ctx.sampleRate, supportsEchoCancellation);
       node.port.onmessage = (event: MessageEvent<ArrayBuffer>) => {
         if (
           generation.current !== current ||
@@ -410,6 +412,11 @@ export function DeepgramPilotVoice({
         )
           return;
         if (!state.captureHealth.record(event.data)) return;
+        if (state.gervis) {
+          replyGuard.capture(event.data, state.ctx.currentTime, state.speaker.playUntil,
+            (frame) => state.transport.capture(frame));
+          return;
+        }
         const decision = bargeIn.inspect(
           event.data,
           state.ctx.currentTime,
@@ -715,13 +722,17 @@ export function DeepgramPilotVoice({
               ].slice(-8),
             );
           } else if (message.type === "UserStartedSpeaking") {
-            setResultNotice("");
-            setFormatDiagnostic(null);
             providerTurn.current = message.turn ?? null;
             utterancePath.current = pathRef.current;
+            if (state.gervis && !replyGuard.canInterrupt(state.ctx.currentTime, state.speaker.playUntil))
+              return;
+            replyGuard.reset();
+            setResultNotice("");
+            setFormatDiagnostic(null);
             interrupt();
             setStatus(t("listening"));
           } else if (message.type === "AgentStartedSpeaking") {
+            replyGuard.reset();
             // Deepgram can begin the next audio response without an AgentThinking event.
             // A previous interruption must suppress the old response, not all future speech.
             state.speaker.beginResponse();
@@ -1032,6 +1043,7 @@ export function DeepgramPilotVoice({
         phase: (phase) => {
           if (generation.current !== current) return;
           if (phase === "paused" || phase === "reconnecting") {
+            replyGuard.reset();
             state.ready = false;
             setResultNotice("");
             setExecution((current) =>
