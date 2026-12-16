@@ -9,7 +9,11 @@ import type { AccountAccess } from "./access-context.ts";
 import { parseCashCents, calendarDate } from "./member-administration.ts";
 import { removeSingleLocalEmailDot } from "./gervis-snoop/email-correction.ts";
 import { spelledSurname } from "./gervis-snoop/surname-correction.ts";
-import { assertWritableVoiceFields, awaitVoicePatchApplied, sameVoiceFieldValue } from "./voice/form-capabilities.ts";
+import {
+  assertWritableVoiceFields,
+  awaitVoicePatchApplied,
+  sameVoiceFieldValue,
+} from "./voice/form-capabilities.ts";
 const formOwners = new WeakMap<object, Map<string, VoicePort>>();
 export function protectedVoicePatch(
   current: Record<string, string>,
@@ -20,7 +24,12 @@ export function protectedVoicePatch(
   const applied: Record<string, string> = {},
     skipped: string[] = [];
   for (const [key, value] of Object.entries(patch)) {
-    if (Object.hasOwn(last, key) ? !sameVoiceFieldValue(current[key],last[key],fields?.[key]) : !!current[key]) skipped.push(key);
+    if (
+      Object.hasOwn(last, key)
+        ? !sameVoiceFieldValue(current[key], last[key], fields?.[key])
+        : !!current[key]
+    )
+      skipped.push(key);
     else applied[key] = value;
   }
   return { applied, skipped };
@@ -50,8 +59,7 @@ export async function applyDeepgramDraft(
     const until = performance.now() + 2500;
     while (options.current() && options.path() === from && performance.now() < until)
       await new Promise((r) => setTimeout(r, 20));
-    if (options.verifyNavigation && options.path() !== to)
-      throw Error("SNOOP_FORM_UNAVAILABLE");
+    if (options.verifyNavigation && options.path() !== to) throw Error("SNOOP_FORM_UNAVAILABLE");
   }
   const needsMemberCard =
     ["member_edit", "member_section"].includes(p.intent) ||
@@ -68,8 +76,7 @@ export async function applyDeepgramDraft(
   // Gervis only: a URL transition is not enough to claim that the member
   // form is usable. Wait for the REAL registered form port to become ready.
   // Legacy Pilot retains its previous behavior.
-  if (options.verifyNavigation && p.intent === "navigate" &&
-      p.target === "member_create")
+  if (options.verifyNavigation && p.intent === "navigate" && p.target === "member_create")
     await port("member.form");
   let skipped: string[] = [];
   let applied: string[] = [];
@@ -103,9 +110,13 @@ export async function applyDeepgramDraft(
       if (!result) throw Error("SNOOP_STOCK_DRAFT_UNAVAILABLE");
       if (result === "multiple") searchOutcome = "multiple";
       if (options.verifyNavigation && list.snapshot)
-        await awaitVoicePatchApplied(list.snapshot, {
-          preview: result === "multiple" ? "multiple" : "prepared",
-        }, valid);
+        await awaitVoicePatchApplied(
+          list.snapshot,
+          {
+            preview: result === "multiple" ? "multiple" : "prepared",
+          },
+          valid,
+        );
     }
   }
   if (p.intent === "cash_draft") {
@@ -164,15 +175,23 @@ export async function applyDeepgramDraft(
     } as Record<string, string>;
     // Government identifiers must not become available in the legacy Pilot
     // merely because the shared proposal schema now recognizes this field.
-    if (kind === "member" && (patch.dni_number !== undefined || Object.keys(patch).some(k=>k.startsWith("avalador_"))) &&
-        !options.verifyNavigation)
+    if (
+      kind === "member" &&
+      (patch.dni_number !== undefined ||
+        Object.keys(patch).some((k) => k.startsWith("avalador_"))) &&
+      !options.verifyNavigation
+    )
       throw Error("SNOOP_MEMBER_FIELD_DISABLED");
     if (p.surname_spelling) {
       // Gervis only: exact replacement, not a suffix appended by the model.
       // Only a field still owned by voice can be corrected; never overwrite
       // a surname the operator has since edited manually.
-      if (!options.verifyNavigation || kind !== "member" || !form.snapshot ||
-          Object.keys(patch).length !== 0)
+      if (
+        !options.verifyNavigation ||
+        kind !== "member" ||
+        !form.snapshot ||
+        Object.keys(patch).length !== 0
+      )
         throw Error("SNOOP_SURNAME_SPELLING_UNCLEAR");
       const existing = form.snapshot().last_name;
       if (!options.last.member?.last_name || options.last.member.last_name !== existing)
@@ -182,8 +201,12 @@ export async function applyDeepgramDraft(
     if (p.email_correction) {
       // Only the Gervis phone-test pathway may use this narrow local edit.
       // Never replace a manually modified email or guess punctuation.
-      if (!options.verifyNavigation || kind !== "member" || !form.snapshot ||
-          Object.keys(patch).length !== 0)
+      if (
+        !options.verifyNavigation ||
+        kind !== "member" ||
+        !form.snapshot ||
+        Object.keys(patch).length !== 0
+      )
         throw Error("SNOOP_EMAIL_CORRECTION_UNCLEAR");
       const currentEmail = form.snapshot().email;
       const voiceOwnedEmail = options.last.member?.email;
@@ -200,7 +223,12 @@ export async function applyDeepgramDraft(
     // Generic Gervis contract: the mounted form is the source of truth
     // for currently enabled fields, independent of hardcoded prompt claims.
     const capabilities = options.verifyNavigation ? form.fieldCapabilities?.() : undefined;
-    const next = protectedVoicePatch(form.snapshot(), options.last[kind] ?? {}, patch, capabilities);
+    const next = protectedVoicePatch(
+      form.snapshot(),
+      options.last[kind] ?? {},
+      patch,
+      capabilities,
+    );
     // Conditional fields are evaluated only against changes that actually may be applied.
     if (options.verifyNavigation && form.fieldCapabilities)
       assertWritableVoiceFields(patch, form.fieldCapabilities(next.applied));
@@ -209,10 +237,19 @@ export async function applyDeepgramDraft(
       if (!form.patch) throw Error("SNOOP_FORM_UNAVAILABLE");
       form.patch(next.applied);
       if (options.verifyNavigation)
-        await awaitVoicePatchApplied(form.snapshot, next.applied, valid, 1500, form.fieldCapabilities?.(next.applied));
+        await awaitVoicePatchApplied(
+          form.snapshot,
+          next.applied,
+          valid,
+          1500,
+          form.fieldCapabilities?.(next.applied),
+        );
       applied = Object.keys(next.applied);
       const observed = options.verifyNavigation ? form.snapshot() : next.applied;
-      options.last[kind] = {...options.last[kind],...Object.fromEntries(applied.map(key=>[key,observed[key]]))};
+      options.last[kind] = {
+        ...options.last[kind],
+        ...Object.fromEntries(applied.map((key) => [key, observed[key]])),
+      };
     }
   }
   if (p.intent === "member_section") {
@@ -226,10 +263,14 @@ export async function applyDeepgramDraft(
     if (options.verifyNavigation) {
       const result = await search.search(p.query ?? "");
       if (result === "not_found") throw Error("SNOOP_MEMBER_NOT_FOUND");
-      if (result !== "multiple" && result !== "opened") throw Error("SNOOP_MEMBER_SEARCH_UNAVAILABLE");
+      if (result !== "multiple" && result !== "opened")
+        throw Error("SNOOP_MEMBER_SEARCH_UNAVAILABLE");
       if (result === "opened") {
-        await applicationPorts.wait(options.owner ?? "", "member.sections", () =>
-          options.current() && (options.path() === to || isMemberCardPath(options.path())));
+        await applicationPorts.wait(
+          options.owner ?? "",
+          "member.sections",
+          () => options.current() && (options.path() === to || isMemberCardPath(options.path())),
+        );
         if (!options.current() || !isMemberCardPath(options.path()))
           throw Error("SNOOP_MEMBER_SEARCH_UNAVAILABLE");
       }
