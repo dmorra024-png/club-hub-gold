@@ -1,0 +1,18 @@
+# SNOOP · stato di integrazione
+
+Branch unico `snoop-final-release`. Nessun deploy o collegamento a database reali. Lavorare su una copia locale con credenziali sintetiche. Non eseguire i workflow pilot.
+
+## Punto di partenza verificato
+
+- Release `b8db6eb` con PR 79, 80 e 81 già integrate. Su `main` i 21 commit divergenti riguardano solo workflow di deploy. Nessuna PR posteriore alla 85 al controllo iniziale.
+- PR 77 `a345502`, PR 78 `42262d3` con PR 84 `7e4cdd7`, PR 83 `999f4ab`, PR 85 `3dfc81e`, traduttore con PR 82 `02b2c9e`, design `fa427c4`. Preservati entrambi i blocchi di stile nel conflitto CSS. Integrazione `d5f65cc`.
+- Bun 1.3.12 con lockfile bloccato, Node 24, 579 dipendenze installate. Build Nitro e typecheck riusciti. Test iniziali 682 su 682. La prova desktop Playwright ha riprodotto due loghi SNOOP a 1440 × 900 e uno solo a 390 × 780. WebKit 26 e Chromium installati localmente.
+
+## Attività aperte
+
+- UI e frontend · consolidamento grafica, sidebar e dock, verifica home e schermate responsive.
+- Backend e QA · sostituire i due fallback di nascita, rendere atomici importazione e controllo accessi, verificare autorizzazioni, documenti, operazioni contabili, migrazioni e concorrenza.
+- GERVIS · verificare flusso voce simulata, lingua, ricevute, dati autorizzati e interfaccia. Nessun provider reale o microfono verificato.
+- Finalizzazione · ripetere test sul commit finale, aggiungere CI senza deploy e predisporre anteprima isolata.
+
+Nella macchina di lavoro, caricare `source /tmp/snoop-env` prima dei test. La build locale di verifica ascolta su 127.0.0.1:3001. I browser e i test che aprono una porta locale richiedono supporto di rete locale.

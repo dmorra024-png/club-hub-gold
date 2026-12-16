@@ -31,3 +31,7 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Local tooling and generated browser runtime
+supabase/.temp/
+public/translator-runtime/
