@@ -65,7 +65,7 @@ export function parseEmailWebhookPayload(body: string) {
       version: z.literal("1"),
       type: z.string().min(1),
       run_id: z.string().min(1),
-      data: z.record(z.unknown()),
+      data: z.record(z.string(), z.unknown()),
     })
     .parse(JSON.parse(body));
 }

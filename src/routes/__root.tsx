@@ -43,14 +43,14 @@ function NotFoundComponent() {
   );
 }
 
-function ErrorComponent({ error, reset }: { error: Error; reset: () => void }) {
-  console.error(error);
+function ErrorComponent({ error, reset }: { error: unknown; reset: () => void }) {
+  if (import.meta.env.DEV) console.error(error);
   const router = useRouter();
   return (
     <div className="flex min-h-screen items-center justify-center px-4">
       <div className="max-w-md text-center">
         <h1 className="font-display text-2xl text-neon text-glow-neon">Error</h1>
-        <p className="mt-2 text-muted-foreground text-sm">{error.message}</p>
+        <p className="mt-2 text-muted-foreground text-sm">No se pudo cargar esta pantalla. Comprueba la conexión e inténtalo de nuevo.</p>
         <button
           onClick={() => {
             router.invalidate();

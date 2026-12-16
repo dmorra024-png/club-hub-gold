@@ -24,7 +24,7 @@ export const getClubWalletSettings=createServerFn({method:"GET"})
  });
 export const changeClubWalletSettings=createServerFn({method:"POST"})
  .middleware([requireSupabaseClubAuth])
- .inputValidator((input:unknown)=>z.object({
+ .validator((input:unknown)=>z.object({
   enabled:z.boolean(),confirmed:z.literal(true)
  }).strict().parse(input))
  .handler(async ({context,data})=>{

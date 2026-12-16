@@ -20,7 +20,7 @@ export const conversationModeStatus = createServerFn({ method: "GET" })
   });
 export const interpretSnoopConversation = createServerFn({ method: "POST" })
   .middleware([requireSupabaseClubAuth])
-  .inputValidator((raw: unknown) => {
+  .validator((raw: unknown) => {
     const parsed = ConversationRequest.safeParse(raw);
     if (!parsed.success) throw new Error("SNOOP_INVALID_INPUT");
     return parsed.data;

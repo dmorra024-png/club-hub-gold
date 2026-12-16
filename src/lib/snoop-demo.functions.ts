@@ -35,7 +35,7 @@ export const demoStatus = createServerFn({ method: "GET" })
 
 export const interpretSnoopDemo = createServerFn({ method: "POST" })
   .middleware([requireSupabaseClubAuth])
-  .inputValidator((raw: unknown) => DemoTurn.parse(raw))
+  .validator((raw: unknown) => DemoTurn.parse(raw))
   .handler(async ({ data, context }) => {
     setResponseHeader("Cache-Control", "no-store, private");
     const access = await demoAccess(context);
@@ -62,7 +62,7 @@ export const interpretSnoopDemo = createServerFn({ method: "POST" })
 
 export const transcribeSnoopDemo = createServerFn({ method: "POST" })
   .middleware([requireSupabaseClubAuth])
-  .inputValidator((raw: unknown) => DemoTranscription.parse(raw))
+  .validator((raw: unknown) => DemoTranscription.parse(raw))
   .handler(async ({ data, context }) => {
     setResponseHeader("Cache-Control", "no-store, private");
     await demoAccess(context);

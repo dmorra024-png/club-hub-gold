@@ -9,7 +9,7 @@ import {
 } from "./member-order-history.server";
 export const getMemberOrderHistory = createServerFn({ method: "POST" })
   .middleware([requireClubMemberAuth])
-  .inputValidator((v: unknown) =>
+  .validator((v: unknown) =>
     z
       .object({
         memberId: z.string().uuid(),
@@ -30,7 +30,7 @@ export const getMemberOrderHistory = createServerFn({ method: "POST" })
   );
 export const annulMemberFinancialRecord = createServerFn({ method: "POST" })
   .middleware([requireClubMemberAuth])
-  .inputValidator((v: unknown) =>
+  .validator((v: unknown) =>
     z
       .object({
         memberId: z.string().uuid(),
@@ -52,7 +52,7 @@ export const annulMemberFinancialRecord = createServerFn({ method: "POST" })
 
 export const getActivityFinancialDetail = createServerFn({ method: "POST" })
   .middleware([requireClubMemberAuth])
-  .inputValidator((v: unknown) => z.object({ orderId: z.string().uuid() }).strict().parse(v))
+  .validator((v: unknown) => z.object({ orderId: z.string().uuid() }).strict().parse(v))
   .handler(({ context, data }) =>
     activityFinancialDetail(
       context.supabase,
@@ -63,7 +63,7 @@ export const getActivityFinancialDetail = createServerFn({ method: "POST" })
 
 export const recordMemberFinancialRefund = createServerFn({ method: "POST" })
   .middleware([requireClubMemberAuth])
-  .inputValidator((v: unknown) =>
+  .validator((v: unknown) =>
     z
       .object({
         memberId: z.string().uuid(),

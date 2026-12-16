@@ -173,7 +173,7 @@ export async function voiceCommandOperation(
       id: z.string().uuid(),
       status: z.enum(["confirmation_required", "completed", "cancelled"]),
       action: z.enum(executionNames),
-      summary: z.record(z.unknown()),
+      summary: z.record(z.string(), z.unknown()),
       result: z.unknown(),
       token: z.string().uuid().nullable(),
     })

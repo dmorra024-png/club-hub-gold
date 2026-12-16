@@ -215,7 +215,7 @@ export const executionNames = Object.keys(executionSchemas) as [
   ...(keyof typeof executionSchemas)[],
 ];
 export const ExecutionRequest = z
-  .object({ action: z.enum(executionNames), arguments: z.record(z.unknown()) })
+  .object({ action: z.enum(executionNames), arguments: z.record(z.string(), z.unknown()) })
   .strict()
   .superRefine((v, c) => {
     if (v.action === "member_field.set" && v.arguments.field_key === "birth_date" &&
@@ -458,10 +458,9 @@ export const executionResults: Record<keyof typeof executionSchemas, z.ZodTypeAn
     .strict(),
 };
 
-function objectSchema(schema: z.ZodTypeAny): z.AnyZodObject {
-  return schema instanceof z.ZodEffects
-    ? objectSchema(schema.innerType())
-    : (schema as z.AnyZodObject);
+function objectSchema(schema: z.ZodTypeAny): z.ZodObject<Record<string, z.ZodType>> {
+  if (!(schema instanceof z.ZodObject)) throw new Error("Missing execution schema");
+  return schema;
 }
 export function executionGuide(walletEnabled: boolean) {
   return executionNames

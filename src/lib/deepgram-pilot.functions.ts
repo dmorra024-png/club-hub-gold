@@ -11,7 +11,7 @@ import { deepgramPilotAllowed, normalizedPilotNames } from "./deepgram-pilot-pol
  */
 export const deepgramPilotCatalog = createServerFn({ method: "POST" })
   .middleware([requireSupabaseClubAuth])
-  .inputValidator((input: unknown) => {
+  .validator((input: unknown) => {
     if (
       !input ||
       typeof input !== "object" ||

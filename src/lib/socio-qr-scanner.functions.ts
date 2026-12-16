@@ -7,7 +7,7 @@ import {verifySnoopSocioToken} from "./socio-qr-validation.server";
 /** Verify QR and consume nonce once under the logged-in staff JWT / same club. */
 export const verifySnoopSocioScan=createServerFn({method:"POST"})
  .middleware([requireClubMemberAuth])
- .inputValidator((raw:unknown)=>z.object({token:z.string().regex(/^ssc2\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/).max(1200)}).strict().parse(raw))
+ .validator((raw:unknown)=>z.object({token:z.string().regex(/^ssc2\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/).max(1200)}).strict().parse(raw))
  .handler(async ({context,data})=>{
   const clubId=await requireOperationalClub(context,"manage_members");
   const secret=process.env.SOCIO_QR_SIGNING_KEY_BASE64;

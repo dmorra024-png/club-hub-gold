@@ -26,7 +26,7 @@ async function checkMember(context:any,id:string){
 }
 export const walletMemberStatus=createServerFn({method:"POST"})
  .middleware([requireClubCashAuth])
- .inputValidator((input:unknown)=>z.object({memberId:uuid}).strict().parse(input))
+ .validator((input:unknown)=>z.object({memberId:uuid}).strict().parse(input))
  .handler(async ({context,data})=>{
   setResponseHeader("Cache-Control","private, no-store");
   if(!available())return {enabled:false,clubEnabled:false,balanceCents:null,cashSessionId:null};
@@ -44,7 +44,7 @@ export const walletMemberStatus=createServerFn({method:"POST"})
  });
 export const walletTopup=createServerFn({method:"POST"})
  .middleware([requireClubCashAuth])
- .inputValidator((input:unknown)=>z.object({
+ .validator((input:unknown)=>z.object({
   memberId:uuid,cashSessionId:uuid,operationId:uuid,
   amountCents:cents,paymentMethod:z.enum(["cash","card","transfer"]),confirmed:z.literal(true)
  }).strict().parse(input))
@@ -63,7 +63,7 @@ export const walletTopup=createServerFn({method:"POST"})
  });
 export const walletCheckout=createServerFn({method:"POST"})
  .middleware([requireClubCashAuth])
- .inputValidator((input:unknown)=>z.object({
+ .validator((input:unknown)=>z.object({
   memberId:uuid,notes:z.string().max(2000),
   items:z.array(line).min(1).max(100),operationId:uuid,
   confirmed:z.literal(true)
@@ -109,7 +109,7 @@ export const walletCheckout=createServerFn({method:"POST"})
  });
 export const walletOrderPaymentState=createServerFn({method:"POST"})
  .middleware([requireClubCashAuth])
- .inputValidator((input:unknown)=>z.object({orderId:uuid}).strict().parse(input))
+ .validator((input:unknown)=>z.object({orderId:uuid}).strict().parse(input))
  .handler(async ({context,data})=>{
   setResponseHeader("Cache-Control","private, no-store");
   if(!available())return {wallet:false};
@@ -121,7 +121,7 @@ export const walletOrderPaymentState=createServerFn({method:"POST"})
  });
 export const walletCancel=createServerFn({method:"POST"})
  .middleware([requireClubCashAuth])
- .inputValidator((input:unknown)=>z.object({
+ .validator((input:unknown)=>z.object({
   memberId:uuid,orderId:uuid,reason:z.string().trim().min(5).max(2000),
   operationId:uuid,confirmed:z.literal(true)
  }).strict().parse(input))
@@ -144,7 +144,7 @@ export const walletCancel=createServerFn({method:"POST"})
  */
 export const walletVoidTopup=createServerFn({method:"POST"})
  .middleware([requireClubCashAuth])
- .inputValidator((input:unknown)=>z.object({
+ .validator((input:unknown)=>z.object({
    topupId:uuid,operationId:uuid,
    reason:z.string().trim().min(5).max(2000),
    refundMethod:z.enum(["cash","card","transfer"]),confirmed:z.literal(true)

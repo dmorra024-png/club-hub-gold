@@ -25,7 +25,7 @@ const TranscribeInput = z.object({
 
 export const transcribeAudio = createServerFn({ method: "POST" })
   .middleware([requireSupabaseClubAuth])
-  .inputValidator((d: unknown) => TranscribeInput.parse(d))
+  .validator((d: unknown) => TranscribeInput.parse(d))
   .handler(async ({ data, context }) => {
     const { transcribeAdministrativeAudio } = await import("./administrative-ai.server");
     // The product-name list never leaves the server except as a bounded Whisper
@@ -59,7 +59,7 @@ const TTSInput = z.object({
 
 export const synthesizeSpeech = createServerFn({ method: "POST" })
   .middleware([requireSupabaseClubAuth])
-  .inputValidator((d: unknown) => TTSInput.parse(d))
+  .validator((d: unknown) => TTSInput.parse(d))
   .handler(async ({ data }) => {
     const { administrativeSpeech } = await import("./administrative-ai.server");
     return administrativeSpeech(data.text);
@@ -96,7 +96,7 @@ type MemberFields = z.infer<typeof FieldsSchema>;
 
 export const extractMemberFields = createServerFn({ method: "POST" })
   .middleware([requireClubMemberAuth])
-  .inputValidator((d: unknown) => ExtractInput.parse(d))
+  .validator((d: unknown) => ExtractInput.parse(d))
   .handler(async ({ data }) => {
     const { administrativeModel } = await import("./administrative-ai.server");
     const deterministic = parseAdministrativeDictation(data.transcript, data.available_plans);
@@ -188,7 +188,7 @@ const DniFieldsSchema = z.object({
 
 export const extractMemberFieldsFromImages = createServerFn({ method: "POST" })
   .middleware([requireClubMemberAuth])
-  .inputValidator((d: unknown) => DniImagesInput.parse(d))
+  .validator((d: unknown) => DniImagesInput.parse(d))
   .handler(async ({ data }) => {
     const { administrativeModel } = await import("./administrative-ai.server");
 
@@ -251,7 +251,7 @@ function normalizeDate(input: string) {
 
 export const agentRespond = createServerFn({ method: "POST" })
   .middleware([requireSupabaseClubAuth])
-  .inputValidator((d: unknown) => AgentInput.parse(d))
+  .validator((d: unknown) => AgentInput.parse(d))
   .handler(async ({ data, context }) => {
     const { administrativeModel } = await import("./administrative-ai.server");
     if (process.env.AI_PROVIDER === "cloudflare" && process.env.AI_VOICE_ONLY === "true") {
@@ -468,7 +468,7 @@ const ParsedItemsSchema = z.object({
 
 export const parseOrderItems = createServerFn({ method: "POST" })
   .middleware([requireClubCashAuth])
-  .inputValidator((d: unknown) => ParseOrderInput.parse(d))
+  .validator((d: unknown) => ParseOrderInput.parse(d))
   .handler(async ({ data }) => {
     const model = administrativeModel();
 
@@ -527,7 +527,7 @@ export const getAdministrativeAiStatus = createServerFn({ method: "GET" })
 // Only a closed non-personal vocabulary is accepted by the server. No history or field values.
 export const suggestVoiceNavigation = createServerFn({ method: "POST" })
   .middleware([requireSupabaseClubAuth])
-  .inputValidator((data: unknown) =>
+  .validator((data: unknown) =>
     z
       .object({
         text: z.string().max(180).optional(),

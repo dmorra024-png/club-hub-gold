@@ -9,7 +9,7 @@ import {requireOperationalClub} from "@/lib/club-access.server";
  */
 export const issueSocioMembershipCode=createServerFn({method:"POST"})
  .middleware([requireClubMemberAuth])
- .inputValidator((value:unknown)=>z.object({memberId:z.string().uuid()}).strict().parse(value))
+ .validator((value:unknown)=>z.object({memberId:z.string().uuid()}).strict().parse(value))
  .handler(async ({context,data})=>{
   const clubId=await requireOperationalClub(context,"manage_members");
   const {data:code,error}=await (context.supabase as any)

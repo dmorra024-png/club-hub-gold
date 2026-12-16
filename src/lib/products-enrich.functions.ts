@@ -24,7 +24,7 @@ export type EnrichResult = {
 };
 export const enrichProduct = createServerFn({ method: "POST" })
   .middleware([requireClubCatalogAuth])
-  .inputValidator((d: unknown) => Input.parse(d))
+  .validator((d: unknown) => Input.parse(d))
   .handler(async ({ data }): Promise<EnrichResult> => {
     if (process.env.AI_PROVIDER !== "cloudflare")
       throw new Error(

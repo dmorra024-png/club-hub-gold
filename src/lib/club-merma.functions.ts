@@ -15,7 +15,7 @@ export const getClubMermaSettings=createServerFn({method:"GET"})
  });
 export const setClubMermaSettings=createServerFn({method:"POST"})
  .middleware([requireSupabaseClubAuth])
- .inputValidator((input:unknown)=>z.object({maxMermaPerGram:valid}).strict().parse(input))
+ .validator((input:unknown)=>z.object({maxMermaPerGram:valid}).strict().parse(input))
  .handler(async ({context,data})=>{
   setResponseHeader("Cache-Control","private, no-store");
   const {data:result,error}=await (context.supabase as any).rpc("snoop_set_club_merma",{p_limit:data.maxMermaPerGram});

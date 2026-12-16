@@ -63,7 +63,7 @@ export const AdministrativeDraft = z
       "member_discount",
       "wallet_topup",
     ]),
-    fields: z.record(z.string().max(254)),
+    fields: z.record(z.string(), z.string().max(254)),
   })
   .strict()
   .superRefine((value, context) => {

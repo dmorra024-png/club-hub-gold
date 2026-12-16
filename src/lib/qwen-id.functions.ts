@@ -28,7 +28,7 @@ function verifyImage(image: z.infer<typeof ImageSchema>) {
 }
 export const scanMemberIdentityWithQwen = createServerFn({ method: "POST" })
   .middleware([requireClubMemberAuth])
-  .inputValidator((d: unknown) => Input.parse(d))
+  .validator((d: unknown) => Input.parse(d))
   .handler(async ({ data }) => {
     // Dedicated privacy gate, independent of JARVIS.
     if (process.env.SNOOP_RESOURCE_NAMESPACE !== "snoop-pilot")

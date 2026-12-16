@@ -4,7 +4,7 @@ import { z } from "zod";
 const input = z.object({ memberId: z.string().uuid(), retry: z.boolean().default(false) }).strict();
 export const requestMemberMail = createServerFn({ method: "POST" })
   .middleware([requireClubMemberAuth])
-  .inputValidator((d: unknown) => input.parse(d))
+  .validator((d: unknown) => input.parse(d))
   .handler(async ({ context, data }) => {
     // Do not promise a queued email when the dedicated delivery task has no
     // provider credentials. Club/collaborator auth invitations use a separate
@@ -27,7 +27,7 @@ export const requestMemberMail = createServerFn({ method: "POST" })
   });
 export const getMemberMailStatus = createServerFn({ method: "POST" })
   .middleware([requireClubMemberAuth])
-  .inputValidator((d: unknown) => z.object({ memberId: z.string().uuid() }).strict().parse(d))
+  .validator((d: unknown) => z.object({ memberId: z.string().uuid() }).strict().parse(d))
   .handler(async ({ context, data }) => {
     const { data: result, error } = await (context.supabase as any).rpc(
       "snoop_member_mail_status",

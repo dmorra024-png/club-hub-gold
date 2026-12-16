@@ -17,7 +17,7 @@ const safe = (value: string) => value.replace(/[&<>"']/g, char =>
  */
 export const sendSocioInvitationEmail = createServerFn({ method: "POST" })
   .middleware([requireClubMemberAuth])
-  .inputValidator((data: unknown) => input.parse(data))
+  .validator((data: unknown) => input.parse(data))
   .handler(async ({ context, data }) => {
     const clubId = await requireOperationalClub(context, "manage_members");
     const env = (globalThis as any).__env__ ?? process.env;

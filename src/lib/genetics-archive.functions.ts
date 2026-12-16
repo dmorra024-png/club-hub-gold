@@ -34,7 +34,7 @@ async function admin(context: any) {
 }
 export const lookupGenetics = createServerFn({ method: "POST" })
   .middleware([requireSupabaseClubAuth])
-  .inputValidator((d: unknown) => z.object({ name: Name }).strict().parse(d))
+  .validator((d: unknown) => z.object({ name: Name }).strict().parse(d))
   .handler(async ({ data, context }) => {
     await admin(context);
     const { researchGenetics } = await import("./genetics-research.server");
@@ -72,7 +72,7 @@ export const listGenetics = createServerFn({ method: "GET" })
   });
 export const saveGenetics = createServerFn({ method: "POST" })
   .middleware([requireSupabaseClubAuth])
-  .inputValidator((d: unknown) =>
+  .validator((d: unknown) =>
     z
       .object({
         name: Name,

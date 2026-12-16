@@ -30,7 +30,7 @@ export const listClubs = createServerFn({ method: "GET" })
 
 export const createClub = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: { name: string; slug: string; city?: string; logo_url?: string }) =>
+  .validator((input: { name: string; slug: string; city?: string; logo_url?: string }) =>
     z
       .object({
         name: z.string().min(2).max(80),
@@ -65,7 +65,7 @@ export const createClub = createServerFn({ method: "POST" })
 
 export const createClubAdmin = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: { club_id: string; email: string; full_name: string }) =>
+  .validator((input: { club_id: string; email: string; full_name: string }) =>
     z
       .object({
         club_id: z.string().uuid(),
@@ -161,7 +161,7 @@ export const listCollaborators = createServerFn({ method: "GET" })
 
 export const createCollaborator = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: { email: string; full_name: string; permissions: Perm[] }) =>
+  .validator((input: { email: string; full_name: string; permissions: Perm[] }) =>
     z
       .object({
         email: z.string().email(),
@@ -207,7 +207,7 @@ export const createCollaborator = createServerFn({ method: "POST" })
 
 export const updateCollaboratorPermissions = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: { role_id: string; permissions: Perm[] }) =>
+  .validator((input: { role_id: string; permissions: Perm[] }) =>
     z
       .object({
         role_id: z.string().uuid(),
@@ -228,7 +228,7 @@ export const requestCollaboratorPasswordReset = createServerFn({
   method: "POST",
 })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: { role_id: string }) =>
+  .validator((input: { role_id: string }) =>
     z.object({ role_id: z.string().uuid() }).parse(input),
   )
   .handler(async ({ data, context }) => {
@@ -241,7 +241,7 @@ export const requestCollaboratorPasswordReset = createServerFn({
 
 export const deleteCollaborator = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: { role_id: string }) =>
+  .validator((input: { role_id: string }) =>
     z.object({ role_id: z.string().uuid() }).parse(input),
   )
   .handler(async ({ data, context }) => {
@@ -255,7 +255,7 @@ export const deleteCollaborator = createServerFn({ method: "POST" })
 
 export const updateClub = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: unknown) =>
+  .validator((input: unknown) =>
     z
       .object({
         id: z.string().uuid(),

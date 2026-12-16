@@ -14,7 +14,7 @@ export const getClubAccessControl=createServerFn({method:"GET"})
  });
 export const setClubAccessControl=createServerFn({method:"POST"})
  .middleware([requireSupabaseClubAuth])
- .inputValidator((v:unknown)=>z.object({enabled:z.boolean()}).strict().parse(v))
+ .validator((v:unknown)=>z.object({enabled:z.boolean()}).strict().parse(v))
  .handler(async ({context,data})=>{
   setResponseHeader("Cache-Control","private, no-store");
   const {data:result,error}=await (context.supabase as any).rpc("snoop_set_club_access_control",{p_enabled:data.enabled});
