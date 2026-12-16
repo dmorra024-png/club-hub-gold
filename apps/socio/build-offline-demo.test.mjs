@@ -18,6 +18,8 @@ test('offline preview is standalone and scripts load AFTER app DOM, without real
   assert.match(html,/SnoopDemo2026!/);
   assert.match(html,/NO VÁLIDO PARA ESCANEAR/);
   assert.match(html,/Mis clubes/);
+  assert.match(html,/data:image\/svg\+xml;base64,/);
+  assert.doesNotMatch(html,/src="\.\/snoop-wordmark/);
   assert.match(html,/Saldo monedero/);
   assert.doesNotMatch(html,/<script[^>]+src=/);
   assert.doesNotMatch(html,/navigator\.serviceWorker\.register/);

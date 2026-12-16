@@ -213,7 +213,7 @@ const serverReads = {
     refunds: [],
   }),
   getMemberOrderHistory: async () => ({ rows: [], hasMore: false }),
-  demoStatus: async () => ({ available: true }),
+  demoStatus: async () => ({ available: false }),
 };
 async function read(req, url, reply) {
   const table = url.pathname.split("/").at(-1);
@@ -311,6 +311,17 @@ const server = createServer(async (req, res) => {
     res.end(JSON.stringify(payload));
   };
   try {
+    if (url.pathname === "/socio-demo" && req.method === "GET") {
+      const html = readFileSync(resolve(output, "../socio-demo.html"));
+      res.writeHead(200, {
+        "content-type": "text/html; charset=utf-8",
+        "content-security-policy":
+          "connect-src 'none'; form-action 'none'; object-src 'none'; base-uri 'none'; img-src data: blob:",
+        "cache-control": "private,no-store",
+        "permissions-policy": "microphone=(), camera=()",
+      });
+      return res.end(html);
+    }
     if (url.pathname.startsWith("/__snoop_preview/")) return await read(req, url, reply);
     if (url.pathname.includes("_serverFn")) {
       const name = functions.get(url.pathname.split("/").pop());

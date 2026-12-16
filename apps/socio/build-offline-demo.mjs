@@ -11,7 +11,9 @@ const out=resolve(process.argv[2]||join(root,'../../.sandbox/snoop-socio-downloa
 const read=name=>readFile(join(root,name),'utf8');
 const [css,adapter,main]=await Promise.all(['styles.css','offline-demo-adapter.js','main.js'].map(read));
 const escapeScript=s=>s.replace(/<\/script/gi,'<\\/script');
+const logo=Buffer.from(await read('snoop-wordmark.svg')).toString('base64');
 const source=main
+  .replaceAll('./snoop-wordmark.svg','data:image/svg+xml;base64,'+logo)
   .replaceAll('sessionStorage','globalThis.__snoopDemoStorage')
   .replace("if('serviceWorker'in navigator){navigator.serviceWorker.register('./sw.js').catch(()=>{});}","// Offline demo: no service worker, no network cache");
 if(source.includes('navigator.serviceWorker.register')||!source.includes('globalThis.__snoopDemoStorage'))
@@ -24,7 +26,7 @@ const html=`<!doctype html>
 <title>SNOOP Socio · DEMO OFFLINE</title>
 <style>${css}</style>
 </head><body>
-<div style="position:relative;z-index:20;background:#79531a;color:#fff;text-align:center;padding:10px;font:bold 14px system-ui">MODO DEMO · DATOS FICTICIOS · SIN ACCESO REAL</div>
+<div style="position:relative;z-index:20;background:#79531a;color:#fff;text-align:center;padding:10px;font:bold 14px system-ui">MODO DEMO · DATOS FICTICIOS · SIN ACCESO REAL<br><span style="font-weight:500;user-select:all">socio.demo@snoop.test</span> · <span style="font-weight:500;user-select:all">SnoopDemo2026!</span></div>
 <div id="app" aria-live="polite"></div>
 <script>${escapeScript(adapter)}</script>
 <script>${escapeScript(source)}</script>

@@ -33,3 +33,10 @@ execFileSync(process.execPath, [resolve("node_modules/vite/bin/vite.js"), "build
     SUPABASE_PUBLISHABLE_KEY: "sb_publishable_isolated_synthetic",
   },
 });
+
+// This public demo is deliberately generated outside both production builds.
+execFileSync(
+  process.execPath,
+  ["apps/socio/build-offline-demo.mjs", directory + "/socio-demo.html"],
+  { stdio: "inherit" },
+);
