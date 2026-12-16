@@ -23,7 +23,8 @@ const pair=(a,b)=>a+"-"+b;
 const directions=(a,b)=>a==="en"||b==="en"?[pair(a,b),pair(b,a)]:[pair(a,"en"),pair("en",b),pair(b,"en"),pair("en",a)];
 const emit=(id,type,extra={})=>self.postMessage({id,type,...extra});
 async function load(id,task,name){
- return runtime.pipeline(task,name,{device:"wasm",dtype:"q8",progress_callback:p=>{
+ // Avoid retaining the largest WASM buffer arena between turns on mobile.
+ return runtime.pipeline(task,name,{device:"wasm",dtype:"q8",session_options:{enableCpuMemArena:false,enableMemPattern:false},progress_callback:p=>{
    if(p.status==="progress")emit(id,"progress",{value:name+" · "+Math.round(p.progress||0)+"%"});
  }});
 }
@@ -98,7 +99,7 @@ async function recognize(audio,a,b,forced){
   stage="language_detection";
   const source=[a,b].includes(forced)?forced:await languageOf(features,encoder,a,b);
   stage="speech_recognition";
-  output=await model.generate({input_features:input,encoder_outputs:encoder,language:source,task:"transcribe",return_timestamps:false,max_new_tokens:192,do_sample:false});
+  output=await model.generate({input_features:input,encoder_outputs:encoder,language:source,task:"transcribe",return_timestamps:false,max_new_tokens:Math.min(160,24+Math.ceil(audio.length/16000)*8),do_sample:false});
   const original=asr.tokenizer.batch_decode(output,{skip_special_tokens:true})[0]?.trim();
   if(!original)throw Error("NO_SPEECH");
   return {source,original};

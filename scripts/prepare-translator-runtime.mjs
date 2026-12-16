@@ -1,13 +1,16 @@
 // Install only the pinned prebuilt browser distribution, not a new app dependency.
 // npm registry verifies package integrity during pack. No install scripts.
 import {execFileSync} from "node:child_process";
-import {mkdtempSync,mkdirSync,cpSync,readdirSync,rmSync,existsSync} from "node:fs";
+import {createHash} from "node:crypto";
+import {readFileSync,mkdtempSync,mkdirSync,cpSync,readdirSync,rmSync,existsSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join,resolve} from "node:path";
 const temp=mkdtempSync(join(tmpdir(),"snoop-translator-"));
 const output=resolve("public/translator-runtime");
 try{
  const archive=execFileSync("npm",["pack","@huggingface/transformers@3.8.1","--ignore-scripts","--silent"],{cwd:temp,encoding:"utf8"}).trim().split("\n").at(-1);
+ const expected="tsTk4zVjImqdqjS8/AOZg2yNLd1z9S5v+7oUPpXaasDRwEDhB+xnglK1k5cad26lL5/ZIaeREgWWy0bs9y9pPA==";
+ if(createHash("sha512").update(readFileSync(join(temp,archive))).digest("base64")!==expected)throw Error("Invalid translator archive");
  execFileSync("tar",["-xzf",archive],{cwd:temp});
  const dist=join(temp,"package","dist");
  mkdirSync(output,{recursive:true});

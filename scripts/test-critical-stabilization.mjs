@@ -204,6 +204,13 @@ for (const [label, engine, device] of [
         });
       }
       if (!isApi) return route.continue();
+      // Match the cross-origin REST API including WebKit's preflight for authenticated RPCs.
+      const headers = {
+        "access-control-allow-origin": new URL(base).origin,
+        "access-control-allow-methods": "GET, HEAD, POST, PATCH, DELETE, OPTIONS",
+        "access-control-allow-headers": req.headers()["access-control-request-headers"] ?? "apikey, authorization, x-client-info, content-type",
+      };
+      if (req.method() === "OPTIONS") return route.fulfill({ status: 204, headers });
       let data = [],
         status = 200;
       if (req.method() !== "GET" && !u.pathname.includes("/rpc/") && !u.pathname.includes("/auth/"))
@@ -265,14 +272,20 @@ for (const [label, engine, device] of [
         ];
       if (req.headers().accept?.includes("vnd.pgrst.object+json") && Array.isArray(data))
         data = data[0] ?? null;
-      return route.fulfill({ status, contentType: "application/json", body: JSON.stringify(data) });
+      return route.fulfill({ status, headers, contentType: "application/json", body: JSON.stringify(data) });
     });
     const page = await context.newPage();
     page.setDefaultTimeout(15000);
     const errors = [];
-    page.on("pageerror", (e) => errors.push(e.message));
+    page.on("pageerror", (e) => errors.push(page.url()+" — "+e.message));
+    // A render can finish before the access and theme requests it caused.
+    // Wait for this document before replacing it or changing its role.
+    const visit = async path => {
+      await page.waitForLoadState("networkidle");
+      await page.goto(base + path, { waitUntil: "networkidle" });
+    };
     if (!process.env.CRITICAL_CASE || process.env.CRITICAL_CASE === "reload") {
-      await page.goto(base + "/caja", { waitUntil: "networkidle" });
+      await visit("/caja");
       const input = page.locator('input[inputmode="decimal"]').first();
       await input.fill("123.45");
       const node = await input.elementHandle();
@@ -346,7 +359,7 @@ for (const [label, engine, device] of [
         ["/productos", "Motivo de la corrección"],
         ["/ajustes/colaboradores", "Apellidos"],
       ]) {
-        await page.goto(base + path, { waitUntil: "networkidle" });
+        await visit(path);
         let input = labelText
           ? page.getByLabel(labelText === "Ciudad" ? /^Ciudad/ : labelText, { exact: true })
           : page.locator('input[inputmode="decimal"]').first();
@@ -406,7 +419,7 @@ for (const [label, engine, device] of [
         await settledViewport(page);
         assert.equal(await nav.isVisible(), true, `${path}: ${await viewportSnapshot(page)}`);
       }
-      await page.goto(base + "/caja", { waitUntil: "networkidle" });
+      await visit("/caja");
       const fallbackInput = page.locator('input[inputmode="decimal"]').first();
       await page.evaluate(() =>
         Object.defineProperty(window, "visualViewport", { configurable: true, value: undefined }),
@@ -431,17 +444,19 @@ for (const [label, engine, device] of [
       });
     }
     if (!process.env.CRITICAL_CASE) {
-      await page.goto(base + "/caja", { waitUntil: "networkidle" });
+      await visit("/caja");
       await page.getByRole("tab", { name: "Informe de caja", exact: true }).click();
       await page.getByLabel("Total del día", { exact: true }).getByText(/42,50/).waitFor();
       assert.doesNotMatch(await page.locator("main").innerText(), /Turnos|11:00–17:00|UUID/);
+      await page.waitForLoadState("networkidle");
       staff = true;
       await page.reload({ waitUntil: "networkidle" });
       await page.getByRole("tab", { name: "Informe de caja", exact: true }).click();
       await page.getByLabel("Total del día", { exact: true }).getByText(/17,50/).waitFor();
       assert.doesNotMatch(await page.locator("main").innerText(), /42,50|Operador sintético B/);
+      await page.waitForLoadState("networkidle");
       staff = false;
-      await page.goto(base + "/soci/" + pid, { waitUntil: "networkidle" });
+      await visit("/soci/" + pid);
       assert.equal(invitationSends,0,"Invitation cannot be sent automatically");
       const invite=page.getByRole("button",{name:"Enviar email App Socio",exact:true});
       for (const state of ["pending", "accepted", "delivered", "error", "unknown"]) {
@@ -469,6 +484,7 @@ for (const [label, engine, device] of [
         result: "PASS",
       });
     }
+    await page.waitForLoadState("networkidle");
     assert.equal(writes, 0, "No automatic saves");
     assert.deepEqual(errors, []);
     console.log("PASS critical browser " + label);
