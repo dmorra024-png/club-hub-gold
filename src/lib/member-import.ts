@@ -58,17 +58,48 @@ export type Preview = {
   skipped: ImportIssue[];
 };
 
+// Decode exported CSV before passing Unicode to SheetJS. Forcing a single
+// code page on both CSV and binary workbooks can silently corrupt names.
+function memberSheetInput(buffer: ArrayBuffer) {
+  const bytes = new Uint8Array(buffer);
+  const [a, b, c, d] = bytes;
+  const binary =
+    (a === 0x50 && b === 0x4b && c < 0x09 && d < 0x09) ||
+    (a === 0xd0 && b === 0xcf && c === 0x11 && d === 0xe0) ||
+    (a === 0x09 && b <= 0x08);
+  if (binary) return bytes;
+  const marked =
+    a === 0xff && b === 0xfe
+      ? "utf-16le"
+      : a === 0xfe && b === 0xff
+        ? "utf-16be"
+        : a === 0xef && b === 0xbb && c === 0xbf
+          ? "utf-8"
+          : null;
+  const invalid = "No se puede leer el texto. Exporta el archivo en CSV UTF-8 o Excel.";
+  let text: string;
+  try {
+    text = new TextDecoder(marked ?? "utf-8", { fatal: true }).decode(bytes);
+  } catch {
+    // Older Spanish/Italian desktop spreadsheets export unmarked Windows CSV.
+    if (marked) throw Error(invalid);
+    text = new TextDecoder("windows-1252").decode(bytes);
+  }
+  if (text.includes("\0") || text.includes("\uFFFD")) throw Error(invalid);
+  return text;
+}
+
 export function parseMemberFile(buffer: ArrayBuffer): ParsedFile {
   if (buffer.byteLength > 8 * 1024 * 1024)
     throw Error("El archivo supera 8 MB. Divídelo en lotes.");
-  const workbook = XLSX.read(buffer, {
-    type: "array",
+  const input = memberSheetInput(buffer);
+  const workbook = XLSX.read(input, {
+    type: typeof input === "string" ? "string" : "array",
     raw: true,
     cellNF: true,
     cellFormula: true,
     sheetRows: 5002,
     sheets: 0,
-    codepage: 65001,
   });
   const sheet = workbook.Sheets[workbook.SheetNames[0]];
   if (!sheet?.["!ref"]) throw Error("El archivo está vacío.");

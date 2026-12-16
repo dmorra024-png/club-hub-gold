@@ -79,3 +79,40 @@ test("missing and duplicate column assignments are blocked before writes", () =>
   assert.throws(() => csv("A,A\na,b"), /único/);
   assert.throws(() => csv("__proto__,Nombre\na,b"), /único/);
 });
+
+test("Windows CSV, UTF-8 and Excel Unicode CSV preserve accented identifiers and headers", () => {
+  const value = "Nombre;Apellidos;Dirección;DNI\r\nLucía;Peña;Cádiz;00012A";
+  const le = Buffer.from("\ufeff" + value, "utf16le");
+  for (const data of [
+    Buffer.from(value, "utf8"),
+    Buffer.from("\ufeff" + value, "utf8"),
+    Buffer.from(value, "latin1"),
+    le,
+    Buffer.from(le).swap16(),
+  ]) {
+    const file = parseMemberFile(Uint8Array.from(data).buffer);
+    assert.deepEqual(file.rows, [
+      { Nombre: "Lucía", Apellidos: "Peña", Dirección: "Cádiz", DNI: "00012A" },
+    ]);
+  }
+  for (const bytes of [
+    [0xef, 0xbb, 0xbf, 0xc3],
+    [0xff, 0xfe, 0],
+    [0x41, 0, 0x42],
+  ])
+    assert.throws(() => parseMemberFile(Uint8Array.from(bytes).buffer), /UTF-8/);
+  assert.throws(() => csv("Nombre,Apellidos\nAna,Pe�a"), /UTF-8/);
+});
+
+test("XLS and XLSX workbook bytes bypass CSV decoding and retain Unicode member names", () => {
+  const book = XLSX.utils.book_new();
+  const sheet = XLSX.utils.aoa_to_sheet([
+    ["Nombre", "Apellidos", "DNI"],
+    ["Núria", "Muñoz", "00354Z"],
+  ]);
+  XLSX.utils.book_append_sheet(book, sheet, "Soci");
+  for (const bookType of ["xls", "xlsx"] as const) {
+    const file = parseMemberFile(XLSX.write(book, { type: "array", bookType }));
+    assert.deepEqual(file.rows, [{ Nombre: "Núria", Apellidos: "Muñoz", DNI: "00354Z" }]);
+  }
+});

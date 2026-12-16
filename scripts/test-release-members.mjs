@@ -74,6 +74,7 @@ try {
   await page.getByText("Importados", { exact: true }).waitFor();
   const batch = await members(identifier);
   assert.equal(batch.length, 1);
+  assert.equal(batch[0].first_name, "Lucía");
   assert.equal(batch[0].registration_pending, true);
   await capture("receipt");
   page.once("dialog", (dialog) => dialog.accept());
