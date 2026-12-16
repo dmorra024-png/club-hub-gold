@@ -453,6 +453,10 @@ try {
       await new Promise(resolve => setTimeout(resolve, 25));
     const metrics = await stats();
     assert.equal(metrics.closeAttempts, 2);
+    assert.equal(metrics.closeDurations.length,2);
+    assert.equal(metrics.closeDurations[0],metrics.closeDurations[1]);
+    assert(metrics.closeDurations[0]>0 && Number.isSafeInteger(metrics.closeDurations[0]));
+    console.log("Synthetic GERVIS meter connected milliseconds (no Deepgram billing)",metrics.closeDurations[0]);
     assert.equal(metrics.providerCalls, 1);
     assert.equal(metrics.forbiddenCalls, 0);
     assert.equal(metrics.executionWrites, 0);

@@ -1,4 +1,5 @@
-import { workspaceRequest,speechLocale } from "../gervis-snoop/session-tools.ts";
+import { metrics } from "../gervis-snoop/analytics-tool.ts";
+import { workspaceRequest, speechLocale } from "../gervis-snoop/session-tools.ts";
 import { z } from "zod";
 import { ConversationProposal } from "../snoop-conversation.ts";
 import { ServerAudioHealth } from "./audio-health.ts";
@@ -32,11 +33,49 @@ const proposal = z.object({
   reason: z.string().optional(),
   fields: z.array(z.object({ field: z.string(), code: z.string() })).optional(),
 });
+const analyticsDay = z.string().date();
+const analyticsSummary = z
+  .object({
+    metric: z.enum(metrics),
+    from: analyticsDay,
+    to: analyticsDay,
+    scope: z.enum(["club", "own"]),
+    cash_only: z.boolean().optional(),
+    count: count.optional(),
+    euros: z
+      .string()
+      .regex(/^-?\d{1,14}\.\d{2}$/)
+      .optional(),
+    comparison: z
+      .object({
+        change_percent: z.number().finite().nullable(),
+        from: analyticsDay,
+        to: analyticsDay,
+      })
+      .optional(),
+  })
+  .refine((value) =>
+    ["sales", "membership_fees", "receipts", "expenses", "pending_expenses"].includes(value.metric)
+      ? value.euros !== undefined && value.count === undefined
+      : value.count !== undefined && value.euros === undefined,
+  );
 export const gatewayEvent = z.discriminatedUnion("type", [
   ServerAudioHealth,
+  z.object({
+    type: z.literal("AppAnalyticsResult"),
+    turn: z.number().int().nonnegative(),
+    summary: analyticsSummary,
+  }),
   workspaceRequest,
-  z.object({type:z.literal("AppTranslator"),id:z.string().uuid(),source:speechLocale,target:speechLocale}).strict(),
-  z.object({type:z.literal("AppLanguage"),language:speechLocale}).strict(),
+  z
+    .object({
+      type: z.literal("AppTranslator"),
+      id: z.string().uuid(),
+      source: speechLocale,
+      target: speechLocale,
+    })
+    .strict(),
+  z.object({ type: z.literal("AppLanguage"), language: speechLocale }).strict(),
   z.object({ type: z.literal("AppPrivateRecords"), rows: z.array(record), gervis }),
   z.object({ type: z.literal("AppAccessControlStatus"), enabled: z.boolean() }),
   z.object({
@@ -94,7 +133,7 @@ export const gatewayEvent = z.discriminatedUnion("type", [
     gervis,
     shortcut: z.boolean().optional(),
     cashDay: z.string().optional(),
-    correctionText:z.string().max(1200).optional(),
+    correctionText: z.string().max(1200).optional(),
   }),
   z.object({ type: z.literal("AppReadFailure"), reason: z.string() }),
   z.object({

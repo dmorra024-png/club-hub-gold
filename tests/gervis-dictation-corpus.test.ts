@@ -233,3 +233,52 @@ test("the model cannot silently rescale, round or choose a conflicting field val
     assert(!JSON.stringify(result).includes(utterance));
   }
 });
+
+test("the spoken compound De Santis request compiles into separate sponsor and applicant fields", () => {
+  const text =
+    "Registra un nuovo socio, si chiama Alessandro De Santis, nato il dodici febbraio del millenovecentonovantadue, vive a Palma e viene presentato dal socio numero duecentotrentacinque.";
+  const fields = {
+    first_name: "Alessandro",
+    last_name: "De Santis",
+    birth_date: "il dodici febbraio del millenovecentonovantadue",
+    city: "Palma",
+    avalador_member_number: "duecentotrentacinque",
+  };
+  const result = draft("member", fields, text);
+  assert.deepEqual(result.member, {
+    ...fields,
+    birth_date: "1992-02-12",
+    avalador_member_number: "235",
+  });
+  assert.equal(
+    draft("member", { avalador_member_number: "zero zero due" }, "numero zero zero due").member
+      .avalador_member_number,
+    "002",
+  );
+});
+for (const [date, expected] of [
+  ["il 14 maggio del 1990", "1990-05-14"],
+  ["doce de febrero de mil novecientos noventa y dos", "1992-02-12"],
+  ["February twelfth nineteen ninety two", "1992-02-12"],
+  ["the twenty-ninth of February two thousand", "2000-02-29"],
+  ["December 31st, 1982", "1982-12-31"],
+  ["May 4th 1982", "1982-05-04"],
+  ["January first nineteen oh six", "1906-01-01"],
+] as const)
+  test("spoken date · " + date, () => {
+    assert.equal(draft("member", { birth_date: date }, date).member.birth_date, expected);
+  });
+test("missing years, impossible days, minors, sentinel and ambiguous dates cannot be staged", () => {
+  for (const date of [
+    "January 3rd",
+    "June first 96",
+    "February 30th 1992",
+    "April 22th 1981",
+    "primo gennaio del millenovecento",
+    "12 de febrero de 2023",
+    "12 May 1975 or 1988",
+  ]) {
+    const result = compileGervisAction("snoop_draft_member", { birth_date: date }, false, date);
+    assert(!result.ok, date);
+  }
+});

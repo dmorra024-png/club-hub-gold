@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { calendarDate, madridToday } from "../member-administration.ts";
 
-const metrics = [
+export const metrics = [
   "receipts",
   "sales",
   "membership_fees",

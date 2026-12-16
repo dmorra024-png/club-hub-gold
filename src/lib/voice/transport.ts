@@ -156,8 +156,14 @@ export class VoiceTransport {
       ws.onclose = () => {
         if (current()) this.reconnect();
       };
-    } catch {
-      if (!this.stopped && generation === this.version) this.reconnect();
+    } catch (error) {
+      if (this.stopped || generation !== this.version) return;
+      if(error instanceof Error && error.message==="SESSION_EXPIRED"){
+        this.options.fatal("SESSION_EXPIRED");
+        this.stop();
+        return;
+      }
+      this.reconnect();
     }
   }
   private detach() {

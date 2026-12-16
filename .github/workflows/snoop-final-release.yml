@@ -105,10 +105,11 @@ jobs:
           node apps/socio/browser-acceptance.mjs
           node scripts/prepare-translator-runtime.mjs
           node scripts/build-isolated-preview.mjs
-          SNOOP_PREVIEW_ROLES=true node scripts/preview-isolated.mjs > "$RUNNER_TEMP/preview.log" 2>&1 &
+          SNOOP_PREVIEW_AUDIO_ORIGIN=https://device-check.invalid SNOOP_PREVIEW_ROLES=true node scripts/preview-isolated.mjs > "$RUNNER_TEMP/preview.log" 2>&1 &
           pid=$!
           trap 'kill "$pid" 2>/dev/null || true' EXIT
           curl --retry 60 --retry-connrefused --retry-delay 1 -fsS http://127.0.0.1:3000/auth -o /dev/null
+          node scripts/test-gervis-audio-check.mjs
           node scripts/test-release-screens.mjs
           node scripts/test-release-members.mjs chromium
           node scripts/test-release-members.mjs webkit

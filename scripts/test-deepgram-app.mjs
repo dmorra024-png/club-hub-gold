@@ -454,6 +454,21 @@ for (const [label, engine, device] of [
             plan_id: null,
           };
           data = u.searchParams.get("id") ? member : [member];
+          if (
+            gervisDrafts &&
+            u.searchParams.get("select")?.includes("plan:membership_plans!") &&
+            !u.searchParams.get("id")
+          ) {
+            data = [
+              {
+                ...member,
+                id: "10000000-0000-4000-8000-000000000221",
+                member_number: "1024",
+                first_name: "Maria",
+              },
+              member,
+            ];
+          }
         }
         if (u.pathname.endsWith("/product_categories"))
           data = [
@@ -1488,6 +1503,24 @@ for (const [label, engine, device] of [
         if (delta.startsWith("+")) await capture("stock", "Movimento in attesa di conferma");
         await page.getByRole("button", { name: "Cancelar", exact: true }).click();
       }
+      const options = await send(
+        semantic("snoop_find_member", { query: "Rossi" }, "Mi trovi Rossi?"),
+      );
+      assert.equal(options.code, "MEMBER_AMBIGUOUS", JSON.stringify(options));
+      await page.waitForURL("**/soci/gestisci");
+      const choices = page.getByRole("region", {
+        name: "Coincidencias verificadas por búsqueda de voz",
+      });
+      await choices.waitFor();
+      assert.equal(await choices.getByRole("link").count(), 2);
+      const pick = await ask(
+        "snoop_workspace",
+        { operation: "choose_member", position: 2 },
+        "Aprimi il secondo",
+      );
+      assert.equal(pick.status, "opened", JSON.stringify(pick));
+      await page.waitForURL("**/soci/" + club);
+      await page.getByRole("heading", { name: "Marco Rossi", exact: true }).waitFor();
       const member = await send(
         semantic("snoop_find_member", { query: "Marco Rossi" }, "Mi cerchi Marco Rossi?"),
       );
@@ -1500,6 +1533,15 @@ for (const [label, engine, device] of [
       );
       assert.equal(selected.status, "read", JSON.stringify(selected));
       assert(selected.reference && !JSON.stringify(selected).includes(club));
+      const expiry = await ask(
+        "snoop_member_expiry",
+        { reference: selected.reference },
+        "E la data della tessera?",
+      );
+      assert.equal(expiry.status, "read", JSON.stringify(expiry));
+      assert.equal(expiry.summary.privateDisplay, true);
+      assert.doesNotMatch(JSON.stringify(expiry), /2030|Rossi/);
+      await capture("expiry", "Scadenza · 1 gen 2030");
       const activity = await gateway.turn(page, {
         id: "count-new-members",
         name: "snoop_activity_summary",
@@ -1510,6 +1552,16 @@ for (const [label, engine, device] of [
       assert.equal(activity.summary.count, 14);
       assert.equal(activity.summary.scope, "club");
       await capture("activity", "Nuovi soci · 14 · Club");
+      const comparison = await ask(
+        "snoop_analytics",
+        { compare_previous: true },
+        "E rispetto al giorno precedente in percentuale?",
+      );
+      assert.equal(comparison.status, "read", JSON.stringify(comparison));
+      assert.equal(comparison.summary.comparison.change_percent, 0);
+      assert.equal(comparison.summary.count, 14);
+      await capture("comparison", "0%");
+      await page.waitForURL("**/soci/" + club);
       const samples = await page.evaluate(() => {
         const check = window.__voiceHitTest;
         cancelAnimationFrame(check.request);

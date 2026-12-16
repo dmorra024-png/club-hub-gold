@@ -54,6 +54,13 @@ function fixture({ user, club, token }) {
         url.searchParams.getAll("created_at").length === 2
       )
         return new Response(null, { headers: { "content-range": "0-13/14" } });
+      if (
+        request.method === "GET" &&
+        url.pathname === "/rest/v1/members" &&
+        url.searchParams.get("select") === "expires_at" &&
+        url.searchParams.get("id") === "eq." + club
+      )
+        return Response.json([{ expires_at: "2030-01-01" }]);
       if (request.method === "GET" && url.searchParams.get("select") === "name") {
         if (url.pathname === "/rest/v1/products") return Response.json([{ name: "Amnesia Haze" }]);
         if (url.pathname === "/rest/v1/product_categories")

@@ -11,7 +11,8 @@ import {
   dictatedEmail,
   dictatedIdentifier,
 } from "./dictated-values.ts";
-import { calendarDate } from "../member-administration.ts";
+import {dictatedDate} from "./dictated-date.ts";
+import {voiceInteger} from "../voice-numbers.ts";
 
 /** One semantic transport adapter for all Gervis drafts. Only unambiguous
  * representation changes; never guess values, identities, units or permissions.
@@ -154,7 +155,12 @@ function patchFields(value: unknown, kind: string, utterance: string): unknown {
       ["avalador_member_number", "postal_code"].includes(key) &&
       typeof v === "string"
     )
-      out[key] = dictatedIdentifier(v, "digits");
+    {
+      const identifier=dictatedIdentifier(v,"digits");
+      // A sequence of digits (including leading zeroes) always wins over a cardinal.
+      const cardinal=key==="avalador_member_number"&&!/\d/.test(identifier)?voiceInteger(v):null;
+      out[key]=cardinal===null?identifier:String(cardinal);
+    }
     else if (
       ["member", "administrative"].includes(kind) &&
       key === "email" &&
@@ -162,7 +168,7 @@ function patchFields(value: unknown, kind: string, utterance: string): unknown {
     )
       out[key] = dictatedEmail(v);
     else if (kind === "member" && key === "birth_date" && typeof v === "string")
-      out[key] = calendarDate(v) ?? v;
+      out[key] = dictatedDate(v) ?? v;
     else if (kind === "product" && key === "stock") out[key] = decimal(v, "stock", utterance);
     else if (kind === "stock_movement" && key === "delta")
       out[key] = decimal(v, "delta", utterance);

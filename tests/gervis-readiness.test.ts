@@ -67,3 +67,53 @@ test("pilot reports a specific blocker without opening audio or a provider sessi
   );
   assert.equal(response?.status, 403);
 });
+
+import { connectionNotice, providerRejection } from "../src/lib/voice/connection-result.ts";
+import { voiceCopy } from "../src/lib/gervis-snoop/voice-copy.ts";
+import { gatewayEvent } from "../src/lib/voice/gateway-events.ts";
+test("rate limit, provider credential and budget failures cannot become operator permission failures", () => {
+  const inputs = [
+    [401, "providerKey"],
+    [402, "providerCredit"],
+    [403, "providerKey"],
+    [429, "providerRate"],
+    [500, "providerDown"],
+  ] as const;
+  for (const [status, label] of inputs) {
+    const key = connectionNotice(providerRejection(status));
+    assert.equal(key, label);
+    for (const lang of ["it", "es", "en"] as const) assert(voiceCopy(lang, key).length > 4);
+  }
+  assert.equal(connectionNotice("AUTH_FORBIDDEN"), "PERMISSION_DENIED");
+  assert.equal(connectionNotice("AUTH_FAILED"), "expired");
+  assert.equal(connectionNotice("VOICE_USAGE_INVALID"), "meter");
+  assert.equal(connectionNotice("VOICE_BUDGET_EXHAUSTED"), "clubBudget");
+  assert.equal(connectionNotice("SESSION_LIMIT"), "sessionBusy");
+});
+test("the browser rejects mixed units, invalid periods and fabricated values in analytics messages", () => {
+  const summary = {
+    metric: "sales",
+    euros: "20.00",
+    from: "2026-03-01",
+    to: "2026-03-31",
+    scope: "club",
+  };
+  const accepts = (extra: object) =>
+    gatewayEvent.safeParse({
+      type: "AppAnalyticsResult",
+      turn: 5,
+      summary: { ...summary, ...extra },
+    }).success;
+  assert(accepts({}));
+  assert(accepts({ comparison: { from: "2026-02-01", to: "2026-02-28", change_percent: null } }));
+  for (const bad of [
+    { count: 2 },
+    { metric: "new_members" },
+    { euros: 2000 },
+    { euros: "20.000" },
+    { from: "2026-02-29" },
+    { metric: "fake" },
+    { scope: "another_club" },
+  ])
+    assert(!accepts(bad));
+});

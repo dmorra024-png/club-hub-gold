@@ -1,3 +1,4 @@
+import { connectionNotice } from "@/lib/voice/connection-result";
 import { GervisGlossary } from "./GervisGlossary";
 import {
   AudioLines,
@@ -914,6 +915,25 @@ export function DeepgramPilotVoice({
                     ? t("format")
                     : t("technical"),
             );
+          } else if (message.type === "AppAnalyticsResult") {
+            if (message.turn !== providerTurn.current) return;
+            const r = message.summary;
+            const value = r.euros !== undefined ? r.euros + " €" : String(r.count);
+            const change = r.comparison?.change_percent;
+            const caption = [
+              t(r.metric),
+              value,
+              r.cash_only ? t("cashOnly") : null,
+              r.scope === "own" ? t("own") : "Club",
+              r.from === r.to ? r.from : r.from + " – " + r.to,
+              typeof change === "number"
+                ? new Intl.NumberFormat(languageRef.current, {
+                    signDisplay: "exceptZero",
+                    maximumFractionDigits: 2,
+                  }).format(change) + "%"
+                : null,
+            ];
+            setResultNotice(caption.filter(Boolean).join(" · "));
           } else if (message.type === "AppActivityResult") {
             const summary = message.summary;
             if (
@@ -962,9 +982,9 @@ export function DeepgramPilotVoice({
                 .slice(0, 9),
             });
           } else if (message.type === "AppError") {
-            stop("Deepgram: " + String(message.code || "PROVIDER_ERROR").slice(0, 80));
+            stop(t(connectionNotice("PROVIDER_ERROR")), true);
           } else if (message.type === "AppClosed") {
-            stop(t("closed") + " · " + String(message.code || "STOP"));
+            stop(t(connectionNotice(message.code)));
           }
         } catch {
           if (generation.current === current) stop(t("invalidResponse"));
@@ -1016,7 +1036,7 @@ export function DeepgramPilotVoice({
           }
           if (phase === "paused") {
             interrupt();
-            setStatus(t("paused"));
+            setStatus(t("localStandby"));
           }
           if (phase === "reconnecting") {
             state.speaker.interrupt();
@@ -1025,8 +1045,19 @@ export function DeepgramPilotVoice({
         },
         fatal: (code) => {
           if (generation.current !== current) return;
-          if (code === "GERVIS_UNAVAILABLE") stop("GERVIS · " + t("invalidResponse"));
-          else stop("SNOOP: " + code, true);
+          const notice = connectionNotice(code);
+          stop(
+            t(notice),
+            ![
+              "invalidResponse",
+              "expired",
+              "PERMISSION_DENIED",
+              "resumeExpired",
+              "clubBudget",
+              "providerCredit",
+              "providerKey",
+            ].includes(notice),
+          );
         },
       });
       state.transport = transport;

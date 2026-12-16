@@ -1,3 +1,4 @@
+import {providerRejection} from "./voice/connection-result.ts";
 import {SessionBridge} from "./gervis-snoop/session-bridge.server.ts";
 import {advertised} from "./gervis-snoop/session-tools.ts";
 import {runAnalytics,type AnalyticsContext} from "./gervis-snoop/analytics.server.ts";
@@ -518,6 +519,8 @@ export async function deepgramAppSocket(
             signal: controller.signal,
             redirect: "manual",
           });
+        } catch {
+          return close(controller.signal.aborted?"PROVIDER_TIMEOUT":"PROVIDER_UNAVAILABLE");
         } finally {
           clearTimeout(connectionDeadline);
         }
@@ -528,7 +531,7 @@ export async function deepgramAppSocket(
           } catch {}
           return;
         }
-        if (upgraded.status !== 101 || !upgraded.webSocket) return close("PROVIDER_UNAVAILABLE");
+        if (upgraded.status !== 101 || !upgraded.webSocket) return close(providerRejection(upgraded.status));
         usage.markConnected();
         audioRate = a.sampleRate * 2;
         audioCredits = audioRate * 8;
@@ -1114,6 +1117,7 @@ export async function deepgramAppSocket(
                     continue;
                   }
                   seen.add(id);
+                  const sourceTurn=turn;
                   void (async () => {
                     const unavailable =
                       ["snoop_cash_period","snoop_cash_day","snoop_cash_today"].includes(f.name)
@@ -1147,7 +1151,9 @@ export async function deepgramAppSocket(
                           jwt:verifiedToken,actor:current.user,access:current.access
                         },args,analysisContext);
                         if(ended)return;
-                        if(sequence===analysisSequence)analysisContext=result.context;
+                        if(sequence!==analysisSequence || sourceTurn!==turn)throw Error("READ_SUPERSEDED");
+                        analysisContext=result.context;
+                        send({type:"AppAnalyticsResult",summary:result.summary,turn:sourceTurn});
                         outcome={ok:true,status:"read",persisted:false,summary:result.summary};
                       }else if (gervisMode && f.name === "snoop_activity_summary") {
                         const summary = await voiceActivitySummary({
