@@ -13,7 +13,7 @@ ALTER TABLE public.members ADD COLUMN IF NOT EXISTS imported_at timestamptz,
 ALTER TABLE public.members ADD COLUMN sponsor_legacy boolean NOT NULL DEFAULT true;
 ALTER TABLE public.members ALTER COLUMN sponsor_legacy SET DEFAULT false;
 CREATE FUNCTION snoop_private.guard_sponsor_legacy() RETURNS trigger
-LANGUAGE plpgsql SECURITY INVOKER SET search_path='' AS $
+LANGUAGE plpgsql SECURITY INVOKER SET search_path='' AS $$
 BEGIN
  IF TG_OP='INSERT' THEN
    new.sponsor_legacy := false;
@@ -24,7 +24,7 @@ BEGIN
  IF new.avalador_member_id IS NOT NULL OR new.registration_pending
     OR new.imported_at IS NOT NULL THEN new.sponsor_legacy := false; END IF;
  RETURN new;
-END $;
+END $$;
 REVOKE ALL ON FUNCTION snoop_private.guard_sponsor_legacy() FROM PUBLIC,anon,authenticated;
 CREATE TRIGGER snoop_guard_sponsor_legacy BEFORE INSERT OR UPDATE ON public.members
  FOR EACH ROW EXECUTE FUNCTION snoop_private.guard_sponsor_legacy();
