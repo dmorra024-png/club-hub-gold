@@ -1,6 +1,6 @@
 import { verifiedAccess, authDeadline } from "@/lib/auth-access";
 import { resumeRoute } from "@/lib/resume-route";
-import { BrandImage } from "@/components/BrandImage";
+import { SnoopWordmark } from "@/components/SnoopWordmark";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
@@ -105,42 +105,36 @@ function AuthPage() {
   }
 
   return (
-    <div className="relative min-h-screen flex items-center justify-center px-4 overflow-hidden scanline">
-      <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-        <BrandImage
-          src={"/icons/snoop-commercial.svg"}
-          alt=""
-          className="w-[min(110vh,110vw)] opacity-[0.06]"
-        />
-        <div className="absolute inset-0 bg-gradient-to-b from-background/40 to-background/90" />
-      </div>
-
-      <div className="relative z-10 w-full max-w-md">
-        <div className="text-center mb-8">
-          <BrandImage src={"/icons/snoop-commercial.svg"} alt="Snoop" className="w-64 mx-auto" />
-        </div>
-
-        <div className="bg-card/80 backdrop-blur-xl border border-neon/30 rounded-2xl p-8 shadow-[0_0_50px_-10px_oklch(0.86_0.28_145/0.3)]">
-          <div className="flex gap-2 mb-6">
+    <main className="snoop-auth">
+      <div>
+        <SnoopWordmark />
+        <section className="snoop-auth-panel" aria-labelledby="access-title">
+          <h1 id="access-title">{mode === "signin" ? "Accede a tu club" : "Crea tu cuenta"}</h1>
+          <div className="snoop-auth-mode" role="group" aria-label="Tipo de acceso">
             <button
+              type="button"
+              aria-pressed={mode === "signin"}
               onClick={() => setMode("signin")}
-              className={`flex-1 py-2 text-xs uppercase tracking-[0.25em] font-display font-semibold transition ${mode === "signin" ? "text-neon border-b-2 border-neon" : "text-muted-foreground border-b-2 border-transparent"}`}
             >
               Entrar
             </button>
             <button
-              onClick={() => setMode("signup")}
-              className={`flex-1 py-2 text-xs uppercase tracking-[0.25em] font-display font-semibold transition ${mode === "signup" ? "text-neon border-b-2 border-neon" : "text-muted-foreground border-b-2 border-transparent"}`}
+              type="button"
+              aria-pressed={mode === "signup"}
+              onClick={() => {
+                setForgotOpen(false);
+                setMode("signup");
+              }}
             >
               Registrarse
             </button>
           </div>
-
           <form onSubmit={submit} className="space-y-4">
             {mode === "signup" && (
               <Field label="Nombre completo">
                 <input
                   required
+                  autoComplete="name"
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   className="auth-input"
@@ -151,6 +145,8 @@ function AuthPage() {
               <input
                 required
                 type="email"
+                autoComplete="username"
+                autoCapitalize="none"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 className="auth-input"
@@ -161,6 +157,7 @@ function AuthPage() {
                 required
                 type="password"
                 minLength={6}
+                autoComplete={mode === "signin" ? "current-password" : "new-password"}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 className="auth-input"
@@ -171,7 +168,7 @@ function AuthPage() {
               disabled={loading}
               className="w-full mt-4 bg-gradient-neon text-primary-foreground py-3 rounded-lg font-display font-semibold uppercase tracking-[0.25em] text-sm hover:opacity-90 disabled:opacity-50 transition glow-neon"
             >
-              {loading ? "..." : mode === "signin" ? "Entrar" : "Crear cuenta"}
+              {loading ? "Verificando cuenta…" : mode === "signin" ? "Entrar" : "Crear cuenta"}
             </button>
           </form>
 
@@ -196,6 +193,7 @@ function AuthPage() {
                 <input
                   required
                   type="email"
+                  autoComplete="email"
                   value={forgotEmail}
                   onChange={(e) => setForgotEmail(e.target.value)}
                   className="auth-input"
@@ -206,7 +204,7 @@ function AuthPage() {
                   disabled={forgotLoading}
                   className="flex-1 bg-gradient-neon text-primary-foreground py-2 rounded-md text-xs uppercase tracking-widest disabled:opacity-50 font-semibold"
                 >
-                  {forgotLoading ? "..." : "Enviar link"}
+                  {forgotLoading ? "Enviando…" : "Enviar link"}
                 </button>
                 <button
                   type="button"
@@ -219,40 +217,20 @@ function AuthPage() {
             </form>
           )}
 
-          <p className="text-[10px] text-muted-foreground text-center mt-6 leading-relaxed">
+          <p className="snoop-auth-help">
             El acceso al club debe ser asignado por un{" "}
             <span className="text-neon">administrador</span>.
           </p>
-        </div>
+        </section>
       </div>
-
-      <style>{`
-        .auth-input {
-          width: 100%;
-          background: oklch(0.1 0.015 150);
-          border: 1px solid oklch(0.3 0.05 150 / 0.4);
-          color: oklch(0.96 0.01 150);
-          padding: 0.65rem 0.9rem;
-          border-radius: 8px;
-          font-family: var(--font-body);
-          outline: none;
-          transition: all 0.2s;
-        }
-        .auth-input:focus {
-          border-color: var(--color-neon);
-          box-shadow: 0 0 0 3px oklch(0.86 0.28 145 / 0.18);
-        }
-      `}</style>
-    </div>
+    </main>
   );
 }
 
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <label className="block">
-      <span className="block text-[10px] uppercase tracking-[0.3em] text-neon-dim mb-1.5">
-        {label}
-      </span>
+      <span>{label}</span>
       {children}
     </label>
   );

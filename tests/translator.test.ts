@@ -16,7 +16,10 @@ test("No remote TTS fallback; downsample PCM without sending it anywhere",()=>{
 });
 test("Translator is isolated and gated; dock keeps original four actions",()=>{
  const layout=readFileSync("src/components/SnoopLayout.tsx","utf8");
- assert.match(layout,/VITE_SNOOP_TRANSLATOR_PREVIEW==="true"/);
+ assert.match(layout,/VITE_SNOOP_TRANSLATOR_PREVIEW !== "false"/);
+ assert.match(layout,/translatorEnabled&&!loading&&!accessError&&access.status==="active"&&!!access.clubId/);
+ assert.match(layout,/translatorAvailable&&translatorOpen&&<Suspense/);
+ assert.match(layout,/disabled=\{voicePhase!=="idle"\}/);
  assert.match(layout,/kind="home"/);assert.match(layout,/kind="qr"/);assert.match(layout,/kind="jarvis"/);assert.match(layout,/kind="profile"/);assert.match(layout,/kind="translator"/);
  const worker=readFileSync("public/translator-engine.worker.js","utf8");
  assert.match(worker,/if\(!preparing\)throw Error\("OFFLINE_MODEL_MISSING"\)/);

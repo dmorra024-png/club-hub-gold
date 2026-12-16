@@ -1,4 +1,5 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute } from "@tanstack/react-router";
+import { ManagementTile as Tile } from "@/components/ManagementTile";
 import { SnoopLayout } from "@/components/SnoopLayout";
 import { SlidersHorizontal, ShieldCheck, BarChart3, UserRound, Wallet } from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
@@ -7,28 +8,13 @@ export const Route = createFileRoute("/_authenticated/ajustes/")({
   component: AjustesIndex,
 });
 
-function Tile({ to, icon: Icon, title, text }: any) {
-  return (
-    <Link
-      to={to}
-      className="group bg-card/60 border border-neon/25 rounded-2xl p-6 hover:border-neon hover:bg-card/80 hover:glow-neon-soft transition flex flex-col items-center text-center"
-    >
-      <div className="w-14 h-14 rounded-full border border-neon/50 flex items-center justify-center mb-3 group-hover:bg-neon/10 transition">
-        <Icon className="w-6 h-6 text-neon" />
-      </div>
-      <div className="font-display text-lg text-foreground tracking-tight">{title}</div>
-      <p className="text-xs text-muted-foreground mt-2 leading-relaxed">{text}</p>
-    </Link>
-  );
-}
-
 function AjustesIndex() {
   const { isAdmin, loading, can } = useAuth();
   if (loading) return <SnoopLayout><div className="p-8 text-muted-foreground">Cargando…</div></SnoopLayout>;
 
   return (
     <SnoopLayout title="Ajustes" subtitle={isAdmin ? "Configuración del club" : "Opciones de tu cuenta y permisos"}>
-      <div className="grid sm:grid-cols-2 gap-4 max-w-3xl">
+      <div className="snoop-settings-grid">
         {isAdmin && <>
           <Tile to="/ajustes/personalizaciones" icon={SlidersHorizontal} title="Personalizaciones club" text="Cuotas, Monedero, Socios, Dispositivos, Tema visual y Generales." />
           <Tile to="/ajustes/finanzas" icon={Wallet} title="Finanzas" text="Gastos, proveedores, compras y resumen contable." />

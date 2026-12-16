@@ -2,7 +2,6 @@ import { useMobileKeyboard } from "@/hooks/useMobileKeyboard";
 import { useClubTheme } from "@/hooks/useClubTheme";
 import { useVoicePhase } from "@/components/VoiceSession";
 import { SnoopWordmark } from "@/components/SnoopWordmark";
-import { SnoopReferenceWaves } from "@/components/SnoopReferenceWaves";
 import { SnoopDockIcon } from "@/components/SnoopDockIcon";
 import { Link, Navigate, useNavigate, useRouterState } from "@tanstack/react-router";
 import {
@@ -17,6 +16,11 @@ import {
   ScanLine,
   UserRound,
   Bell,
+  ChartNoAxesCombined,
+  ChevronRight,
+  ClipboardList,
+  Landmark,
+  Store,
 } from "lucide-react";
 import type { Permission } from "@/lib/access-context";
 import { useAuth } from "@/hooks/useAuth";
@@ -24,7 +28,8 @@ import { supabase } from "@/integrations/supabase/client";
 import {getClubAccessControl} from "@/lib/club-access-control.functions";
 import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
 const Translator=lazy(()=>import("./SnoopTranslator"));
-const translatorPreview=import.meta.env.VITE_SNOOP_TRANSLATOR_PREVIEW==="true";
+const translatorEnabled = import.meta.env.VITE_SNOOP_TRANSLATOR_PREVIEW !== "false";
+const enterprise = import.meta.env.VITE_SNOOP_DESIGN_PREVIEW !== "false";
 const NAV: {
   to: string;
   label: string;
@@ -37,7 +42,9 @@ const NAV: {
   { to: "/productos", label: "Productos", icon: Package, permission: "manage_products" },
   { to: "/caja", label: "Caja", icon: Banknote, permission: "use_cash" },
   { to: "/control-acceso", label: "Control acceso", icon: ScanLine, permission: "manage_members" },
-  { to: "/ajustes/informes", label: "Informes", icon: Banknote, permission: "view_reports" },
+  { to: "/actividades", label: "Actividades", icon: ClipboardList },
+  { to: "/ajustes/informes", label: "Informes", icon: ChartNoAxesCombined, permission: "view_reports" },
+  { to: "/ajustes/finanzas", label: "Finanzas", icon: Landmark, admin: true },
   { to: "/ajustes", label: "Ajustes", icon: Settings },
   { to: "/perfil", label: "Perfil", icon: UserRound },
 ];
@@ -60,22 +67,31 @@ export function SnoopLayout({
   const nav = useNavigate();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const [open, setOpen] = useState(false);
-  const [translatorOpen,setTranslatorOpen]=useState(false);
-  const translatorAvailable=translatorPreview&&!loading&&!accessError&&access.status==="active"&&!!access.clubId;
+  const [translatorOpen, setTranslatorOpen] = useState(false);
+  const translatorTrigger = useRef<HTMLButtonElement>(null);
+  const overlay = open || translatorOpen;
+  const closeTranslator = () => {
+    setTranslatorOpen(false);
+    requestAnimationFrame(() => translatorTrigger.current?.focus());
+  };
+  const translatorAvailable=translatorEnabled&&!loading&&!accessError&&access.status==="active"&&!!access.clubId;
   useEffect(()=>{if(!translatorAvailable||voicePhase!=="idle")setTranslatorOpen(false);},[translatorAvailable,voicePhase,access.clubId,user?.id]);
-  const [clubAccessEnabled,setClubAccessEnabled]=useState<boolean|null>(null);
+  const [accessClub, setAccessClub] = useState<string | null>(null);
+  const clubAccessEnabled = !!access.clubId && accessClub === access.clubId;
   useEffect(()=>{
-    if(loading||!access.clubId)return;
-    let active=true;
+    setAccessClub(null);
+    if(loading || accessError || !access.clubId || !can("manage_members"))return;
+    let active=true, request = 0;
     const refresh=()=>{
+      const version = ++request;
       getClubAccessControl().then(result=>{
-        if(active)setClubAccessEnabled(result.enabled);
-      }).catch(()=>{if(active)setClubAccessEnabled(false);});
+        if(active && request === version) setAccessClub(result.enabled ? access.clubId : null);
+      }).catch(()=>{if(active && request === version) setAccessClub(null);});
     };
     refresh();
     window.addEventListener("snoop:club-access-changed",refresh);
     return()=>{active=false;window.removeEventListener("snoop:club-access-changed",refresh);};
-  },[access.clubId,loading]);
+  }, [access.clubId, access.permissions, loading, accessError, user?.id]);
   const keyboard = useMobileKeyboard();
   // Portaled dialogs, sheets and dropdowns are rendered outside the shell.
   // Mark the body only while the Gestionale is mounted, so shared UI components
@@ -115,34 +131,51 @@ export function SnoopLayout({
   const visible = NAV.filter(
     (item) => (!item.admin || isAdmin) && (!item.permission || can(item.permission)) && (item.to!=="/control-acceso" || clubAccessEnabled===true),
   );
+  const activeSection = visible
+    .filter(({to}) => pathname === to || pathname.startsWith(to + "/"))
+    .sort((a, b) => b.to.length - a.to.length)[0];
+  const navigationLink = (item: (typeof NAV)[number]) => (
+    <Link
+      key={item.to}
+      to={item.to}
+      activeOptions={{ exact: true }}
+      aria-current={item === activeSection ? "page" : undefined}
+      onClick={() => setOpen(false)}
+    >
+      <item.icon size={19} aria-hidden="true" />
+      <span>{item.label}</span>
+    </Link>
+  );
   const close = () => {
     setOpen(false);
     trigger.current?.focus();
   };
   return (
     <div
-      className={`premium-shell snoop-unified-shell ${home ? "premium-shell-home" : ""}${import.meta.env.VITE_SNOOP_DESIGN_PREVIEW==="true"?" snoop-enterprise-preview":""}`}
+      className={`premium-shell snoop-unified-shell ${home ? "premium-shell-home" : ""}${enterprise?" snoop-enterprise-preview":""}`}
       data-keyboard-open={keyboard}
       data-menu-open={open}
     >
-      <a href="#main-content" className="premium-skip">
+      <a href="#main-content" className="premium-skip" inert={overlay}>
         Ir al contenido
       </a>
-      <SnoopReferenceWaves />
-      <aside className="snoop-desktop-rail" aria-label="Navegación de escritorio">
+      <aside className="snoop-desktop-rail" aria-label="Navegación de escritorio" inert={overlay}>
         <Link to="/" className="snoop-rail-logo" aria-label="SNOOP — Inicio"><SnoopWordmark /></Link>
-        <p className="snoop-rail-club">{access.clubName || "SNOOP"}</p>
-        <nav className="snoop-rail-links">
-          {visible.map(item => (
-            <Link key={item.to} to={item.to} aria-current={pathname === item.to ? "page" : undefined}>
-              <item.icon size={19} aria-hidden="true" /><span>{item.label}</span>
-            </Link>
-          ))}
+        <div className="snoop-rail-club">
+          <Store aria-hidden="true" />
+          <div>
+            <b>{access.clubName || "SNOOP"}</b>
+            <span>{isAdmin ? "Administrador" : "Colaborador"}</span>
+          </div>
+        </div>
+        <nav className="snoop-rail-links" aria-label="Secciones">
+          <p>Operaciones</p>
+          {visible.filter(item => !item.to.startsWith("/ajustes") && item.to !== "/perfil").map(navigationLink)}
+          <p>Administración</p>
+          {visible.filter(item => item.to.startsWith("/ajustes")).map(navigationLink)}
         </nav>
-        {translatorAvailable&&<button type="button" className="snoop-translator-rail" disabled={voicePhase!=="idle"} onClick={()=>setTranslatorOpen(true)}><SnoopDockIcon kind="translator"/> Traductor</button>}
-        <p className="snoop-rail-footer">SNOOP</p>
       </aside>
-      <header className="premium-topbar">
+      <header className="premium-topbar" inert={translatorOpen}>
         <button
           ref={trigger}
           type="button"
@@ -154,12 +187,19 @@ export function SnoopLayout({
         >
           {open ? <X /> : <Menu />}
         </button>
-        <Link to="/" aria-label="SNOOP — Inicio" className="premium-header-brand">
+        <div className="snoop-breadcrumb" inert={open}>
+          <Link to="/">Panel del club</Link><ChevronRight size={14} aria-hidden="true" />
+          <span>{title || activeSection?.label || "Inicio"}</span>
+        </div>
+        <Link to="/" aria-label="SNOOP — Inicio" className="premium-header-brand" inert={open}>
           <SnoopWordmark />
         </Link>
-        <div className="snoop-approved-header-actions">
+        <div className="snoop-approved-header-actions" inert={open}>
           <Link to="/actividades" className="premium-header-button" aria-label="Ver actividades del club"><Bell /></Link>
-          <Link to="/perfil" className="premium-header-button snoop-approved-header-user" aria-label="Mi perfil"><UserRound /></Link>
+          <Link to="/perfil" className="premium-header-button snoop-approved-header-user" aria-label="Mi perfil">
+            <UserRound />
+            <span>{String(user?.user_metadata?.full_name || "Mi perfil")}</span>
+          </Link>
         </div>
       </header>
       {open && (
@@ -184,19 +224,7 @@ export function SnoopLayout({
                 <X />
               </button>
             </div>
-            <nav>
-              {visible.map((item) => (
-                <Link
-                  key={item.to}
-                  to={item.to}
-                  aria-current={pathname === item.to ? "page" : undefined}
-                  onClick={() => setOpen(false)}
-                >
-                  <item.icon size={19} />
-                  <span>{item.label}</span>
-                </Link>
-              ))}
-            </nav>
+            <nav>{visible.map(navigationLink)}</nav>
             <div className="premium-menu-account">
               <span>{user?.email}</span>
               <button
@@ -214,7 +242,7 @@ export function SnoopLayout({
           </aside>
         </>
       )}
-      <main id="main-content" className={`premium-main ${contentClassName ?? ""}`} tabIndex={-1}>
+      <main id="main-content" inert={overlay} className={`premium-main ${contentClassName ?? ""}`} tabIndex={-1}>
         {title && (
           <div className="premium-page-heading">
             <h1>{title}</h1>
@@ -229,9 +257,9 @@ export function SnoopLayout({
         )}
         <div hidden={loading || !!accessError}>{children}</div>
       </main>
-      {translatorAvailable&&translatorOpen&&<Suspense fallback={<div className="snoop-translator-overlay"><p role="status">Cargando traductor…</p><button onClick={()=>setTranslatorOpen(false)}>Cerrar</button></div>}><Translator key={access.clubId} onClose={()=>setTranslatorOpen(false)}/></Suspense>}
-      <nav aria-label="Navegación principal" className={"premium-bottom-nav"+(translatorAvailable?" snoop-dock-five":"")} hidden={keyboard}>
-        <Link to="/" aria-current={pathname === "/" ? "page" : undefined}>
+      {translatorAvailable&&translatorOpen&&<Suspense fallback={<div className="snoop-translator-overlay"><p role="status">Cargando traductor…</p><button onClick={closeTranslator}>Cerrar</button></div>}><Translator key={access.clubId} onClose={closeTranslator}/></Suspense>}
+      <nav inert={overlay} aria-label="Navegación principal" className={"premium-bottom-nav"+(translatorAvailable?" snoop-dock-five":"")} hidden={keyboard}>
+        <Link to="/" activeOptions={{ exact: true }} aria-current={pathname === "/" ? "page" : undefined} title="Inicio">
           <SnoopDockIcon kind="home" />
           <span>Home</span>
         </Link>
@@ -240,6 +268,7 @@ export function SnoopLayout({
             to="/soci/gestisci"
             search={{ scanner: true }}
             className="premium-qr"
+            title="Escanear socio"
             aria-label="Escanear socio para dispensación"
           >
             <SnoopDockIcon kind="qr" />
@@ -260,6 +289,7 @@ export function SnoopLayout({
           type="button"
           className="premium-dock-voice"
           aria-label="SNOOP"
+          title="GERVIS · Asistente de voz"
           aria-pressed={voicePhase === "recording"}
           aria-busy={voicePhase === "starting" || voicePhase === "processing"}
           disabled={
@@ -271,11 +301,11 @@ export function SnoopLayout({
           }
           onClick={() => window.dispatchEvent(new Event("snoop:voice-toggle"))}
         >
-          <span className="snoop-approved-assistant-mark" aria-hidden="true"><SnoopDockIcon kind="jarvis" /><span className="snoop-jarvis-microbrand">SNOOP</span></span>
+          <span className="snoop-approved-assistant-mark" aria-hidden="true"><SnoopDockIcon kind="jarvis" /><span className="snoop-jarvis-microbrand">GERVIS</span></span>
 
         </button>
-        {translatorAvailable&&<button type="button" className="snoop-dock-translator" aria-label="Traductor" aria-pressed={translatorOpen} disabled={voicePhase!=="idle"} onClick={()=>setTranslatorOpen(true)}><SnoopDockIcon kind="translator"/><span>Traductor</span></button>}
-        <Link to="/perfil" aria-current={pathname === "/perfil" ? "page" : undefined}>
+        {translatorAvailable&&<button type="button" title="Traductor" ref={translatorTrigger} className="snoop-dock-translator" aria-label="Traductor" aria-pressed={translatorOpen} disabled={voicePhase!=="idle"} onClick={()=>setTranslatorOpen(true)}><SnoopDockIcon kind="translator"/><span>Traductor</span></button>}
+        <Link to="/perfil" title="Perfil" aria-current={pathname === "/perfil" ? "page" : undefined}>
           <SnoopDockIcon kind="profile" />
           <span>Perfil</span>
         </Link>

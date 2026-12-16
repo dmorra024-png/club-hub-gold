@@ -9,6 +9,7 @@ const api = new URL(
     (await readFile(".env", "utf8")).match(/^VITE_SUPABASE_URL=["']?([^\s"']+)/m)?.[1],
   base,
 );
+const translatorEnabled = (process.env.TEST_TRANSLATOR ?? process.env.VITE_SNOOP_TRANSLATOR_PREVIEW) !== "false";
 const reportIds = new Set(), topupIds = new Set();
 for (const file of (await readdir(".output/server/_ssr")).filter(f => f.startsWith("cash-sessions.functions-"))) {
  const code = await readFile(".output/server/_ssr/"+file,"utf8");
@@ -92,7 +93,10 @@ if (process.env.TEST_WEBKIT === "true")
       { ...devices["iPhone 13 Pro Max"], viewport: { width: 430, height: 932 } },
     ],
   );
-if(process.env.TEST_ENTERPRISE_DESIGN==="true")runs.push(["desktop",chromium,{viewport:{width:1440,height:900},deviceScaleFactor:1}]);
+runs.push(
+  ["tablet", chromium, { ...devices["Pixel 7"], viewport: { width: 820, height: 1180 } }],
+  ["desktop", chromium, { viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 }],
+);
 const results = [];
 for (const [label, engine, device] of runs) {
   const browser = await engine.launch({
@@ -249,12 +253,45 @@ for (const [label, engine, device] of runs) {
     assert.equal(await page.getByRole("img", { name: "SNOOP", exact: true }).count(), 1);
     assert.equal(await page.locator(".snoop-approved-shortcuts > a").count(), 4);
     const nav = page.getByRole("navigation", { name: "Navegación principal" });
-    assert.equal(await nav.locator(":scope > *").count(), 4);
+    assert.equal(await nav.locator(":scope > *").count(), translatorEnabled ? 5 : 4);
+    assert.equal(await nav.getByRole("button", { name: "Traductor", exact: true }).count(), Number(translatorEnabled));
+    assert.equal(await nav.getByRole("button", { name: "SNOOP", exact: true }).count(), 1);
+    assert.equal(await nav.getByRole("link", { name: "Escanear socio para dispensación", exact: true }).count(), 1);
+    const logo = page.getByRole("img", { name: "SNOOP", exact: true });
+    const branding = label === "desktop" ? ".snoop-rail-logo" : ".premium-header-brand";
+    assert.ok(await logo.isVisible());
+    assert.ok(await logo.evaluate((el, parent) => !!el.closest(parent), branding));
+    const controls = await nav.locator(":scope > *").evaluateAll(items => items.map(item => {
+      const r = item.getBoundingClientRect();
+      return { x:r.left, y:r.top, width:r.width, height:r.height, right:r.right, bottom:r.bottom };
+    }));
+    for (const [i, control] of controls.entries()) {
+      assert.ok(control.width >= 44 && control.height >= 44, label + " touch target " + i);
+      assert.ok(control.x >= 0 && control.right <= device.viewport.width &&
+        control.y >= 0 && control.bottom <= device.viewport.height, label + " dock within viewport");
+      for (const previous of controls.slice(0, i)) {
+        assert.ok(previous.right <= control.x || previous.x >= control.right ||
+          previous.bottom <= control.y || previous.y >= control.bottom, label + " dock overlap");
+      }
+    }
+    const plot = page.getByRole("img", { name: /Ingresos acumulados hasta las 19:00, 170,00/ });
+    assert.ok(await plot.isVisible(), label + " Madrid day ledger chart");
+    const breakdown = await page.locator(".snoop-cash-breakdown dd").allInnerTexts();
+    assert.deepEqual(breakdown.map(s => s.replace(/\s/g,"")), ["120,00€","50,00€","0,00€"]);
+    const slider = page.getByRole("slider", { name: "Consultar los ingresos por movimiento" });
+    await slider.press("Home");
+    assert.match(await slider.getAttribute("aria-valuetext"), /^00:00 · 0,00/);
+    await slider.press("ArrowRight");
+    assert.match(await slider.getAttribute("aria-valuetext"), /^09:00 · 10,00/);
+    await slider.press("End");
+    assert.match(await slider.getAttribute("aria-valuetext"), /^19:00 · 170,00/);
+    await slider.blur();
+    await page.evaluate(() => window.scrollTo(0,0));
     assert.equal(await nav.getByRole("link", { name: "Home", exact: true }).count(), 1);
     assert.equal(await nav.getByRole("link", { name: "Perfil", exact: true }).count(), 1);
     assert.equal(
       await page
-        .locator(".premium-welcome")
+        .locator(".snoop-approved-welcome")
         .getByText(/Welcome|Pilot|Club Management/i)
         .count(),
       0,
@@ -264,7 +301,7 @@ for (const [label, engine, device] of runs) {
       await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
       "No horizontal scrolling",
     );
-    if(process.env.TEST_ENTERPRISE_DESIGN==="true"){
+    if(process.env.VITE_SNOOP_DESIGN_PREVIEW!=="false"){
       assert.equal(await page.locator(".snoop-enterprise-preview").count(),1);
       assert.equal(await page.getByRole("heading",{name:"Accesos rápidos",exact:true}).count(),1);
       assert.ok(await page.locator(".snoop-approved-cash strong").evaluate(el=>el.scrollWidth<=el.clientWidth+1),"Cash total must fit");
@@ -274,7 +311,7 @@ for (const [label, engine, device] of runs) {
     const geometry = await page.evaluate(() =>
       Object.fromEntries(
         [
-          ".premium-topbar .snoop-lettering",
+          document.querySelector(".snoop-rail-logo").offsetWidth ? ".snoop-rail-logo .snoop-lettering" : ".premium-topbar .snoop-lettering",
           ".snoop-approved-welcome",
           ".snoop-approved-cash",
           ".snoop-approved-cash-info strong",
@@ -299,9 +336,29 @@ for (const [label, engine, device] of runs) {
       scale: "css",
     });
 
+    if (translatorEnabled) {
+      const translator = nav.getByRole("button", { name: "Traductor", exact: true });
+      await translator.click();
+      const dialog = page.getByRole("dialog", { name: "Traductor", exact: true });
+      await dialog.waitFor();
+      assert.ok(await dialog.getByRole("button", { name: "Preparar idiomas" }).isDisabled(), "No download or capture without consent");
+      assert.ok(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth + 1), label + " translator fits");
+      await page.screenshot({path: `.sandbox/screenshots/premium/${label}-translator.png`, scale: "css"});
+      await page.keyboard.press("Escape");
+      await dialog.waitFor({ state: "hidden" });
+      await page.waitForFunction(() => document.activeElement?.classList.contains("snoop-dock-translator"));
+    }
     if(label==="desktop"){
       assert.ok(await page.locator(".snoop-desktop-rail").isVisible());
       assert.ok(await page.locator(".premium-dock-voice").isVisible());
+      assert.ok(await page.locator(".premium-header-brand").isHidden());
+      const desktop = await page.locator(".snoop-desktop-rail").boundingBox();
+      const main = await page.locator(".premium-main").boundingBox();
+      assert.ok(desktop.x + desktop.width <= main.x && controls.every(c => c.right <= main.x), "Rail stays outside forms");
+      await page.locator(".snoop-approved-shortcuts").getByRole("link", { name: "Stock", exact: true }).click();
+      await page.waitForURL(base + "/productos#almacen");
+      await page.getByRole("button", { name: "Almacén / Dispensario", exact: true, pressed: true }).waitFor();
+      assert.equal(mutations, 0);
       assert.deepEqual(errors,[]);
       results.push({device:label,result:"PASS",physical:false,fixtures:"synthetic",screenshot:".sandbox/screenshots/premium/desktop.png"});
       await context.close();continue;
@@ -341,6 +398,7 @@ for (const [label, engine, device] of runs) {
       .getByRole("dialog", { name: "Menú principal" })
       .getByRole("link", { name: "Productos", exact: true })
       .waitFor();
+    assert.equal(await page.getByRole("img", { name: "SNOOP", exact: true }).count(), 1);
     await page.keyboard.press("Escape");
     assert.ok(
       await page
@@ -358,6 +416,8 @@ for (const [label, engine, device] of runs) {
     );
     assert.equal(await page.locator(".snoop-approved-cash-info strong").innerText(), "Acceso restringido");
     assert.equal(await page.locator(".premium-membership-chart").count(), 0);
+    assert.equal(await page.locator(".snoop-timeline,.snoop-cash-breakdown").count(), 0);
+    assert.equal(await page.locator(".snoop-new-member").count(), 0);
     assert.ok(
       privateRequests.every((name) => ["products", "stock_movements"].includes(name)),
       "No member/cash read without permission",
@@ -384,6 +444,8 @@ for (const [label, engine, device] of runs) {
       0,
       "Empty club has no fabricated activity",
     );
+    await page.getByText("Aún no hay ingresos hoy.", { exact: true }).waitFor();
+    assert.equal(await page.locator(".snoop-timeline, .snoop-breakdown-summary svg").count(), 0);
     // The empty activity list may finish before the independent cash effect.
     // Finish and close this document before changing the server fixture's club.
     await page.locator(".snoop-approved-cash-info strong").getByText(/0,00/).waitFor();

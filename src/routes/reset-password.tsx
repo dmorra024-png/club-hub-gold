@@ -1,3 +1,4 @@
+import { SnoopWordmark } from "@/components/SnoopWordmark";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
@@ -134,11 +135,11 @@ function ResetPassword() {
   }
 
   return (
-    <div className="min-h-screen flex items-center justify-center px-4 scanline">
+    <div className="snoop-auth">
       <div className="w-full max-w-md">
-        <img src={"/icons/snoop-commercial.svg"} alt="Snoop" className="w-52 mx-auto mb-8" />
+        <SnoopWordmark />
         {errorMsg ? (
-          <div className="bg-card/80 backdrop-blur border border-destructive/40 rounded-2xl p-8 space-y-4 text-center">
+          <div className="snoop-auth-panel space-y-4 text-center">
             <h2 className="font-display text-xl text-destructive">Enlace no válido</h2>
             <p className="text-sm text-muted-foreground">{errorMsg}</p>
             <button
@@ -151,7 +152,7 @@ function ResetPassword() {
         ) : (
           <form
             onSubmit={submit}
-            className="bg-card/80 backdrop-blur border border-neon/30 rounded-2xl p-8 space-y-4 glow-neon-soft"
+            className="snoop-auth-panel space-y-4"
           >
             <h2 className="font-display text-xl text-neon">Nueva contraseña</h2>
             {!ready && <p className="text-xs text-muted-foreground">Validando enlace…</p>}
@@ -160,6 +161,7 @@ function ResetPassword() {
               type="password"
               minLength={8}
               autoComplete="new-password"
+              aria-label="Nueva contraseña"
               placeholder="Nueva contraseña (mínimo 8 caracteres)"
               value={pw}
               onChange={(e) => setPw(e.target.value)}
@@ -170,6 +172,7 @@ function ResetPassword() {
               type="password"
               minLength={8}
               autoComplete="new-password"
+              aria-label="Repite contraseña"
               placeholder="Repite contraseña"
               value={pw2}
               onChange={(e) => setPw2(e.target.value)}

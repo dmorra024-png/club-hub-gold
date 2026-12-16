@@ -1184,7 +1184,10 @@ for (const [name, engine, device] of [
         "Native browser encodes synthetic audio without external services",
       );
     const dock = page.getByRole("navigation", { name: "Navegación principal" });
-    assert.equal(await dock.locator(":scope > *").count(), 4);
+    const translatorEnabled = (process.env.TEST_TRANSLATOR ?? process.env.VITE_SNOOP_TRANSLATOR_PREVIEW) !== "false";
+    assert.equal(await dock.locator(":scope > *").count(), translatorEnabled ? 5 : 4);
+    assert.equal(await dock.getByRole("button", { name: "Traductor", exact: true }).count(), Number(translatorEnabled));
+    assert.equal(await dock.getByRole("button", { name: "SNOOP", exact: true }).count(), 1);
     const dockGeometry = await dock.evaluate((el) =>
       Array.from(el.children).map((e) => {
         const r = e.getBoundingClientRect(),

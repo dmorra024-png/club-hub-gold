@@ -6,7 +6,6 @@ import {
 import { useEffect, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { UserRound, Wallet, Package, Boxes, ChevronRight } from "lucide-react";
-import { SnoopGoldIcon } from "@/components/SnoopGoldIcon";
 import { useAuth } from "@/hooks/useAuth";
 import { supabase } from "@/integrations/supabase/client";
 import { getRecentWalletTopups } from "@/lib/cash-sessions.functions";
@@ -123,7 +122,7 @@ export function ClubActivities({ expanded = false }: { expanded?: boolean }) {
           <button onClick={() => setTick((n) => n + 1)}>Reintentar</button>
         </div>
       )}
-      {!visible.length && (
+      {!visible.length && !error && (
         <p className="premium-empty" role="status">
           {busy ? "Consultando actividad…" : "Aún no hay actividades disponibles para tu acceso."}
         </p>
@@ -134,9 +133,8 @@ export function ClubActivities({ expanded = false }: { expanded?: boolean }) {
           return (
             <li key={item.key}>
               <Link to={item.href} className="premium-activity">
-                <span className="premium-activity-icon">
-                  <span className="snoop-activity-gold-icon"><SnoopGoldIcon kind={item.kind==="cash"?"wallet":item.kind==="product"?"productos":item.kind==="inventory"?"productos":"socios"}/></span>
-                  <span className="snoop-activity-legacy-icon"><Icon aria-hidden="true" /></span>
+                <span className="premium-activity-icon" data-kind={item.kind}>
+                  <Icon aria-hidden="true" />
                 </span>
                 <span className="premium-activity-copy">
                   <span>{item.title}</span>
