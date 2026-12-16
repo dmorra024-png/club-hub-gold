@@ -21,6 +21,7 @@ export function VoiceSessionProvider({
     "checking" | "legacy" | "deepgram" | "gervis" | "error"
   >("checking");
   const [cause, setCause] = useState("");
+  const [glossary, setGlossary] = useState(false);
   const [notice, setNotice] = useState(false);
   const [retry, setRetry] = useState(0);
   const selectionRef = useRef(selection);
@@ -44,6 +45,7 @@ export function VoiceSessionProvider({
       ownerScope.current = scope;
     }
     setCause("");
+    setGlossary(false);
     setNotice(false);
     setPhase("idle");
     if (auth.user?.id && auth.access.role === "admin" && auth.access.status === "active") {
@@ -53,8 +55,12 @@ export function VoiceSessionProvider({
         .then((r) => {
           if (!live) return;
           setCause(r.reason || "");
+          setGlossary(r.enabled && r.engine === "gervis" && r.glossary === true);
+          const engine: unknown = r.engine;
           setSelection(
-            !r.enabled || r.unavailable ? "error" : r.engine === "gervis" ? "gervis" : "deepgram",
+            r.enabled === true && !r.unavailable && (engine === "gervis" || engine === "deepgram")
+              ? engine
+              : "error",
           );
         })
         .catch(() => {
@@ -98,6 +104,8 @@ export function VoiceSessionProvider({
       {allowed && (selection === "deepgram" || selection === "gervis") ? (
         <DeepgramPilotVoice
           requireGervis={selection === "gervis"}
+          glossary={glossary}
+          preferenceOwner={JSON.stringify([auth.user?.id, auth.access.clubId])}
           key={scope}
           access={auth.access}
           onPhaseChange={setPhase}

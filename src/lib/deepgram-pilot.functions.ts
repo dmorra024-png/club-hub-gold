@@ -1,3 +1,4 @@
+import { glossaryRequest, administerGlossary } from "./gervis-snoop/glossary";
 import { pilotReadiness } from "./voice/readiness.server";
 import { snoopRequestRuntime } from "./workers-ai.server";
 import { createServerFn } from "@tanstack/react-start";
@@ -103,9 +104,49 @@ export const deepgramPilotStatus = createServerFn({ method: "GET" })
         enabled: true,
         unavailable: false,
         engine: "gervis" as const,
+        glossary: (env.GERVIS_LEARNING_ENABLED ?? process.env.GERVIS_LEARNING_ENABLED) === "true",
         reason: "ready" as const,
       };
     } catch {
       return { enabled: false, unavailable: true, reason: "database" as const };
     }
+  });
+
+// A separate, operator-only capability. No agent tool, audio or transcript can call it.
+export const gervisGlossary = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseClubAuth])
+  .validator((input: unknown) => glossaryRequest.parse(input))
+  .handler(async ({ context, data }) => {
+    setResponseHeader("Cache-Control", "no-store, private");
+    const { url, env } = voiceEnvironment();
+    const setting = (key: string) => String(env[key] ?? process.env[key] ?? "");
+    const request = getRequest();
+    if (
+      setting("GERVIS_LEARNING_ENABLED") !== "true" ||
+      request.headers.get("Origin") !== url.origin ||
+      pilotReadiness(url, env, context.userId, context.clubId) !== "ready"
+    )
+      throw Error("GERVIS_GLOSSARY_DISABLED");
+    const checked = await context.supabase.rpc("snoop_access_context");
+    const access = parseAccountAccess(checked.data);
+    if (
+      checked.error ||
+      access.clubId !== context.clubId ||
+      !deepgramPilotAllowed(access, context.userId, pilotFlags())
+    )
+      throw Error("GERVIS_GLOSSARY_UNAUTHORIZED");
+    const jwt = request.headers.get("Authorization")?.replace(/^Bearer /, "") ?? "";
+    const { bindVoiceProject, configuredProject } = await import("./voice/project.server");
+    const { createGervisSupabaseLearningStore } =
+      await import("./gervis-snoop/supabase-learning-store.server");
+    return bindVoiceProject(configuredProject(env), async () => {
+      const store = createGervisSupabaseLearningStore({
+        url: setting("SUPABASE_URL"),
+        publishableKey: setting("SUPABASE_PUBLISHABLE_KEY"),
+        jwt,
+        access,
+        authenticatedUserId: context.userId,
+      });
+      return administerGlossary(store, context.clubId, context.userId, data);
+    })();
   });

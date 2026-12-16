@@ -40,3 +40,9 @@ Base remota verificata 22d27eca088cc517fd5abb48ad6d4fc797acbe49. Lavorare sulla 
 
 - Nel collaudo del Worker senza modello reale, la vecchia fixture bloccava tutte le fonti effettivamente supportate e richiedeva una fonte ritirata. Ora usa una singola pagina sintetica della fonte ammessa e verifica l'URL esatto, il numero di fonti e l'assenza di credenziali verso il sito esterno.
 - Ripetuti con successo il percorso di 32 turni GERVIS e quello dal gateway alle RPC PostgreSQL in memoria, compresi rifiuto della scrittura prima della conferma, verifica del risultato e chiusura del contatore ritentata con durata congelata. Aggiunto anche quest'ultimo controllo alla CI.
+
+## Glossario autorizzato
+
+- Implementati elenco, approvazione, correzione e rimozione manuale fino a 20 pronunce per club nel pannello iniziale. Abilitazione esplicita tramite GERVIS_LEARNING_ENABLED. Il server riconvalida utente, club, ruolo, origine e progetto. Le richieste di modifica hanno un UUID, richiedono un gesto esplicito, non sono strumenti del modello e verificano il valore riletto. Nessun caricamento automatico delle conversazioni.
+- Schema facoltativo in docs/sql/SNOOP_GERVIS_GLOSSARY_REVIEW_ONLY.sql, eseguito solo nel database di prova. 6 test superati inclusi isolamento, revoca, modifica, cancellazione e lettura dopo salvataggio. Nessuna tabella remota modificata. Sono supportati solo termini e pronunce, non regole operative libere o addestramento. Scelta della lingua separata per coppia account/club. Motore non specificato ora bloccato.
+- Concorrenza PostgreSQL 17.12 in contenitore senza rete superata. Sette sessioni, cinque in attesa sul lock, un solo movimento, una ricevuta, una voce di audit. Nessun servizio reale. Il primo push fino a 9bb54d1 ha avviato GitHub Actions 49777687141.

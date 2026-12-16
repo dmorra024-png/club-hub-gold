@@ -13,7 +13,7 @@ const Stored = z.object({
 }).strict();
 
 /**
- * Server-only adapter for a future gervis_learning RLS table.
+ * Server-only adapter for the optional gervis_learning RLS table.
  * Does not create tables or access a service-role key. Existing signed-in user
  * JWT and Postgres RLS are both required. Do not mount before the schema and
  * its per-club SELECT/INSERT/UPDATE/DELETE policies are verified.

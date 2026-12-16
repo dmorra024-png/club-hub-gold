@@ -318,7 +318,7 @@ for (const [label, engine, device] of [
           result: {
             enabled: !unavailable,
             unavailable,
-            ...(gervisDrafts ? { engine: "gervis" } : {}),
+            engine: gervisDrafts ? "gervis" : "deepgram",
           },
           context: {},
         });

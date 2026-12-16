@@ -1,3 +1,4 @@
+import { GervisGlossary } from "./GervisGlossary";
 import {
   AudioLines,
   ChevronDown,
@@ -59,10 +60,14 @@ type AudioState = {
 
 export function DeepgramPilotVoice({
   requireGervis = false,
+  glossary = false,
+  preferenceOwner,
   onPhaseChange,
   access,
 }: {
   requireGervis?: boolean;
+  glossary?: boolean;
+  preferenceOwner?: string;
   access: AccountAccess;
   onPhaseChange?: (phase: DictationPhase) => void;
 }) {
@@ -131,7 +136,12 @@ export function DeepgramPilotVoice({
     languageRef.current = selected;
     setLanguage(selected);
     try {
+      if (preferenceOwner) {
+        window.localStorage.setItem("snoop:voice-language:" + preferenceOwner, selected);
+        window.localStorage.setItem("snoop:voice-language:owner", preferenceOwner);
+      }
       window.localStorage.setItem("snoop:voice-language", selected);
+      window.dispatchEvent(new Event("snoop:voice-language"));
     } catch {
       // Private browsing may disable persistence.
     }
@@ -140,7 +150,13 @@ export function DeepgramPilotVoice({
   // selecting Spanish here can silently leave its local dictation in Italian.
   useEffect(() => {
     try {
-      const selected = window.localStorage.getItem("snoop:voice-language");
+      const previousOwner = window.localStorage.getItem("snoop:voice-language:owner");
+      const selected =
+        (preferenceOwner &&
+          window.localStorage.getItem("snoop:voice-language:" + preferenceOwner)) ??
+        (!previousOwner || previousOwner === preferenceOwner
+          ? window.localStorage.getItem("snoop:voice-language")
+          : null);
       if (selected === "es" || selected === "it" || selected === "en") {
         languageRef.current = selected;
         setLanguage(selected);
@@ -148,7 +164,7 @@ export function DeepgramPilotVoice({
     } catch {
       // Storage can be blocked in a private tab. Keep the current language.
     }
-  }, []);
+  }, [preferenceOwner]);
   const [consent, setConsent] = useState(false);
   const [lines, setLines] = useState<Entry[]>([]);
   const [gervisSession, setGervisSession] = useState(requireGervis);
@@ -471,13 +487,24 @@ export function DeepgramPilotVoice({
           } else if (message.type === "AppInspectionResult") {
             if (message.kind === "member_expiry") {
               const date = message.summary?.expiresAt;
-              if (providerTurn.current !== message.turn || pathRef.current !== "/soci/" + message.destination?.memberId ||
-                  typeof date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+              if (
+                providerTurn.current !== message.turn ||
+                pathRef.current !== "/soci/" + message.destination?.memberId ||
+                typeof date !== "string" ||
+                !/^\d{4}-\d{2}-\d{2}$/.test(date)
+              ) {
                 setResultNotice(t("unavailable"));
                 return;
               }
               const label = { it: "Scadenza", es: "Caducidad", en: "Expiry" }[languageRef.current];
-              setResultNotice(label + " · " + new Intl.DateTimeFormat(languageRef.current,{dateStyle:"medium",timeZone:"UTC"}).format(new Date(date)));
+              setResultNotice(
+                label +
+                  " · " +
+                  new Intl.DateTimeFormat(languageRef.current, {
+                    dateStyle: "medium",
+                    timeZone: "UTC",
+                  }).format(new Date(date)),
+              );
             } else if (message.kind === "stock_locations")
               setResultNotice(
                 `${t("warehouse")} · ${String(message.summary.almacen)} · Stock · ${String(message.summary.dispensario)} · ${t("total")} · ${String(message.summary.total)} ${message.summary.unit_type === "gr" ? "g" : t("units")}`,
@@ -1265,7 +1292,8 @@ export function DeepgramPilotVoice({
           status !== resultNotice && <span className="gervis-operation">{status} · </span>}
         {execution
           ? (execution.notice ?? t("reviewFirst"))
-          : resultNotice || (audioSuspended ? t("resume") : status || (running ? t("listening") : t("ready")))}
+          : resultNotice ||
+            (audioSuspended ? t("resume") : status || (running ? t("listening") : t("ready")))}
         {formatDiagnostic && !compact && (
           <span
             className="block text-xs text-muted-foreground break-words"
@@ -1297,6 +1325,7 @@ export function DeepgramPilotVoice({
             <option value="en">English</option>
           </select>
         </label>
+        {requireGervis && glossary && !running && !paused && <GervisGlossary language={language} />}
         <p style={{ fontSize: 12 }}>{t("privacy")}</p>
         <label style={{ display: "flex", gap: 8 }}>
           <input
