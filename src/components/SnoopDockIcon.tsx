@@ -1,6 +1,6 @@
 import { useId } from "react";
 
-export type SnoopDockIconKind = "home" | "qr" | "profile" | "jarvis";
+export type SnoopDockIconKind = "home" | "qr" | "profile" | "jarvis" | "translator";
 
 /**
  * One coherent optical grid for all four navigation icons.
@@ -52,6 +52,11 @@ export function SnoopDockIcon({kind}:{kind:SnoopDockIconKind}){
       <path d="M9 56v-7c0-12 9-19 23-19s23 7 23 19v7" fill={`url(#${inner})`} stroke={`url(#${metal})`} strokeWidth="3.8" strokeLinecap="round" strokeLinejoin="round"/>
       <path d="M24 12c5-4 11-4 16 0" stroke="#fff4ca" strokeWidth="1.2" opacity=".65"/>
     </>}
+    {kind==="translator" && <g stroke={`url(#${metal})`} strokeWidth="3.3" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M7 12h34v27H21L9 48V39H7Z" fill={`url(#${inner})`}/>
+      <path d="M44 25h13v25H45l-8 7V42"/>
+      <path d="M14 20h20M24 16v4m-7 4c2 6 8 10 14 12m0-16c-2 7-8 12-15 16M43 40l5-11 5 11m-8-4h6"/>
+    </g>}
     {kind==="jarvis" && <>
       <path d="M11 27v10M18 17v30M25 9v46M32 20v24M39 9v46M46 17v30M53 27v10" stroke={`url(#${metal})`} strokeWidth="4.1" strokeLinecap="round"/>
       <path d="M25 13v14M39 13v14" stroke="#fff9dd" strokeWidth="1.2" opacity=".7"/>
