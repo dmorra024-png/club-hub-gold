@@ -15,8 +15,11 @@ export function revealVoiceFields(keys: string[]) {
   const anchor = changed[0];
   if (!anchor) return;
   const bounds = anchor.getBoundingClientRect();
-  const barBottom = document.querySelector(".gervis-panel")?.getBoundingClientRect().bottom ?? 0;
-  const bottom = window.visualViewport?.height ?? innerHeight;
+  const pan = window.visualViewport?.offsetTop ?? 0;
+  const barBottom =
+    document.querySelector('.gervis-panel:not([data-detached="true"])')?.getBoundingClientRect()
+      .bottom ?? pan;
+  const bottom = pan + (window.visualViewport?.height ?? innerHeight);
   if (bounds.top < barBottom + 76 || bounds.bottom > bottom - 95)
     anchor.scrollIntoView({
       block: "center",

@@ -57,7 +57,13 @@ export function useMobileKeyboard() {
           scale,
         );
         if (!vv && focused && mobile) geometry.open = true;
-        const voice = document.querySelector(".snoop-listening")?.getBoundingClientRect();
+        const voice = document
+          .querySelector(
+            active?.closest(".gervis-panel")
+              ? ".gervis-panel .gervis-heading"
+              : '.snoop-listening, .gervis-panel:not([data-detached="true"])',
+          )
+          ?.getBoundingClientRect();
         if (voice) geometry.top = Math.max(geometry.top, voice.bottom + 12);
         setOpen(geometry.open);
         const style = document.documentElement.style;

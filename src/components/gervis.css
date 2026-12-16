@@ -1,91 +1,267 @@
-/* The compact assistant reserves its own horizontal strip. Scrollable
-   content is clipped to the remaining viewport, including focused fields. */
+/* A dedicated strip keeps all controls clear of the active form, including
+   keyboard pan in installed apps. Only the movable core can leave the strip. */
 .gervis-panel {
-  --voice-gold: var(--snoop-accent, #edc877);
-  --voice-edge: color-mix(in srgb, var(--voice-gold) 28%, #152443);
+  --voice-top: env(safe-area-inset-top, 0px);
+  --voice-left: env(safe-area-inset-left, 0px);
+  --voice-right: env(safe-area-inset-right, 0px);
+  --voice-bottom: env(safe-area-inset-bottom, 0px);
+  --voice-light: #75eaff;
+  --voice-gold: #f7d697;
+  --voice-padding: 14px;
+  --voice-key: 42px;
+  --voice-core: 56px;
+  box-sizing: border-box;
   position: fixed;
-  inset: auto 12px calc(88px + env(safe-area-inset-bottom, 0px));
+  inset: calc(var(--voice-pan, 0px) + 6px + var(--voice-top)) calc(6px + var(--voice-right)) auto
+    calc(6px + var(--voice-left));
   z-index: 100;
-  max-width: 460px;
-  max-height: min(660px, calc(100dvh - 112px));
+  max-width: 470px;
+  max-height: min(520px, calc(var(--voice-viewport, 100dvh) * 0.48 - var(--voice-top)));
+  margin-inline: auto;
+  padding: 10px var(--voice-padding) 14px;
   overflow: auto;
   overscroll-behavior: contain;
-  color: #f5f7fb;
-  background: linear-gradient(132deg, #142641, #0b172b);
-  border: 1px solid var(--voice-edge);
-  border-radius: 20px;
-  padding: 18px;
-  margin-inline: auto;
-  box-shadow: 0 16px 54px #0207176b;
+  scrollbar-width: thin;
+  scrollbar-color: #3a647a transparent;
+  border: 1px solid #6bc8ff44;
+  border-radius: 22px;
+  background:
+    radial-gradient(ellipse 165px 138px at 32px 32px, #006ce747, transparent),
+    linear-gradient(118deg, #0a162afb 4%, #040c19f7 58%, #0c192bee);
+  box-shadow:
+    inset 0 1px 0 #c6efff24,
+    inset 0 -1px 2px #1164bd3b,
+    0 4px 14px #000b1d33;
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+  color: #f0f7ff;
+  color-scheme: dark;
   font:
-    14px/1.45 Inter,
+    13px/1.45 Inter,
     system-ui,
     sans-serif;
   overflow-wrap: anywhere;
 }
-.gervis-panel :is(button, select, summary) {
+.gervis-panel[data-compact="true"] {
+  max-height: 110px;
+  padding: 5px 8px 6px 6px;
+}
+.gervis-panel[data-phase="speaking"] {
+  --voice-light: #82ffeb;
+  border-color: #66e6eb80;
+}
+.gervis-panel[data-phase="working"] {
+  --voice-light: #a3bcff;
+}
+.gervis-panel[data-phase="paused"] {
+  --voice-light: #b4c6de;
+}
+.gervis-panel[data-phase="error"] {
+  --voice-light: #ffbc9b;
+}
+.gervis-panel[data-phase="review"] {
+  --voice-light: var(--voice-gold);
+}
+.gervis-panel :is(button, summary) {
+  box-sizing: border-box;
+  min-height: 42px;
+  border-radius: 12px;
+  padding: 10px 12px;
+  border: 1px solid #b5dfff26;
+  background: #98cdff0d;
   color: inherit;
   font: inherit;
+  font-weight: 500;
   cursor: pointer;
-  border-radius: 11px;
-  min-height: 44px;
-  padding: 8px 12px;
-  border: 1px solid #ffffff25;
-  background: #192f4c;
+}
+.gervis-panel button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
 }
 .gervis-panel button:disabled {
   opacity: 0.48;
   cursor: default;
 }
-.gervis-panel button:focus-visible {
+.gervis-panel :is(button, summary, a, input):focus-visible {
   outline: 2px solid var(--voice-gold);
   outline-offset: 2px;
 }
-.gervis-panel button:hover:not(:disabled) {
-  background: #284565;
+.gervis-panel :is(button, summary):is(:hover, :focus-visible):not(:disabled, .snoop-voice-handle) {
+  background: #6eaffc2e;
+  border-color: #70dcff80;
 }
-.gervis-panel button.gervis-primary {
-  background: var(--voice-gold);
-  color: #101927;
-  font-weight: 650;
-  flex: 1;
-}
-.gervis-panel button.gervis-primary:hover:not(:disabled) {
-  background: #fad996;
-}
-.gervis-heading,
-.gervis-actions,
-.gervis-language {
-  display: flex;
+.gervis-heading {
+  display: grid;
+  grid-template-columns: var(--voice-core) minmax(0, 1fr) max-content;
   align-items: center;
-  gap: 8px;
+  gap: 9px;
 }
-.gervis-heading strong {
+.gervis-panel[data-compact="false"] {
+  scroll-padding-top: calc(var(--voice-core) + 22px);
+}
+.gervis-panel[data-compact="false"] .gervis-heading {
+  position: sticky;
+  top: -10px;
+  z-index: 2;
+  margin: -10px calc(0px - var(--voice-padding)) 0;
+  padding: 10px var(--voice-padding);
+  background:
+    radial-gradient(ellipse 165px 138px at 32px 32px, #006ce747, transparent),
+    linear-gradient(110deg, #0a162a, #070f1e 58%, #0c192b);
+  border-bottom: 1px solid #6bc8ff26;
+}
+.snoop-voice-identity .snoop-wordmark {
+  max-width: 92px;
+}
+.gervis-panel .snoop-voice-identity p {
+  margin: 4px 0 0;
+  color: var(--voice-light);
+  font-size: 12px;
+  line-height: 15px;
+}
+.gervis-actions {
   display: flex;
-  align-items: center;
-  gap: 8px;
-  color: var(--voice-gold);
-  letter-spacing: 0.09em;
-  margin-right: auto;
+  gap: 4px;
 }
-.gervis-heading button,
 .gervis-actions button {
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  gap: 6px;
-  min-width: 42px;
+  width: var(--voice-key);
+  padding: 0;
 }
-.gervis-heading button {
-  background: transparent;
-  padding: 6px;
+.gervis-actions .snoop-voice-close {
   border-color: transparent;
+  color: #c9d6ec;
+  background: transparent;
 }
-.gervis-language {
-  justify-content: space-between;
-  margin-block: 12px;
+.gervis-panel .gervis-operation,
+.gervis-panel .gervis-last-heard {
+  margin: 6px 4px 0;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--voice-gold);
 }
-.gervis-panel label {
+.gervis-panel .gervis-last-heard {
+  color: #c4d2e8;
+}
+.gervis-panel[data-compact="true"] .snoop-voice-identity p {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+.gervis-panel[data-compact="true"] :is(.gervis-operation, .gervis-last-heard) {
+  margin-top: 2px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+/* Energy rings. Bars follow a short envelope of actual capture/playback
+   samples. The static shape also works with reduced motion enabled. */
+.gervis-panel .snoop-voice-handle {
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+.gervis-panel .snoop-voice-handle:active {
+  cursor: grabbing;
+}
+.snoop-voice-core {
+  display: grid;
+  place-items: center;
+  width: var(--voice-core);
+  height: var(--voice-core);
+  pointer-events: none;
+  color: var(--voice-light);
+  border-radius: 50%;
+  background:
+    radial-gradient(circle, #137fad 0, #004a95 33%, transparent 58%),
+    radial-gradient(circle, #1067fb85 42%, #042558 52%, transparent 69%);
+  box-shadow: 0 0 24px #237bfd38;
+}
+.snoop-voice-core svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.snoop-voice-orbit,
+.snoop-voice-energy {
+  transform-origin: center;
+}
+.snoop-voice-core rect {
+  transform-box: fill-box;
+  transform-origin: center;
+  transform: scaleY(0.24);
+}
+.snoop-voice-core rect:nth-child(even) {
+  transform: scaleY(0.56);
+}
+.snoop-voice-core rect:nth-child(5) {
+  transform: scaleY(0.91);
+}
+.snoop-voice-energy {
+  opacity: calc(0.24 + var(--voice-energy, 0) * 0.76);
+  transform: scale(calc(0.95 + var(--voice-energy, 0) * 0.26));
+  fill: currentColor;
+  fill-opacity: 0.22;
+}
+.gervis-panel[data-phase="paused"] .snoop-voice-core {
+  opacity: 0.46;
+}
+.gervis-panel[data-phase="error"] .snoop-voice-core {
+  background: radial-gradient(circle, #a952203d, #521a0a4f 52%, transparent 71%);
+}
+@keyframes snoop-orbit {
+  to {
+    transform: rotate(1turn);
+  }
+}
+@keyframes snoop-breathe {
+  to {
+    opacity: 0.75;
+    transform: scale(1.16);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  [data-phase="idle"] .snoop-voice-energy {
+    animation: snoop-breathe 2.8s ease-in-out infinite alternate;
+  }
+  .gervis-panel:is([data-phase="working"], [data-phase="speaking"]) .snoop-voice-orbit {
+    animation: snoop-orbit 6s linear infinite;
+  }
+  .gervis-panel .snoop-voice-orbit + .snoop-voice-orbit {
+    animation-direction: reverse;
+  }
+  .gervis-panel[data-phase="working"] .snoop-voice-orbit {
+    animation-duration: 1.65s;
+  }
+  .gervis-panel[data-phase="working"] .snoop-voice-orbit + .snoop-voice-orbit {
+    animation-duration: 1s;
+  }
+}
+
+/* Explicit opening, privacy consent, review and conversation. */
+.gervis-panel
+  :is(.snoop-voice-start, section, details, ol, .snoop-review-reply, .snoop-voice-handoff) {
+  margin-top: 10px;
+}
+.gervis-panel p {
+  margin: 0;
+  color: #c8d8ec;
+}
+.gervis-panel label:has(input[type="checkbox"]) {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  margin-top: 6px;
   cursor: pointer;
 }
 .gervis-panel input[type="checkbox"] {
@@ -94,20 +270,49 @@
   flex: none;
   accent-color: var(--voice-gold);
 }
-.gervis-panel p {
-  margin-block: 10px;
-  color: #c8d3e2;
+.gervis-panel button.gervis-primary {
+  width: 100%;
+  margin-top: 6px;
+  background: linear-gradient(120deg, #fff2ca, #eac178);
+  color: #141c2b;
+  font-weight: 650;
 }
-.gervis-panel [role="status"] {
-  color: #fff;
-  font-size: 13px;
+.gervis-panel button.gervis-primary:is(:hover, :focus-visible):not(:disabled) {
+  background: #ffe4a3;
 }
-.gervis-actions {
-  margin-top: 14px;
-  flex-wrap: wrap;
+.gervis-panel details[open] > summary {
+  margin-bottom: 8px;
 }
-.gervis-panel details {
-  margin-top: 10px;
+.gervis-panel summary {
+  list-style: none;
+}
+.gervis-panel summary::-webkit-details-marker {
+  display: none;
+}
+.gervis-panel summary::before {
+  content: "";
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-right: 10px;
+  margin-bottom: 1px;
+  border: solid var(--voice-light);
+  border-width: 1.5px 1.5px 0 0;
+  transform: rotate(45deg);
+}
+.gervis-panel details[open] > summary::before {
+  transform: rotate(135deg);
+}
+.gervis-panel details a {
+  color: var(--voice-light);
+  padding: 6px 0;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.gervis-panel details small {
+  display: block;
+  margin-block: 6px;
+  color: #acbbd3;
 }
 .gervis-panel dl > div {
   display: flex;
@@ -119,68 +324,23 @@
   font-weight: 600;
   text-align: end;
 }
-.gervis-panel[data-compact="true"] {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  column-gap: 6px;
-  align-items: center;
-  top: calc(6px + env(safe-area-inset-top, 0px));
-  bottom: auto;
-  max-height: 110px;
-  border-radius: 16px;
-  padding: 5px 8px 8px;
-  box-shadow: 0 6px 16px #02071738;
+.gervis-panel ol {
+  margin-inline: 0;
+  padding: 0;
+  list-style: none;
 }
-.gervis-panel[data-compact="true"] .gervis-heading {
-  display: contents;
+.gervis-panel li {
+  border-top: 1px solid #95c7ff21;
+  padding: 8px 0;
 }
-.gervis-panel[data-compact="true"] .gervis-heading strong {
-  font-size: 12px;
-  gap: 6px;
-  align-self: center;
+.snoop-voice-history b {
+  display: block;
+  margin-bottom: 2px;
+  color: var(--voice-light);
+  font-size: 11px;
+  letter-spacing: 0.06em;
 }
-.gervis-panel[data-compact="true"] .gervis-actions {
-  grid-column: 2;
-  grid-row: 1;
-  margin: 0;
-  gap: 4px;
-  flex-wrap: nowrap;
-}
-.gervis-panel[data-compact="true"] button {
-  min-width: 40px;
-  min-height: 40px;
-  padding: 5px;
-}
-.gervis-panel[data-compact="true"] [role="status"] {
-  grid-row: 2;
-  grid-column: 1/-1;
-  margin: 0 4px;
-  line-height: 1.35;
-  font-size: 12px;
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  overflow: hidden;
-}
-.gervis-panel .gervis-last-heard {
-  font-size: 12px;
-  margin: 4px 0;
-  overflow-wrap: anywhere;
-}
-.gervis-panel[data-compact="true"] .gervis-last-heard {
-  grid-column: 1 / -1;
-  grid-row: 3;
-  margin: 0 4px;
-  line-height: 1.35;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.gervis-panel[data-compact="true"] .gervis-resume {
-  padding-inline: 10px;
-  font-size: 12px;
-}
-.gervis-operation {
+.snoop-voice-history [data-role="user"] b {
   color: var(--voice-gold);
 }
 .snoop-translator-panel .translator-return {
@@ -190,45 +350,12 @@
   gap: 6px;
   font-size: 13px;
 }
-@keyframes gervis-signal {
-  from {
-    transform: scaleY(0.45);
-  }
-  to {
-    transform: scaleY(1.05);
-  }
-}
-@media (prefers-reduced-motion: no-preference) {
-  .gervis-panel[data-live="true"] .gervis-heading strong svg > path {
-    transform-origin: center;
-    animation: gervis-signal 0.85s ease-in-out infinite alternate;
-  }
-  .gervis-panel[data-speaking="true"] .gervis-heading strong svg > path {
-    animation-duration: 0.32s;
-  }
-  .gervis-panel[data-live="true"] .gervis-heading strong svg > path:nth-child(even) {
-    animation-delay: -0.5s;
-  }
-}
-.gervis-mode {
-  color: #c6d5e7;
-  font-size: 11px;
-  font-weight: 500;
-  letter-spacing: 0;
-}
-/* Sonner is a sibling of the shell. Its temporary notices must leave
-   the current recognition result and the stop button operable. */
-body:has(.gervis-panel[data-compact="true"]) [data-sonner-toaster][data-y-position="top"] {
-  top: var(--gervis-height, 116px);
-  /* Sonner starts top notices at translateY(-100%). Clip only that edge,
-     including swipe/exit hit areas, while leaving the stack below interactive. */
-  clip-path: inset(0 -100vw -100vh);
-}
 
-html:has(.gervis-panel[data-compact="true"]) {
+/* Mirror the measured dock bounds in the page and portalled layers. */
+html:has(.gervis-panel) {
   overflow: hidden;
 }
-body:has(.gervis-panel[data-compact="true"]) .premium-shell {
+body:has(.gervis-panel) .premium-shell {
   position: fixed;
   inset: var(--gervis-height, 116px) 0 0;
   min-height: 0;
@@ -236,25 +363,61 @@ body:has(.gervis-panel[data-compact="true"]) .premium-shell {
   overscroll-behavior-y: contain;
   scroll-padding-block: 12px 110px;
 }
+body:has(.gervis-panel) :is(.premium-menu, .premium-menu-backdrop) {
+  top: var(--gervis-height, 116px);
+}
+body:has(.gervis-panel) [data-sonner-toaster][data-y-position="top"] {
+  top: var(--gervis-height, 116px);
+  clip-path: inset(0 -100vw -100vh);
+}
+body.snoop-management-ui:has(.gervis-panel)
+  .snoop-premium-dialog[data-state="open"]:is([role="dialog"], [role="alertdialog"]) {
+  --voice-room: calc(
+    var(--voice-pan, 0px) + var(--voice-viewport, 100dvh) - var(--gervis-height, 116px)
+  );
+  top: calc(var(--gervis-height, 116px) + var(--voice-room) / 2);
+  max-height: min(900px, calc(var(--voice-room) - 24px)) !important;
+}
 @media (min-width: 1024px) {
   .gervis-panel {
     left: 250px;
-    bottom: 24px;
   }
   .gervis-panel[data-compact="true"] {
-    max-width: 640px;
+    max-width: 536px;
   }
 }
-@media (max-width: 370px) {
+@media (max-width: 390px) {
   .gervis-panel {
-    inset-inline: 5px;
-    padding: 12px;
+    --voice-key: 38px;
+    --voice-core: 52px;
+    --voice-padding: 9px;
   }
-  .gervis-panel[data-compact="true"] .gervis-heading strong {
-    font-size: 11px;
-    letter-spacing: 0.02em;
+  .gervis-actions {
+    gap: 2px;
   }
-  .gervis-panel[data-compact="true"][data-live="false"] .gervis-heading strong svg {
-    display: none;
+  .gervis-heading {
+    gap: 6px;
   }
+}
+@media (max-width: 339px) {
+  .gervis-panel {
+    --voice-key: 34px;
+  }
+}
+.gervis-panel[data-detached="true"][data-compact="true"] {
+  --voice-core: 58px;
+  inset: var(--orb-y) auto auto var(--orb-x);
+  width: 60px;
+  height: 60px;
+  padding: 0;
+  margin: 0;
+  overflow: visible;
+  border-radius: 50%;
+  box-shadow:
+    0 0 0 3px #0116274a,
+    0 6px 18px #01132e4a;
+}
+.gervis-panel[data-detached="true"] > :not(.gervis-heading),
+.gervis-panel[data-detached="true"] .gervis-heading > :not(.snoop-voice-handle) {
+  display: none;
 }

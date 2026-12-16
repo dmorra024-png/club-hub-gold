@@ -73,10 +73,13 @@ export function useVoiceDock(
           '.premium-menu,[role="alertdialog"],[aria-modal="true"],[role="menu"]',
         )
       ) {
+        // Measure the form where it will actually land with no strip. Otherwise
+        // a full-height form can alternately leave room above it, then hide it.
+        body.setProperty("--gervis-height", Math.ceil(top) + "px");
         const bounds = frameFor(node);
         // Only inspect geometry. Never read field values or page contents.
         const blockers = document.querySelectorAll<HTMLElement>(
-          "form,button,a[href],input,textarea,select,[contenteditable=true],[role=button],[role=dialog],[role=alert],[data-voice-field],[data-sonner-toast],.premium-topbar,.premium-bottom-nav,.snoop-desktop-rail",
+          "form,button,a[href],input,textarea,select,[contenteditable=true],[role=button],[role=dialog],[role=alert],[data-voice-field],[data-sonner-toast],.premium-topbar,.premium-bottom-nav,.snoop-desktop-rail,.premium-page-heading",
         );
         const boxes = [];
         for (const element of blockers) {
