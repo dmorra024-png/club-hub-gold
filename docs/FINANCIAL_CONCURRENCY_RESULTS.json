@@ -23,28 +23,28 @@
     {
       "operation": "transfer",
       "sessions": 7,
-      "lockWaitersObserved": 6,
+      "lockWaitersObserved": 1,
       "uniqueEntries": 1,
       "status": "PASS"
     },
     {
       "operation": "checkout",
       "sessions": 7,
-      "lockWaitersObserved": 1,
+      "lockWaitersObserved": 5,
       "uniqueEntries": 1,
       "status": "PASS"
     },
     {
       "operation": "annul_with_stock",
       "sessions": 7,
-      "lockWaitersObserved": 1,
+      "lockWaitersObserved": 2,
       "uniqueEntries": 1,
       "status": "PASS"
     },
     {
       "operation": "wallet_topup",
       "sessions": 7,
-      "lockWaitersObserved": 6,
+      "lockWaitersObserved": 5,
       "uniqueEntries": 1,
       "status": "PASS"
     },

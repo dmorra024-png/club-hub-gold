@@ -4,6 +4,8 @@ import { useAuth } from "@/hooks/useAuth";
 import { useWhisperDictation } from "@/hooks/useWhisperDictation";
 import { transcribeAudio } from "@/lib/voice-agent.functions";
 import { productFormVoice, contextualProductDictation } from "@/lib/product-form-voice";
+import { checkoutDecimal, checkoutReceipt } from "@/lib/order-checkout";
+import { confirmedStock, stockAfterMovement, validStockQuantity } from "@/lib/stock-quantity";
 import { voiceStockCandidates } from "@/lib/voice/stock-candidates";
 import { parseVoiceStockMovement } from "@/lib/voice/stock-command";
 import { createFileRoute, useRouterState } from "@tanstack/react-router";
@@ -681,6 +683,8 @@ function Stock({
     candidates: Product[];
   } | null>(null);
   const stockReview = useRef<HTMLDivElement>(null);
+  const adjusting = useRef(false);
+  const [savingAdjustment, setSavingAdjustment] = useState(false);
   useEffect(() => {
     // Voice search may leave the list scrolled below the confirmation controls.
     // Bring the review into view without focusing a destructive action.
@@ -748,8 +752,11 @@ function Stock({
         return;
       }
       const delta = adjSign * adjQty;
-      const newStock = Number(prod.stock) + delta;
-      if (newStock < 0) {
+      const category = cats.find((item) => item.id === prod.category_id);
+      const newStock = stockAfterMovement(Number(prod.stock), delta);
+      if (!category || !validStockQuantity(Math.abs(delta), category.unit_type))
+        return toast.error("Comprueba la categoría y las unidades del producto.");
+      if (!validStockQuantity(newStock, category.unit_type)) {
         toast.error(`Stock insuficiente (${prod.stock}) para restar ${adjQty}`);
         return;
       }
@@ -843,7 +850,7 @@ function Stock({
     stageStock: (name, change) => {
       if (!permitted || pendingChoice || pendingAdj) return false;
       const delta = Number(change);
-      if (!Number.isFinite(delta) || !delta || Math.abs(delta) > 1_000_000) return false;
+      if (!validStockQuantity(Math.abs(delta)) || !delta || Math.abs(delta) > 1_000_000) return false;
       const candidates = voiceStockCandidates(prods, norm(name), norm);
       const raw = name + " " + (delta > 0 ? "+" : "") + change.replace(/^\+/, "");
       if (candidates.length > 1) {
@@ -856,8 +863,8 @@ function Stock({
       if (!prod) return false;
       const category = cats.find((item) => item.id === prod.category_id);
       if (!category || (category.unit_type === "unit" && !Number.isInteger(delta))) return false;
-      const newStock = Math.round((Number(prod.stock) + delta) * 100) / 100;
-      if (!Number.isFinite(newStock) || newStock < 0) return false;
+      const newStock = stockAfterMovement(Number(prod.stock), delta);
+      if (!validStockQuantity(newStock, category.unit_type)) return false;
       setFilter("all");
       setSearch(prod.name);
       setPendingAdj({ prod, delta, newStock, raw });
@@ -877,18 +884,38 @@ function Stock({
     );
 
   async function confirmPending() {
-    if (!pendingAdj) return;
+    if (!pendingAdj || adjusting.current || !permitted) return;
     const { prod, delta, newStock, raw } = pendingAdj;
-    const { error } = await (supabase as any).rpc("adjust_administrative_stock", {
-      p_id: prod.id,
-      p_delta: Math.round(delta * 100) / 100,
-      p_expected: Number(prod.stock),
-      p_notes: raw,
-    });
-    if (error) return toast.error(error.message);
-    toast.success(`${prod.name}: ${delta > 0 ? "+" : ""}${delta} → ${newStock}`);
-    setPendingAdj(null);
-    onChange();
+    if (prod.club_id !== clubId || stockAfterMovement(Number(prod.stock), delta) !== newStock)
+      return toast.error("Comprueba el producto y la cantidad antes de confirmar.");
+    adjusting.current = true;
+    setSavingAdjustment(true);
+    try {
+      const { data, error } = await (supabase as any).rpc("adjust_administrative_stock", {
+        p_id: prod.id,
+        p_delta: delta,
+        p_expected: Number(prod.stock),
+        p_notes: raw,
+      });
+      if (error?.code === "42501") return toast.error("No tienes permiso para modificar el inventario.");
+      if (error?.code === "40001") {
+        setPendingAdj(null);
+        onChange();
+        return toast.error("El stock cambió. Comprueba el saldo y prepara la corrección de nuevo.");
+      }
+      if (error?.code === "23514") return toast.error("Stock insuficiente en dispensario. Revisa las ubicaciones.");
+      if (error || !confirmedStock(data, newStock)) throw Error("STOCK_UNCONFIRMED");
+      toast.success(`${prod.name}: ${delta > 0 ? "+" : ""}${delta} → ${newStock}`);
+      setPendingAdj(null);
+      onChange();
+    } catch {
+      setPendingAdj(null);
+      onChange();
+      toast.error("No se pudo confirmar el movimiento. Revisa el historial antes de repetirlo.");
+    } finally {
+      adjusting.current = false;
+      setSavingAdjustment(false);
+    }
   }
 
   function choosePendingProduct(prod: Product) {
@@ -896,8 +923,8 @@ function Stock({
     const category = cats.find((item) => item.id === prod.category_id);
     if (!category || (category.unit_type === "unit" && !Number.isInteger(pendingChoice.delta)))
       return toast.error("Comprueba la categoría y las unidades del producto.");
-    const newStock = Math.round((Number(prod.stock) + pendingChoice.delta) * 100) / 100;
-    if (newStock < 0) {
+    const newStock = stockAfterMovement(Number(prod.stock), pendingChoice.delta);
+    if (!validStockQuantity(newStock, category.unit_type)) {
       toast.error(`Stock insuficiente (${prod.stock})`);
       return;
     }
@@ -946,7 +973,7 @@ function Stock({
               >
                 <div className="text-sm text-foreground truncate">{p.name}</div>
                 <div className="text-[10px] uppercase tracking-widest text-muted-foreground">
-                  Stock actual {Number(p.stock).toFixed(2)}
+                  Stock actual {formatStockQuantity(Number(p.stock))}
                 </div>
               </button>
             ))}
@@ -972,12 +999,14 @@ function Stock({
           </div>
           <div className="flex gap-2">
             <button
+              disabled={savingAdjustment}
               onClick={confirmPending}
               className="px-4 py-2 rounded-lg bg-gradient-neon text-primary-foreground text-xs uppercase tracking-widest font-display glow-neon"
             >
               Confirmar
             </button>
             <button
+              disabled={savingAdjustment}
               onClick={() => setPendingAdj(null)}
               className="px-4 py-2 rounded-lg border border-border text-xs uppercase tracking-widest text-muted-foreground"
             >
@@ -1009,9 +1038,7 @@ function Stock({
         </select>
         <input
           aria-label="Cantidad final de stock"
-          type="number"
-          min="0"
-          step="0.01"
+          inputMode="decimal"
           placeholder="Cantidad final"
           value={manualQuantity}
           onChange={(e) => setManualQuantity(e.target.value)}
@@ -1030,18 +1057,18 @@ function Stock({
           className="rounded-lg border border-neon/50 px-4 py-2 text-sm text-neon"
           onClick={() => {
             const product = prods.find((p) => p.id === manualProductId);
-            const quantity = Number(manualQuantity);
-            if (
-              !product ||
-              manualQuantity.trim() === "" ||
-              !Number.isFinite(quantity) ||
-              quantity < 0 ||
-              Math.round(quantity * 100) / 100 !== quantity
-            )
-              return toast.error("Selecciona un producto y una cantidad válida");
+            const category = cats.find((c) => c.id === product?.category_id);
+            const milli = checkoutDecimal(manualQuantity, 3);
+            const quantity = milli === null ? NaN : milli / 1000;
+            if (!product || !category || !validStockQuantity(quantity, category.unit_type))
+              return toast.error(category?.unit_type === "unit"
+                ? "Indica una cantidad entera de unidades."
+                : "Selecciona un producto y una cantidad válida (máximo 3 decimales).");
             if (!manualReason.trim())
               return toast.error("Indica un motivo para conservar el historial");
-            const delta = Math.round((quantity - Number(product.stock)) * 100) / 100;
+            const delta = stockAfterMovement(quantity, -Number(product.stock));
+            if (!Number.isFinite(delta) || Math.abs(delta) > 1_000_000)
+              return toast.error("La corrección supera el límite permitido.");
             if (delta === 0) return toast.info("El stock ya tiene esa cantidad");
             setPendingAdj({
               prod: product,
@@ -1205,7 +1232,7 @@ function ProductRow({ p, cat, onChange, locations, onLocationsChanged }: {
   useEffect(() => setForm(p), [p]);
 
   async function save(values: Product = form) {
-    const { error } = await (supabase as any).rpc("save_administrative_product_checked", {
+    const { data, error } = await (supabase as any).rpc("save_administrative_product_checked", {
       p_id: p.id,
       p_expected: Number(p.stock),
       p_values: {
@@ -1223,6 +1250,10 @@ function ProductRow({ p, cat, onChange, locations, onLocationsChanged }: {
     });
     if (error) {
       toast.error(error.message);
+      return false;
+    }
+    if (data !== p.id) {
+      toast.error("No se pudo confirmar la actualización. Vuelve a cargar el catálogo.");
       return false;
     }
     toast.success("Producto actualizado");
@@ -1462,7 +1493,7 @@ function ProductRow({ p, cat, onChange, locations, onLocationsChanged }: {
         <button type="button" aria-expanded={showLocations} onClick={() => setShowLocations((v) => !v)} className="w-full rounded-lg border border-neon/30 p-2 text-xs text-neon">
           {showLocations ? "Ocultar ubicaciones" : "Almacén / Dispensario"}
         </button>
-        {showLocations && <WarehousePanel key={p.id} products={[p]} fixedProductId={p.id} onLocationsChanged={onLocationsChanged} />}
+        {showLocations && <WarehousePanel key={p.id} products={[p]} categories={[cat]} fixedProductId={p.id} onLocationsChanged={onLocationsChanged} />}
       </div>
     );
   }
@@ -1498,7 +1529,7 @@ function ProductRow({ p, cat, onChange, locations, onLocationsChanged }: {
           onChange={(v) => setForm({ ...form, sell_price: v })}
         />
       </div>
-      <WarehousePanel key={p.id} products={[p]} fixedProductId={p.id} onLocationsChanged={onLocationsChanged} />
+      <WarehousePanel key={p.id} products={[p]} categories={[cat]} fixedProductId={p.id} onLocationsChanged={onLocationsChanged} />
       <label className="block text-xs">
         Descripción manual
         <textarea
@@ -1572,8 +1603,10 @@ function MoneyField({
   label,
   value,
   onChange,
+  precision = 2,
 }: {
   label: string;
+  precision?: 2 | 3;
   value: number;
   onChange: (value: number) => void;
 }) {
@@ -1593,14 +1626,15 @@ function MoneyField({
         value={raw}
         onChange={(event) => {
           const input = event.target.value.replace(",", ".");
-          if (!/^\d*(?:\.\d{0,2})?$/.test(input)) return;
+          const pattern = precision === 3 ? /^\d*(?:\.\d{0,3})?$/ : /^\d*(?:\.\d{0,2})?$/;
+          if (!pattern.test(input)) return;
           // A typed zero must not remain as a prefix: 0 → 03 → 03.2
           // becomes 0 → 3 → 3.2, preserving 0.25 and decimal input.
           const next = input.replace(/^0+(?=\d)/, "");
           setRaw(next);
           onChange(next === "" || next === "." ? 0 : Number(next));
         }}
-        onBlur={() => setRaw(value === 0 ? "" : value.toFixed(2))}
+        onBlur={() => setRaw(value === 0 ? "" : precision === 3 ? formatStockQuantity(value) : value.toFixed(2))}
         className="w-full min-w-0 bg-input border border-border rounded-lg px-2 py-2 text-sm"
       />
     </label>
@@ -1720,6 +1754,8 @@ function NuevoProducto({
       if (values.destination !== undefined && !["almacen", "dispensario"].includes(values.destination))
         throw Error("SNOOP_INVALID_DESTINATION");
       const selectedCategory = matches[0] ?? cat;
+      if (quantity !== null && (!validStockQuantity(quantity, selectedCategory?.unit_type) || quantity > 1_000_000))
+        throw Error("SNOOP_INVALID_AMOUNT");
       if (values.strain !== undefined &&
           (!["indica", "sativa", "hibrida"].includes(values.strain) || !selectedCategory?.is_smokeable))
         throw Error("SNOOP_INVALID_STRAIN");
@@ -1746,7 +1782,9 @@ function NuevoProducto({
   async function submit() {
     if (!categoryId) return toast.error("Selecciona categoría");
     if (!name.trim()) return toast.error("Nombre obligatorio");
-    if (![stock, buy, sell].every(n => Number.isFinite(n) && n >= 0 && Math.round(n * 100) / 100 === n)) return toast.error("Usa un máximo de 2 decimales");
+    if (!cat || !validStockQuantity(stock, cat.unit_type) || stock > 1_000_000)
+      return toast.error(cat?.unit_type === "unit" ? "Indica unidades enteras." : "Cantidad inicial no válida (máximo 3 decimales).");
+    if (![buy, sell].every(n => Number.isFinite(n) && n >= 0 && Math.round(n * 100) / 100 === n)) return toast.error("Usa un máximo de 2 decimales en los precios");
     setSaving(true);
     const { getCurrentClubId } = await import("@/lib/club");
     const clubId = await getCurrentClubId();
@@ -1757,7 +1795,7 @@ function NuevoProducto({
     const productName = name.trim();
     const requestId=creationRequest.current??crypto.randomUUID();
     creationRequest.current=requestId;
-    const { error } = await (supabase as any).rpc("snoop_create_product_located", {
+    const { data, error } = await (supabase as any).rpc("snoop_create_product_located", {
       p_destination: initialLocation,
       p_request_id: requestId,
       p_values: {
@@ -1772,6 +1810,10 @@ function NuevoProducto({
     if (error) {
       setSaving(false);
       return toast.error(error.message);
+    }
+    if (!checkoutReceipt(data)) {
+      setSaving(false);
+      return toast.error("No se pudo confirmar el alta. Revisa el catálogo antes de repetirla.");
     }
     creationRequest.current=null;
     toast.success(initialLocation==="almacen"?"Producto guardado en Almacén":"Producto disponible en Dispensario");
@@ -1861,6 +1903,7 @@ function NuevoProducto({
         <MoneyField
           label={`Cantidad inicial${cat ? ` (${cat.unit_type})` : ""}`}
           value={stock}
+          precision={3}
           onChange={setStock}
         />
         <MoneyField label="P. compra €" value={buy} onChange={setBuy} />

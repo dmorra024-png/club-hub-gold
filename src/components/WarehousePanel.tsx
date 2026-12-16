@@ -1,16 +1,18 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { checkoutDecimal, checkoutReceipt } from "@/lib/order-checkout";
+import { formatStockQuantity, validStockQuantity } from "@/lib/stock-quantity";
 import { useAuth } from "@/hooks/useAuth";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
 import { Warehouse, Store, ArrowLeftRight, History, Search } from "lucide-react";
 
 type Product = { id: string; name: string; stock: number; club_id: string; category_id?: string };
-type Category = { id: string; name: string };
+type Category = { id: string; name: string; unit_type?: "gr" | "unit" };
 type Location = "almacen" | "dispensario";
 export type StockLocationBalance = { product_id: string; location: Location; quantity: number };
 type Balance = StockLocationBalance;
 type Move = { id: string; product_id: string; from_location: string; to_location: string; quantity: number; created_at: string };
-export const formatStockQuantity = (n: number) => Number.isFinite(n) ? n.toFixed(2) : "—";
+export { formatStockQuantity };
 const fmt = formatStockQuantity;
 export async function readStockLocations(clubId: string, isCurrent: () => boolean, productId?: string): Promise<Balance[] | null> {
   const rows: Balance[] = [];
@@ -47,12 +49,13 @@ export function WarehousePanel({ products, categories = [], fixedProductId, onLo
   fixedProductId?: string;
   onLocationsChanged?: () => void;
 }) {
-  const { access, can } = useAuth();
+  const { user, access, can } = useAuth();
   const permitted = can("manage_products");
   const clubId = access.clubId;
-  const scope = JSON.stringify([clubId, permitted, fixedProductId ?? ""]);
+  const scope = JSON.stringify([user?.id, clubId, permitted, fixedProductId ?? ""]);
   const request = useRef(0);
   const sending = useRef(false);
+  const retry = useRef<{ key: string; id: string } | null>(null);
   const [balances, setBalances] = useState<Balance[]>([]);
   const [moves, setMoves] = useState<Move[]>([]);
   const [selected, setSelected] = useState("");
@@ -114,18 +117,26 @@ export function WarehousePanel({ products, categories = [], fixedProductId, onLo
 
   async function send() {
     if (!item || sending.current || !loaded || !permitted || source === undefined) return;
-    const clean = quantity.trim().replace(",", ".");
-    if (!/^\d{1,7}(\.\d{1,2})?$/.test(clean)) return toast.error("Cantidad no válida (máximo 2 decimales)");
-    const value = Number(clean);
-    if (value <= 0 || value > source) return toast.error("Stock insuficiente en origen");
+    const milli = checkoutDecimal(quantity, 3);
+    const value = milli === null ? 0 : milli / 1000;
+    const unit = categories.find(c => c.id === item.category_id)?.unit_type;
+    if (!validStockQuantity(value, unit) || value <= 0 || value > 1_000_000)
+      return toast.error(unit === "unit" ? "Traslada unidades enteras" : "Cantidad no válida (máximo 3 decimales)");
+    if (value > source) return toast.error("Stock insuficiente en origen");
     if (!window.confirm("¿Trasladar " + fmt(value) + " de " + locationName(from) + " a " + locationName(to) + "?")) return;
     sending.current = true;
     setBusy(true);
     try {
-      const { error: failure } = await (supabase as any).rpc("snoop_transfer_stock", {
-        p_product_id: item.id, p_quantity: value, p_from: from, p_to: to, p_request_id: crypto.randomUUID(),
+      const current = request.current;
+      const key = JSON.stringify([scope, item.id, from, to, value]);
+      if (retry.current?.key !== key) retry.current = { key, id: crypto.randomUUID() };
+      const { data, error: failure } = await (supabase as any).rpc("snoop_transfer_stock", {
+        p_product_id: item.id, p_quantity: value, p_from: from, p_to: to, p_request_id: retry.current.id,
       });
-      if (failure) throw failure;
+      if (current !== request.current) return;
+      if (failure || !checkoutReceipt(data?.id) || !["applied", "already_applied"].includes(data.status))
+        throw Error("TRANSFER_UNCONFIRMED");
+      retry.current = null;
       setQuantity("");
       toast.success("Traslado realizado");
       // A transfer does not change the total or product metadata. Keep the
@@ -178,7 +189,7 @@ export function WarehousePanel({ products, categories = [], fixedProductId, onLo
           <button type="button" disabled={busy} aria-pressed={reverse} onClick={() => { setReverse(true); setQuantity(""); }} className={`rounded-xl border p-3 text-xs ${reverse ? "border-neon bg-neon/10 text-neon" : "border-border text-muted-foreground"}`}>Dispensario → Almacén</button>
         </div>
         <label className="block text-sm">Cantidad
-          <input aria-label="Cantidad a trasladar" inputMode="decimal" disabled={busy || !loaded} value={quantity} onChange={e => { if (/^\d{0,7}(?:[.,]\d{0,2})?$/.test(e.target.value)) setQuantity(e.target.value); }} placeholder="Ej. 20,00" className="mt-2 w-full rounded-xl border border-neon/30 bg-input p-3" />
+          <input aria-label="Cantidad a trasladar" inputMode="decimal" disabled={busy || !loaded} value={quantity} onChange={e => { if (/^\d{0,7}(?:[.,]\d{0,3})?$/.test(e.target.value)) setQuantity(e.target.value); }} placeholder="Ej. 20,00" className="mt-2 w-full rounded-xl border border-neon/30 bg-input p-3" />
         </label>
         <p className="text-xs text-muted-foreground">Disponible en origen: {source === undefined ? "—" : fmt(source)}</p>
         <button type="button" onClick={() => void send()} disabled={!loaded || busy || source === undefined || source <= 0 || !quantity} className="w-full rounded-xl border border-neon bg-neon/10 p-3 font-display text-neon disabled:opacity-40">{busy ? "Guardando…" : "Confirmar traslado"}</button>

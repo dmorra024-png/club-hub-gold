@@ -31,6 +31,7 @@ export const accountingSchemaFiles = [
   "docs/sql/SNOOP_WALLET_CREDIT_ONLY_TOPUP_METHODS_REVIEW.sql",
   "docs/sql/SNOOP_WALLET_TOPUP_VOID_REVIEW.sql",
   "supabase/migrations/20261216065235_accounting_integrity.sql",
+  "supabase/migrations/20261216070746_stock_precision_and_ledger_scope.sql",
 ];
 export async function accountingFixtureSql(files = accountingSchemaFiles) {
   const sources = await Promise.all(files.map((file) => readFile(file, "utf8")));

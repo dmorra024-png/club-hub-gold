@@ -58,7 +58,7 @@ async function fixture(t, files) {
 test("checkout migration accepts the baseline without optional wallet or reversal modules", async (t) => {
   const { pay, read } = await fixture(t, [
     ...accountingSchemaFiles.slice(0, 4),
-    accountingSchemaFiles.at(-1),
+    ...accountingSchemaFiles.slice(-2),
   ]);
   const id = await pay([gramLine]);
   assert.equal(await pay([gramLine]), id);
@@ -276,4 +276,115 @@ test("Monedero atomic settlement, insufficient balance, refund once and signed c
   assert.ok(receipts.topups.every((t) => t.paymentMethod === "card"));
   assert.deepEqual(await evidence(2), { walletOrders: [], topups: [] });
   assert.deepEqual(await actor(2, "select * from socio_wallet_ledger"), []);
+});
+
+test("located product, transfer and correction retain thousandths without changing price precision", async (t) => {
+  const { call, stock, read } = await fixture(t);
+  const values = {
+    name: "Té verde",
+    category_id: uid(201),
+    stock: 1.005,
+    buy_price: 1.25,
+    sell_price: 8.75,
+  };
+  const create = (override = {}, destination = "almacen") =>
+    call(1, "snoop_create_product_located($1,$2,$3)", [
+      JSON.stringify({ ...values, ...override }),
+      destination,
+      uid(950),
+    ]);
+  await assert.rejects(create({ buy_price: 1.255 }), (e) => e.code === "22023");
+  await assert.rejects(create({ category_id: uid(203) }), /entero/);
+  await assert.rejects(create({ stock: 1.0051 }), (e) => e.code === "22023");
+  await assert.rejects(create({}, null), (e) => e.code === "22023");
+  const id = await create();
+  assert.equal(await create(), id);
+  await assert.rejects(create({ stock: 1.006 }), (e) => e.code === "23505");
+  assert.deepEqual(await stock(id), { total: 1.005, counter: 0, store: 1.005 });
+  const transfer = (actor, target = id, origin = "almacen") =>
+    call(actor, "snoop_transfer_stock($1,0.125,$2,'dispensario',$3)", [target, origin, uid(951)]);
+  await assert.rejects(transfer(1, id, null), (e) => e.code === "22023");
+  await assert.rejects(transfer(1, uid(303)), /unidades enteras/);
+  const receipt = await transfer(1);
+  assert.equal(receipt.status, "applied");
+  assert.equal((await transfer(1)).id, receipt.id);
+  await read("update user_roles set permissions='{manage_products}' where user_id=$1", [uid(3)]);
+  await assert.rejects(transfer(3), (e) => e.code === "23505");
+  assert.deepEqual(await stock(id), { total: 1.005, counter: 0.125, store: 0.88 });
+  const change = (user, delta, expected = 1.005, reason = "Recuento") =>
+    call(user, "adjust_administrative_stock($1,$2,$3,$4)", [id, delta, expected, reason]);
+  await assert.rejects(change(2, -0.005), (e) => e.code === "42501");
+  await assert.rejects(change(1, -0.0051), (e) => e.code === "22023");
+  await assert.rejects(change(1, -0.005, 1.005, " "), (e) => e.code === "22023");
+  await assert.rejects(change(1, -0.126), /insuficiente en dispensario/);
+  assert.equal(Number(await change(1, -0.01)), 0.995);
+  await assert.rejects(change(3, -0.01), (e) => e.code === "40001");
+  assert.equal(Number(await change(1, -0.005, 0.995)), 0.99);
+  assert.equal(Number(await change(1, 0.005, 0.99)), 0.995);
+  await assert.rejects(
+    call(1, "save_administrative_product($1,$2)", [id, JSON.stringify(values)]),
+    /Corregir stock/,
+  );
+  const edit = { ...values, name: "Té verde nuevo", stock: 0.995 };
+  assert.equal(
+    await call(1, "save_administrative_product_checked($1,$2,$3)", [
+      id,
+      JSON.stringify(edit),
+      0.995,
+    ]),
+    id,
+  );
+  assert.deepEqual(await stock(id), { total: 0.995, counter: 0.115, store: 0.88 });
+  assert.deepEqual(
+    await read(
+      "select sum(delta)::float8 as total,count(*)::int as entries from stock_movements where product_id=$1",
+      [id],
+    ),
+    [{ total: 0.995, entries: 4 }],
+  );
+});
+
+test("supplier, purchase and expense enforce author, club, unique requests and audited cancellation", async (t) => {
+  const { actor, call, read } = await fixture(t);
+  const supplier = uid(970),
+    expense = uid(971);
+  await actor(
+    1,
+    "insert into snoop_suppliers(id,club_id,name,created_by) values($1,$2,'Prueba',$3)",
+    [supplier, club, uid(1)],
+  );
+  const purchase = (user, clubId, status) =>
+    actor(
+      user,
+      "insert into snoop_purchases(club_id,request_id,supplier_id,description,amount_cents,status,created_by) values($1,$2,$3,'Compra',125,$4,$5)",
+      [clubId, uid(972), supplier, status, uid(user)],
+    );
+  await assert.rejects(purchase(2, uid(102), "pendiente"), (e) => e.code === "23503");
+  await assert.rejects(purchase(1, club, "cancelado"), (e) => e.code === "42501");
+  await purchase(1, club, "pendiente");
+  await assert.rejects(purchase(1, club, "pendiente"), (e) => e.code === "23505");
+  const record = (user, creator = user, cancelled = false) =>
+    actor(
+      user,
+      `insert into snoop_expenses(id,club_id,request_id,supplier_id,category,description,amount_cents,payment_method,created_by${cancelled ? ",cancelled_at" : ""}) values($1,$2,$3,$4,'otros','Compra',125,'banco',$5${cancelled ? ",now()" : ""})`,
+      [expense, club, uid(973), supplier, uid(creator)],
+    );
+  await assert.rejects(record(1, 1, true), (e) => e.code === "42501");
+  await assert.rejects(record(1, 3), (e) => e.code === "42501");
+  await assert.rejects(record(2), (e) => e.code === "42501");
+  await assert.rejects(record(4), (e) => e.code === "42501");
+  await record(1);
+  await assert.rejects(record(1), (e) => e.code === "23505");
+  assert.deepEqual(await actor(2, "select id from snoop_expenses"), []);
+  const cancel = (user, reason = "Duplicado") =>
+    call(user, "snoop_cancel_expense($1,$2)", [expense, reason]);
+  await assert.rejects(cancel(2), (e) => e.code === "42501");
+  await assert.rejects(cancel(4), (e) => e.code === "42501");
+  assert.equal(await cancel(1), expense);
+  assert.equal(await cancel(1), expense);
+  await assert.rejects(cancel(1, "Otra razón"), (e) => e.code === "22023");
+  assert.deepEqual(
+    await read("select amount_cents,cancelled_by,cancel_reason from snoop_expenses"),
+    [{ amount_cents: 125, cancelled_by: uid(1), cancel_reason: "Duplicado" }],
+  );
 });
