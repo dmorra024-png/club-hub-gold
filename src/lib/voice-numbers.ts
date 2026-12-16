@@ -1,156 +1,132 @@
-/** Strict IT/ES integer/decimal interpretation for administrative fields, never executes actions. */
-const units: Record<string, number> = {
-  zero: 0,
-  cero: 0,
-  un: 1,
-  uno: 1,
-  una: 1,
-  due: 2,
-  dos: 2,
-  tre: 3,
-  tres: 3,
-  quattro: 4,
-  cuatro: 4,
-  cinque: 5,
-  cinco: 5,
-  sei: 6,
-  seis: 6,
-  sette: 7,
-  siete: 7,
-  otto: 8,
-  ocho: 8,
-  nove: 9,
-  nueve: 9,
-  dieci: 10,
-  diez: 10,
-  undici: 11,
-  once: 11,
-  dodici: 12,
-  doce: 12,
-  tredici: 13,
-  trece: 13,
-  quattordici: 14,
-  catorce: 14,
-  quindici: 15,
-  quince: 15,
-  sedici: 16,
-  dieciseis: 16,
-  diciassette: 17,
-  diecisiete: 17,
-  diciotto: 18,
-  dieciocho: 18,
-  diciannove: 19,
-  diecinueve: 19,
-  venti: 20,
-  veinte: 20,
-  trenta: 30,
-  treinta: 30,
-  quaranta: 40,
-  cuarenta: 40,
-  cinquanta: 50,
-  cincuenta: 50,
-  sessanta: 60,
-  sesenta: 60,
-  settanta: 70,
-  setenta: 70,
-  ottanta: 80,
-  ochenta: 80,
-  novanta: 90,
-  noventa: 90,
-  cento: 100,
-  cien: 100,
-  ciento: 100,
+/** Parse an isolated integer, never arbitrary speech or a sequence of identifiers.
+ * Each group has one grammar. In particular "dos tres" is not five or 23. */
+const normalize = (s: string) =>
+  s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().trim().replace(/\s+/gu, " ");
+
+const small = {
+  it: "zero uno due tre quattro cinque sei sette otto nove dieci undici dodici tredici quattordici quindici sedici diciassette diciotto diciannove".split(
+    " ",
+  ),
+  es: "cero uno dos tres cuatro cinco seis siete ocho nueve diez once doce trece catorce quince dieciseis diecisiete dieciocho diecinueve".split(
+    " ",
+  ),
+  en: "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen".split(
+    " ",
+  ),
 };
-const norm = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().trim();
-function tokenNumber(word: string): number | null {
-  if (/^\d{1,4}$/.test(word)) return Number(word);
-  if (word in units) return units[word];
-  const spanish = /^veinti(.+)$/.exec(word);
-  if (spanish && units[spanish[1]] > 0 && units[spanish[1]] < 10) return 20 + units[spanish[1]];
-  for (const [ten, value] of Object.entries(units).filter(
-    ([, v]) => v >= 20 && v < 100 && v % 10 === 0,
-  )) {
-    for (const stem of [ten, ten.slice(0, -1)])
-      if (word.startsWith(stem)) {
-        const rest = word.slice(stem.length);
-        if (rest in units && units[rest] > 0 && units[rest] < 10) return value + units[rest];
+type Language = keyof typeof small;
+const tens = {
+  it: "venti trenta quaranta cinquanta sessanta settanta ottanta novanta".split(" "),
+  es: "veinte treinta cuarenta cincuenta sesenta setenta ochenta noventa".split(" "),
+  en: "twenty thirty forty fifty sixty seventy eighty ninety".split(" "),
+};
+const hundreds = {
+  it: "cento duecento trecento quattrocento cinquecento seicento settecento ottocento novecento".split(
+    " ",
+  ),
+  es: "ciento doscientos trescientos cuatrocientos quinientos seiscientos setecientos ochocientos novecientos".split(
+    " ",
+  ),
+  en: small.en.slice(1, 10).map((word) => word + " hundred"),
+};
+
+function underHundred(language: Language) {
+  const values = new Map(small[language].map((word, i) => [word, i]));
+  if (language !== "en") {
+    values.set("un", 1);
+    values.set("una", 1);
+  }
+  for (const [index, ten] of tens[language].entries()) {
+    const n = (index + 2) * 10;
+    values.set(ten, n);
+    for (const [unit, word] of small[language].slice(0, 10).entries()) {
+      if (unit === 0) continue;
+      if (language === "it") {
+        const stem = unit === 1 || unit === 8 ? ten.slice(0, -1) : ten;
+        values.set(stem + word, n + unit);
+        values.set(ten + " " + word, n + unit);
+      } else if (language === "es") {
+        values.set(n === 20 ? "veinti" + word : ten + " y " + word, n + unit);
+        if (unit === 1) values.set(n === 20 ? "veintiun" : ten + " y un", n + unit);
+      } else {
+        values.set(ten + " " + word, n + unit);
+        values.set(ten + "-" + word, n + unit);
       }
+    }
   }
-  const italian = /^(.+)cento(.*)$/.exec(word);
-  if (italian && units[italian[1]] > 0 && units[italian[1]] < 10) {
-    const tail = italian[2] ? tokenNumber(italian[2]) : 0;
-    return tail !== null && tail < 100 ? units[italian[1]] * 100 + tail : null;
-  }
-  const hundreds: Record<string, number> = {
-    doscientos: 200,
-    trescientos: 300,
-    cuatrocientos: 400,
-    quinientos: 500,
-    seiscientos: 600,
-    setecientos: 700,
-    ochocientos: 800,
-    novecientos: 900,
-  };
-  if (word in hundreds) return hundreds[word];
-  if (word.startsWith("mille") && word.length > 5) {
-    const tail = tokenNumber(word.slice(5));
-    return tail !== null && tail < 1000 ? 1000 + tail : null;
-  }
-  const thou = /^(.+?)(?:mila|mil)(.*)$/.exec(word);
-  if (thou) {
-    const n = tokenNumber(thou[1]),
-      tail = thou[2] ? tokenNumber(thou[2]) : 0;
-    return n !== null && n < 10 && tail !== null && tail < 1000 ? n * 1000 + tail : null;
+  return values;
+}
+const pairs = { it: underHundred("it"), es: underHundred("es"), en: underHundred("en") };
+
+function group(value: string, language: Language): number | null {
+  const pair = pairs[language].get(value);
+  if (pair !== undefined) return pair;
+  if (language === "es" && value === "cien") return 100;
+  for (const [index, hundred] of hundreds[language].entries()) {
+    // Italian elides the final vowel in, for example, "centottanta".
+    const stem =
+      language === "it" && value.startsWith(hundred.slice(0, -1) + "ott")
+        ? hundred.slice(0, -1)
+        : hundred;
+    if (!value.startsWith(stem)) continue;
+    const tail = value.slice(stem.length);
+    const base = (index + 1) * 100;
+    if (!tail) return base;
+    if (language !== "it" && !tail.startsWith(" ")) return null;
+    const rest = pairs[language].get(
+      language === "en" ? tail.replace(/^ (?:and )?/, "") : tail.trimStart(),
+    );
+    return rest ? base + rest : null;
   }
   return null;
 }
-export function voiceInteger(raw: string): number | null {
-  const s = norm(raw);
-  if (!s) return null;
-  const words = s.split(/\s+/).filter((w) => !["e", "y"].includes(w));
-  let total = 0,
-    group = 0,
-    last = Infinity;
-  for (const word of words) {
-    if (word === "mil" || word === "mille") {
-      if (group > 9) return null;
-      total += (group || 1) * 1000;
-      group = 0;
-      last = Infinity;
-      continue;
-    }
-    const n = tokenNumber(word);
-    if (n === null) return null;
-    // Reject arbitrary digit concatenation and additive guesses such as 'dos tres'.
-    if (n >= last || (last < 20 && n > 0)) return null;
-    group += n;
-    last = n;
-  }
-  const result = total + group;
-  return result >= 0 && result <= 9999 ? result : null;
+
+function integerWords(value: string, language: Language): number | null {
+  const thousand =
+    language === "it"
+      ? /^(?:mille|(.+?) ?mila) ?(.*)$/
+      : language === "es"
+        ? /^(?:(.+?) )?mil(?: (.+))?$/
+        : /^(.+?) thousand(?: (?:and )?(.+))?$/;
+  const match = thousand.exec(value);
+  if (!match) return group(value, language);
+  const multiplier = match[1] ? group(match[1], language) : 1;
+  const remainder = match[2] ? group(match[2], language) : 0;
+  if (!multiplier || remainder === null || (match[2] && !remainder)) return null;
+  return multiplier * 1000 + remainder;
 }
+
+export function voiceInteger(raw: string): number | null {
+  if (raw.length > 120) return null;
+  const value = normalize(raw);
+  if (/^\d{1,6}$/.test(value)) return Number(value);
+  if (!/^[a-z]+(?:[ -][a-z]+)*$/.test(value)) return null;
+  return integerWords(value, "it") ?? integerWords(value, "es") ?? integerWords(value, "en");
+}
+
+/** Digit-by-digit values stay strings, including all leading zeros. */
+export function voiceDigit(word: string): string | undefined {
+  if (/^\d$/.test(word)) return word;
+  const value = pairs.it.get(word) ?? pairs.es.get(word) ?? pairs.en.get(word);
+  return value !== undefined && value < 10 ? String(value) : undefined;
+}
+
+export function voiceFraction(text: string, precision: 2 | 3): string | null {
+  const parts = text.split(" ").map(voiceDigit);
+  const digits = /^\d+$/.test(text)
+    ? text
+    : parts.every((value) => value !== undefined)
+      ? parts.join("")
+      : String(voiceInteger(text) ?? "");
+  return digits.length && digits.length <= precision ? digits : null;
+}
+
 export function voiceDecimal(raw: string): number | null {
-  const s = norm(raw);
-  if (/^\d+(?:[.,]\d{1,2})?$/.test(s)) {
-    const n = Number(s.replace(",", "."));
-    return Number.isFinite(n) && n <= 9999 ? n : null;
-  }
-  const parts = s.split(/\s+(?:virgola|coma|punto)\s+/);
-  if (parts.length === 1) return voiceInteger(s);
-  if (parts.length !== 2) return null;
+  const value = normalize(raw);
+  const parts = value.split(/(?: (?:virgola|coma|punto|point) |[.,])/);
   const whole = voiceInteger(parts[0]);
-  let decimal = parts[1].trim();
-  if (!/^\d{1,2}$/.test(decimal)) {
-    const tokens = decimal.split(/\s+/);
-    if (tokens.every((t) => t in units && units[t] < 10))
-      decimal = tokens.map((t) => units[t]).join("");
-    else {
-      const n = voiceInteger(decimal);
-      if (n === null || n > 99) return null;
-      decimal = String(n);
-    }
-  }
-  return whole !== null && /^\d{1,2}$/.test(decimal)
-    ? whole + Number(decimal) / 10 ** decimal.length
-    : null;
+  if (whole === null || parts.length > 2) return null;
+  if (parts.length === 1) return whole;
+  const tail = voiceFraction(parts[1], 2);
+  return tail === null ? null : Number(whole + "." + tail);
 }

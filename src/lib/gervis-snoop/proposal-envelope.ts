@@ -1,10 +1,16 @@
 import {
   ConversationProposal,
+  type ConversationProposalValue,
   memberFields,
   productFields,
   cashDraftFields,
 } from "../snoop-conversation.ts";
-import { dictatedAmount, dictatedEmail, dictatedIdentifier } from "./dictated-values.ts";
+import {
+  ambiguousQuantity,
+  dictatedAmount,
+  dictatedEmail,
+  dictatedIdentifier,
+} from "./dictated-values.ts";
 import { calendarDate } from "../member-administration.ts";
 
 /** One semantic transport adapter for all Gervis drafts. Only unambiguous
@@ -92,20 +98,23 @@ const fields = new Set([
   "amount",
 ]);
 
-/** Unambiguous decimals only: no rounding, unit conversion, exponent or grouping. */
-function decimal(value: unknown, money = false, signed = false): unknown {
+/** Preserve the original value on failure so the strict schema rejects it. */
+function decimal(
+  value: unknown,
+  kind: "money" | "stock" | "delta" | "percentage" | "days",
+  utterance: string,
+): unknown {
   if (typeof value !== "string" && typeof value !== "number") return value;
-  if (typeof value === "number" && !Number.isFinite(value)) return value;
-  let v = String(value).trim().replace(/^−/u, "-");
-  if (money)
-    v = v
-      .replace(/\s*(?:€|eur|euros?)$/iu, "")
-      .replace(/^€\s*/u, "")
-      .trim();
-  const pattern = signed ? /^[+-]?\d{1,9}(?:[.,]\d{1,2})?$/ : /^\d{1,9}(?:[.,]\d{1,2})?$/;
-  return pattern.test(v) ? v.replace(",", ".") : (dictatedAmount(v, money, signed) ?? value);
+  const quantity = kind === "stock" || kind === "delta";
+  const amount = dictatedAmount(String(value), kind === "money", kind === "delta", {
+    quantity,
+    percentage: kind === "percentage",
+    utterance,
+  });
+  if (amount === null || (quantity && ambiguousQuantity(amount, utterance))) return value;
+  return amount;
 }
-function patchFields(value: unknown, kind: string): unknown {
+function patchFields(value: unknown, kind: string, utterance: string): unknown {
   if (!object(value)) return value;
   const out = { ...value };
   const known =
@@ -138,21 +147,32 @@ function patchFields(value: unknown, kind: string): unknown {
     }
     if (kind === "member" && key === "dni_number" && typeof v === "string")
       out[key] = dictatedIdentifier(v, key).trim().toUpperCase().replace(/[\s-]/gu, "");
-    else if (kind === "member" && key === "phone" && typeof v === "string" && /[a-z]/i.test(v))
+    else if (kind === "member" && key === "phone" && typeof v === "string")
       out[key] = dictatedIdentifier(v, key);
-    else if (kind === "member" && key === "email" && typeof v === "string")
+    else if (
+      kind === "member" &&
+      ["avalador_member_number", "postal_code"].includes(key) &&
+      typeof v === "string"
+    )
+      out[key] = dictatedIdentifier(v, "digits");
+    else if (
+      ["member", "administrative"].includes(kind) &&
+      key === "email" &&
+      typeof v === "string"
+    )
       out[key] = dictatedEmail(v);
     else if (kind === "member" && key === "birth_date" && typeof v === "string")
       out[key] = calendarDate(v) ?? v;
-    else if (kind === "product" && key === "stock") out[key] = decimal(v);
-    else if (kind === "stock_movement" && key === "delta") out[key] = decimal(v, false, true);
+    else if (kind === "product" && key === "stock") out[key] = decimal(v, "stock", utterance);
+    else if (kind === "stock_movement" && key === "delta")
+      out[key] = decimal(v, "delta", utterance);
     else if (
       ["product", "cash", "administrative"].includes(kind) &&
       ["buy_price", "sell_price", "opening_cash", "closing_cash", "amount", "price"].includes(key)
     )
-      out[key] = decimal(v, true);
+      out[key] = decimal(v, "money", utterance);
     else if (kind === "administrative" && ["duration_days", "percentage"].includes(key))
-      out[key] = decimal(v);
+      out[key] = decimal(v, key === "percentage" ? "percentage" : "days", utterance);
     else if (
       kind === "product" &&
       typeof v === "string" &&
@@ -171,7 +191,7 @@ function patchFields(value: unknown, kind: string): unknown {
   }
   return out;
 }
-export function normalizeGervisProposal(value: unknown): unknown {
+export function normalizeGervisProposal(value: unknown, utterance = ""): unknown {
   if (
     !object(value) ||
     !intents.has(String(value.intent)) ||
@@ -201,8 +221,8 @@ export function normalizeGervisProposal(value: unknown): unknown {
     return value;
   const result: Record<string, unknown> = {
     ...raw,
-    member: patchFields(raw.member ?? {}, "member"),
-    product: patchFields(raw.product ?? {}, "product"),
+    member: patchFields(raw.member ?? {}, "member", utterance),
+    product: patchFields(raw.product ?? {}, "product", utterance),
     query:
       raw.query === "" && !["search", "member_section"].includes(String(raw.intent))
         ? null
@@ -212,9 +232,12 @@ export function normalizeGervisProposal(value: unknown): unknown {
     asking: raw.asking ?? null,
   };
   for (const key of ["cash", "stock_movement"])
-    if (raw[key] !== undefined) result[key] = patchFields(raw[key], key);
+    if (raw[key] !== undefined) result[key] = patchFields(raw[key], key, utterance);
   if (object(raw.form))
-    result.form = { ...raw.form, fields: patchFields(raw.form.fields, "administrative") };
+    result.form = {
+      ...raw.form,
+      fields: patchFields(raw.form.fields, "administrative", utterance),
+    };
   // This is conversation bookkeeping, not a form patch.
   if (
     typeof result.asking === "string" &&
@@ -239,6 +262,68 @@ export function normalizeGervisProposal(value: unknown): unknown {
   )
     result.asking = "other";
   return result;
+}
+
+/** When a reply is itself one exact number, the model may reformat it but
+ * cannot scale it, round it, choose one of two alternatives or reverse its sign.
+ * Compound commands and field selection remain the semantic tool's responsibility. */
+function amountProblem(p: ConversationProposalValue, utterance: string) {
+  const amounts = [
+    ["product.stock", p.product.stock],
+    ["product.buy_price", p.product.buy_price],
+    ["product.sell_price", p.product.sell_price],
+    ["stock_movement.delta", p.stock_movement?.delta],
+    ["cash.opening_cash", p.cash?.opening_cash],
+    ["cash.closing_cash", p.cash?.closing_cash],
+    ["form.fields.percentage", p.form?.fields.percentage],
+    ["form.fields.amount", p.form?.fields.amount],
+    ["form.fields.price", p.form?.fields.price],
+    ["form.fields.duration_days", p.form?.fields.duration_days],
+  ].filter(([, value]) => value !== undefined);
+  if (!utterance || amounts.length !== 1) return null;
+  const [field, value] = amounts[0] as [string, string];
+  const signed = field === "stock_movement.delta";
+  const quantity = signed || field === "product.stock";
+  const percentage = field === "form.fields.percentage";
+  const money = !quantity && !percentage && field !== "form.fields.duration_days";
+  const source = utterance.trim().replace(/[.!]$/, "");
+  const values = source
+    .split(/ (?:or|o|oppure) /i)
+    .map((raw) => dictatedAmount(raw, money, signed, { quantity, percentage, utterance: source }));
+  if (values.length > 1) {
+    return values.every((v) => v !== null) ? { field, code: "ambiguous_amount" } : null;
+  }
+  const exact = values[0];
+  if (exact === null) {
+    if (/^[€+−-]?\s*\d[\d.,]*(?:\s*(?:€|eur|euros?|%|kg|g))?$/i.test(source))
+      return { field, code: "ambiguous_amount" };
+    return null;
+  }
+  if (quantity && ambiguousQuantity(exact, source)) return { field, code: "ambiguous_quantity" };
+  const canonical = (s: string) => {
+    const [whole, fraction = ""] = s.replace(/^\+/, "").split(/[.,]/);
+    return whole.replace(/^(-?)0+(?=\d)/, "$1") + "." + fraction.padEnd(3, "0");
+  };
+  return canonical(exact) === canonical(value)
+    ? null
+    : { field, code: "literal_transcript_mismatch" };
+}
+
+/** Check isolated identifiers and labelled replies. Do not treat other numbers
+ * in a compound member request (birth year, postal code etc.) as a phone. */
+function identifierEvidence(utterance: string, kind: "phone" | "dni_number") {
+  const label =
+    kind === "phone"
+      ? /^(?:phone(?: number)?|tel[eé]fono|cellulare|m[oó]vil)[: ]+/i
+      : /^(?:dni|nie)[: ]+/i;
+  const valid = kind === "phone" ? /^\+?\d{6,24}$/ : /^(?:[XYZ]\d{7}|\d{8})[A-Z]$/;
+  const values = new Set<string>();
+  for (const part of utterance.trim().split(/ (?:or|o|oppure) |[,;]/i)) {
+    const raw = part.trim().replace(label, "").replace(/[.!]$/, "");
+    const id = dictatedIdentifier(raw, kind).toUpperCase();
+    if (valid.test(id)) values.add(id);
+  }
+  return values;
 }
 
 /** Bounded field names and machine error codes only, never entered values. */
@@ -273,24 +358,39 @@ export function gervisProposalProblems(normalized: unknown, utterance = "") {
     );
   }
   const p = parsed.data;
-  if (p.product.stock && !/^\d{1,9}(?:[.,]\d{1,2})?$/.test(p.product.stock))
+  if (p.product.stock && ambiguousQuantity(p.product.stock, utterance))
     return [{ field: "product.stock", code: "two_decimal_places_required" }];
+  if (p.stock_movement && ambiguousQuantity(p.stock_movement.delta, utterance))
+    return [{ field: "stock_movement.delta", code: "ambiguous_quantity" }];
+  if (p.member.phone && !/^\+?\d{6,24}$/.test(p.member.phone))
+    return [{ field: "member.phone", code: "invalid_phone" }];
+  if (p.member.phone) {
+    const phones = identifierEvidence(utterance, "phone");
+    if (phones.size > 1) return [{ field: "member.phone", code: "ambiguous_identifier" }];
+    if (phones.size && !phones.has(p.member.phone))
+      return [{ field: "member.phone", code: "literal_transcript_mismatch" }];
+  }
+  const amount = amountProblem(p, utterance);
+  if (amount) return [amount];
   // Check literal evidence when ASR provides exactly one email token.
   // Never invent an address or claim that ASR itself is infallible.
-  if (p.member.email) {
-    const matches = utterance.match(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g) ?? [];
+  const email =
+    p.member.email ?? (p.form?.kind === "collaborator_invite" ? p.form.fields.email : undefined);
+  if (email) {
+    const field = p.member.email ? "member.email" : "form.fields.email";
+    const matches =
+      (utterance.includes("@") ? utterance : dictatedEmail(utterance)).match(
+        /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g,
+      ) ?? [];
     if (new Set(matches.map((m) => m.toLowerCase())).size > 1)
-      return [{ field: "member.email", code: "ambiguous_identifier" }];
-    if (matches[0] && matches[0].toLowerCase() !== p.member.email.toLowerCase())
-      return [{ field: "member.email", code: "literal_transcript_mismatch" }];
+      return [{ field, code: "ambiguous_identifier" }];
+    if (matches[0] && matches[0].toLowerCase() !== email.toLowerCase())
+      return [{ field, code: "literal_transcript_mismatch" }];
   }
   if (p.member.dni_number) {
-    const ids = new Set(
-      utterance
-        .toUpperCase()
-        .match(/\b(?:[XYZ]\d{7}|\d{8})[ -]?[A-Z]\b/g)
-        ?.map((id) => id.replace(/[ -]/g, "")),
-    );
+    const ids = identifierEvidence(utterance, "dni_number");
+    for (const id of utterance.toUpperCase().match(/\b(?:[XYZ]\d{7}|\d{8})[ -]?[A-Z]\b/g) ?? [])
+      ids.add(id.replace(/[ -]/g, ""));
     if (ids.size > 1) return [{ field: "member.dni_number", code: "ambiguous_identifier" }];
     if (ids.size && !ids.has(p.member.dni_number))
       return [{ field: "member.dni_number", code: "literal_transcript_mismatch" }];
