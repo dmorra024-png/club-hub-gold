@@ -1,27 +1,23 @@
 /** Deepgram raw signed little-endian PCM, mono, 24 kHz. No recordings or text retained. */
 export const VOICE_OUTPUT_SAMPLE_RATE = 24000;
+const METER_SAMPLES = VOICE_OUTPUT_SAMPLE_RATE / 2000;
 export type PlaybackNotice =
-  | "blocked"
-  | "playing"
-  | "idle"
-  | "overflow"
-  | "invalid"
-  | "empty"
-  | "silent";
+  "blocked" | "playing" | "idle" | "overflow" | "invalid" | "empty" | "silent";
 /**
  * Deepgram may send an assistant ConversationText before PCM without an
  * AgentStartedSpeaking/AgentThinking event. This is a new assistant turn and
  * the safe boundary at which an interrupted player may be rearmed. Never
  * rearm for user transcripts or arbitrary binary frames (possibly stale).
  */
-export function resumePlaybackForAssistantText(
-  player: PcmPlayback,
-  role: string,
-) {
+export function resumePlaybackForAssistantText(player: PcmPlayback, role: string) {
   if (role === "assistant") player.beginResponse();
 }
 
 export class PcmPlayback {
+  // A 1 ms energy envelope on the playback clock. Neither samples nor
+  // transcripts are stored here. The extra second covers speaker latency.
+  private bins: Int32Array;
+  private power: Float32Array;
   private nodes = new Set<AudioBufferSourceNode>();
   private pending: Float32Array[] = [];
   private pendingSamples = 0;
@@ -52,6 +48,36 @@ export class PcmPlayback {
     this.ctx = ctx;
     this.notice = notice;
     this.maxSeconds = maxSeconds;
+    this.bins = new Int32Array(Math.ceil((maxSeconds + 1) * 2000)).fill(-1);
+    this.power = new Float32Array(this.bins.length);
+  }
+  private meter(samples: Float32Array, start: number) {
+    const offset = Math.round(start * VOICE_OUTPUT_SAMPLE_RATE);
+    for (let i = 0; i < samples.length;) {
+      const bin = Math.floor((offset + i) / METER_SAMPLES);
+      const end = Math.min(samples.length, (bin + 1) * METER_SAMPLES - offset);
+      const index = bin % this.bins.length;
+      if (this.bins[index] !== bin) {
+        this.bins[index] = bin;
+        this.power[index] = 0;
+      }
+      let sum = 0;
+      for (; i < end; i++) sum += samples[i] * samples[i];
+      this.power[index] += sum / METER_SAMPLES;
+    }
+  }
+  rmsAt(time: number) {
+    if (time < 0 || time >= this.until || this.muted) return 0;
+    const bin = Math.round(time * 2000);
+    const index = bin % this.bins.length;
+    const prev = (bin - 1) % this.bins.length;
+    return this.bins[index] === bin && this.bins[prev] === bin - 1
+      ? Math.sqrt((this.power[index] + this.power[prev]) / 2)
+      : 0;
+  }
+  get level() {
+    if (this.ctx.state !== "running" || !this.nodes.size) return 0;
+    return Math.min(1, 6 * this.rmsAt(this.ctx.currentTime));
   }
   get playUntil() {
     return this.until;
@@ -152,6 +178,7 @@ export class PcmPlayback {
       };
       try {
         source.start(start);
+        this.meter(samples, start);
         this.scheduledSamples += samples.length;
       } catch {
         this.nodes.delete(source);
@@ -165,6 +192,8 @@ export class PcmPlayback {
     if (this.nodes.size) this.notice("playing");
   }
   interrupt() {
+    this.bins.fill(-1);
+    this.power.fill(0);
     this.muted = true;
     this.responseActive = false;
     this.pending = [];

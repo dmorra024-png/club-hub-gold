@@ -49,6 +49,11 @@ export class BargeIn {
 }
 
 export class CaptureHealth {
+  private amplitude = 0;
+  // Read by the voice indicator. A stalled processor must not look live.
+  get level() {
+    return performance.now() - this.lastFrame > 200 ? 0 : this.amplitude;
+  }
   private frames = 0;
   private bytes = 0;
   private nonzeroFrames = 0;
@@ -69,12 +74,14 @@ export class CaptureHealth {
     this.bytes += data.byteLength;
     this.lastFrame = now;
     const pcm = new DataView(data);
-    let signal = false;
-    for (let i = 0; i < pcm.byteLength; i += 2)
-      if (Math.abs(pcm.getInt16(i, true)) > 16) {
-        signal = true;
-        break;
-      }
+    let signal = false,
+      energy = 0;
+    for (let i = 0; i < pcm.byteLength; i += 2) {
+      const sample = pcm.getInt16(i, true);
+      if (Math.abs(sample) > 16) signal = true;
+      energy += sample * sample;
+    }
+    this.amplitude = Math.min(1, (6 / 32768) * Math.sqrt(energy / (pcm.byteLength / 2)));
     if (signal) this.nonzeroFrames++;
     return true;
   }
