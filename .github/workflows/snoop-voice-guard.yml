@@ -78,7 +78,8 @@ jobs:
           npm run build:worker
           npm run worker:dry-run
           npm run test:security:bundle
-          test -s .output/public/translator-language.js
+          grep -q 'recognizeClip' .output/public/translator-language.js
+          grep -q 'recognizeClip' .output/public/translator-engine.worker.js
           grep -q 'acousticLanguage' .output/public/translator-engine.worker.js
           grep -q -- '--voice-reserved' .output/public/assets/*.css
           grep -q 'snoop-voice-handle' .output/public/assets/*.js

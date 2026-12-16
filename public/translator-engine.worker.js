@@ -1,4 +1,4 @@
-import { acousticLanguage, corroborated } from "./translator-language.js";
+import { acousticLanguage, corroborated, recognizeClip } from "./translator-language.js";
 // The worker has no application credentials or access to assistant tools.
 // The only network requests are public model downloads during explicit preparation.
 const supported=new Set(["es","en","de","it","fr"]);
@@ -153,7 +153,8 @@ self.onmessage=async({data:m})=>{
   const audio=normalizeAudio(m.audio);
   stage="speech_encoding";
   const started=performance.now();
-  const {source,original,review}=await recognize(audio,m.a,m.b,m.forced);
+  const {source,original,review}=await recognizeClip(audio,m.forced,clip=>recognize(clip,m.a,m.b,m.forced))
+    .finally(()=>{audio.fill(0);m.audio.fill(0);});
   const target=source===m.a?m.b:m.a;
   const recognized=performance.now();
   emit(m.id,"transcript",{value:{source,target,original}});

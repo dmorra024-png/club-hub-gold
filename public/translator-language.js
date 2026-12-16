@@ -52,3 +52,42 @@ export function corroborated(original, source, other) {
   const evidence = (lang) => [...tokens].filter((word) => markers[lang].has(word)).length;
   return evidence(source) >= 3 && evidence(other) === 0;
 }
+
+// Translator input is mono 16 kHz PCM. A one-pole high-pass near 78 Hz
+// removes DC and low-frequency rumble without discarding onset samples.
+// Operate only on the normalized copy. Reset at each utterance.
+export function removeRumble(audio) {
+  let previous = 0;
+  let filtered = 0;
+  for (let i = 0; i < audio.length; i++) {
+    const sample = audio[i];
+    filtered = 0.97 * (filtered + sample - previous);
+    audio[i] = filtered;
+    previous = sample;
+  }
+  return audio;
+}
+
+// A short consonant can survive filtering while the language score drops.
+// Before asking the operator, compare the unfiltered clip locally at most
+// once. Never retry a forced language, a long/slow job, or a technical error.
+// No transcript, translation or audio output is emitted by either pass here.
+export async function recognizeClip(audio, forced, transcribe, clock = () => performance.now()) {
+  const started = clock();
+  const clean = removeRumble(audio.slice());
+  try {
+    return await transcribe(clean);
+  } catch (error) {
+    if (
+      forced ||
+      error?.message !== "LANGUAGE_UNCERTAIN" ||
+      audio.length > 5 * 16000 ||
+      clock() - started > 30000
+    )
+      throw error;
+    const recovered = await transcribe(audio);
+    return { ...recovered, review: true };
+  } finally {
+    clean.fill(0);
+  }
+}
