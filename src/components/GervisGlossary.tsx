@@ -1,3 +1,8 @@
+import { useAuth } from "@/hooks/useAuth";
+import { verifiedAccess } from "@/lib/auth-access";
+import { supabase } from "@/integrations/supabase/client";
+import { administerLocalCatalogAliases, CatalogAliasPair } from "@/lib/voice/catalog-aliases";
+import { notifyCatalogChange } from "@/lib/voice/catalog-refresh";
 import { useRef, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { gervisGlossary } from "@/lib/deepgram-pilot.functions";
@@ -41,8 +46,58 @@ const copy = {
     "Verified",
   ],
 };
-export function GervisGlossary({ language }: { language: keyof typeof copy }) {
+const local = {
+  it: [
+    "Pronunce su questo dispositivo",
+    "Nome esatto del prodotto",
+    "Confermi? Solo per questo operatore e club su questo dispositivo. Le pronunce saranno usate da SNOOP per cercare i prodotti. Non inserire dati personali.",
+    "Verifica la pronuncia e il nome esatto di un solo prodotto attivo. Non inserire dati personali.",
+  ],
+  es: [
+    "Pronunciaciones en este dispositivo",
+    "Nombre exacto del producto",
+    "¿Confirmas? Solo para este operador y club en este dispositivo. SNOOP usará las pronunciaciones para buscar productos. No incluyas datos personales.",
+    "Verifica la pronunciación y el nombre exacto de un único producto activo. No incluyas datos personales.",
+  ],
+  en: [
+    "Pronunciations on this device",
+    "Exact product name",
+    "Confirm? Only for this operator and club on this device. SNOOP will use these pronunciations for product matching. Do not include personal data.",
+    "Check the pronunciation and the exact name of one active product. Do not include personal data.",
+  ],
+};
+type Props = { language: keyof typeof copy; remoteEnabled?: boolean };
+export function GervisGlossary({ language, remoteEnabled = false }: Props) {
+  const { user, access, accessError, loading } = useAuth();
+  if (
+    loading ||
+    accessError ||
+    !user?.id ||
+    !access.clubId ||
+    access.status !== "active" ||
+    access.role !== "admin" ||
+    !access.permissions.includes("manage_products")
+  )
+    return null;
+  return (
+    <ScopedGlossary
+      key={JSON.stringify([user.id, access.clubId, remoteEnabled])}
+      userId={user.id}
+      clubId={access.clubId}
+      language={language}
+      remoteEnabled={remoteEnabled}
+    />
+  );
+}
+function ScopedGlossary({
+  language,
+  remoteEnabled,
+  userId,
+  clubId,
+}: Props & { userId: string; clubId: string }) {
   const c = copy[language];
+  const d = local[language];
+  const [invalid, setInvalid] = useState(false);
   const run = useServerFn(gervisGlossary);
   const [items, setItems] = useState<GlossaryPair[]>([]);
   const empty = { phrase: "", meaning: "" };
@@ -55,7 +110,7 @@ export function GervisGlossary({ language }: { language: keyof typeof copy }) {
       operation !== "list" &&
       (state === "error" ||
         !window.confirm(
-          c[5] +
+          (remoteEnabled ? c[5] : d[2]) +
             "\n" +
             c[operation === "approve" ? 3 : 4] +
             " · " +
@@ -72,6 +127,55 @@ export function GervisGlossary({ language }: { language: keyof typeof copy }) {
     pending.current = true;
     setState("busy");
     try {
+      setInvalid(false);
+      if (!remoteEnabled) {
+        const scope = await verifiedAccess(userId);
+        if (
+          scope.status !== "active" ||
+          scope.clubId !== clubId ||
+          scope.role !== "admin" ||
+          !scope.permissions.includes("manage_products")
+        )
+          throw Error("CATALOG_SCOPE");
+        const pair = { phrase: item.phrase, target: item.meaning };
+        if (data.operation === "approve") {
+          const label = CatalogAliasPair.safeParse(pair);
+          if (!label.success) {
+            setInvalid(true);
+            setState("read");
+            return;
+          }
+          const result = await supabase
+            .from("products")
+            .select("name")
+            .eq("club_id", clubId)
+            .or("active.eq.true,active.is.null")
+            .eq("name", label.data.target)
+            .limit(2);
+          if (result.error) throw Error("CATALOG_UNAVAILABLE");
+          if (result.data.length !== 1 || result.data[0]?.name !== label.data.target) {
+            setInvalid(true);
+            setState("read");
+            return;
+          }
+        }
+        const session = await supabase.auth.getSession();
+        if (session.data.session?.user.id !== userId) throw Error("CATALOG_SCOPE");
+        const saved = administerLocalCatalogAliases(
+          userId,
+          clubId,
+          data.operation === "list"
+            ? { operation: "list" }
+            : { operation: data.operation, item: pair, confirmed: data.confirmed },
+        );
+        setItems(saved.map(({ phrase, target }) => ({ phrase, meaning: target })));
+        setState(data.operation === "list" ? "read" : "verified");
+        if (data.operation !== "list") {
+          setInput(empty);
+          notifyCatalogChange(clubId);
+        }
+        return;
+      }
       const result = await run({ data });
       if (
         data.operation !== "list" &&
@@ -94,7 +198,7 @@ export function GervisGlossary({ language }: { language: keyof typeof copy }) {
       }}
     >
       <summary className="cursor-pointer font-medium">
-        {c[0]} · {items.length}/20
+        {remoteEnabled ? c[0] : d[0]} · {items.length}/20
       </summary>
       <div className="grid gap-2 py-2 text-sm" aria-busy={state === "busy"}>
         {state === "busy" ? (
@@ -123,13 +227,14 @@ export function GervisGlossary({ language }: { language: keyof typeof copy }) {
             ))}
             {(["phrase", "meaning"] as const).map((field, i) => (
               <label key={field}>
-                {c[i + 1]}
+                {i === 1 && !remoteEnabled ? d[1] : c[i + 1]}
                 <input
                   className="w-full rounded-lg border p-2 bg-input"
                   autoComplete="off"
-                  maxLength={i ? 100 : 60}
+                  maxLength={remoteEnabled && i ? 100 : 60}
                   value={input[field]}
                   onChange={(event) => {
+                    setInvalid(false);
                     setInput({ ...input, [field]: event.target.value });
                     setState("read");
                   }}
@@ -143,6 +248,7 @@ export function GervisGlossary({ language }: { language: keyof typeof copy }) {
             >
               {c[3]}
             </button>
+            {invalid && <span role="alert">{d[3]}</span>}
             {state === "verified" && <span aria-live="polite">{c[9]}</span>}
           </>
         )}

@@ -81,7 +81,7 @@ export function administrativeModel(
 export async function transcribeAdministrativeAudio(input: {
   audioBase64: string;
   mimeType: string;
-  language?: "it" | "es";
+  language?: "it" | "es" | "en";
   catalogNames?: string[];
 }) {
   if (process.env.AI_PROVIDER === "cloudflare") authorizeWorkersAi("transcription");

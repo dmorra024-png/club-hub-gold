@@ -167,7 +167,7 @@ export function workersAiFetch(binding: SnoopAiBinding): typeof fetch {
 export async function transcribeWorkersAudio(
   binding: SnoopAiBinding,
   audio: string,
-  language: "it" | "es",
+  language: "it" | "es" | "en",
   catalogNames: readonly string[] = [],
 ) {
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -182,9 +182,29 @@ export async function transcribeWorkersAudio(
         .filter((n) => n.length >= 2 && n.length <= 60 && !/[\r\n<>]|\\[rn]/i.test(n)),
     ),
   ].slice(0, 35);
-  const catalogGlossary = permittedNames.length
-    ? ` Nombres de productos del catálogo: ${permittedNames.join(", ").slice(0, 1200)}.`
-    : "";
+  // A truncated product name can point to an entirely different item.
+  let glossary = "";
+  for (const name of permittedNames) {
+    const next = glossary ? glossary + ", " + name : name;
+    if (next.length <= 1200) glossary = next;
+  }
+  const catalogGlossary =
+    glossary ||
+    "Amnesia Haze, Haze, Lemon Haze, Super Silver Haze, Purple Haze, OG Kush, Critical, White Widow, Gelato";
+  const initial_prompt = {
+    it:
+      "SNOOP. Soci, nome, cognome, data di nascita, città, telefono, prodotti, categoria, inventario, cassa. Nomi dei prodotti: " +
+      catalogGlossary +
+      ". Trascrivi i nomi propri letteralmente.",
+    es:
+      "SNOOP. Socios, nombre, apellidos, fecha de nacimiento, ciudad, teléfono, productos, categoría, inventario, caja. Nombres de productos: " +
+      catalogGlossary +
+      ". Transcribe los nombres propios literalmente.",
+    en:
+      "SNOOP. Members, first name, surname, birth date, city, phone, products, category, inventory, till. Product names: " +
+      catalogGlossary +
+      ". Transcribe proper names literally.",
+  }[language];
   try {
     result = (await Promise.race([
       binding.run(FREE_AUDIO_MODEL, {
@@ -193,12 +213,7 @@ export async function transcribeWorkersAudio(
         task: "transcribe",
         vad_filter: true,
         condition_on_previous_text: false,
-        initial_prompt:
-          language === "it"
-            ? "SNOOP. Soci, nome, cognome, data di nascita, città, telefono, prodotti, categoria, inventario, cassa. Nomi dei prodotti: Amnesia Haze, Haze, Lemon Haze, Super Silver Haze, Purple Haze, OG Kush, Critical, White Widow, Gelato. Trascrivi i nomi propri letteralmente." +
-              catalogGlossary
-            : "SNOOP. Socios, nombre, apellidos, fecha de nacimiento, ciudad, teléfono, productos, categoría, inventario, caja. Nombres de productos: Amnesia Haze, Haze, Lemon Haze, Super Silver Haze, Purple Haze, OG Kush, Critical, White Widow, Gelato. Transcribe los nombres propios literalmente." +
-              catalogGlossary,
+        initial_prompt,
       }),
       new Promise<never>((_, reject) => {
         timer = setTimeout(() => reject(new Error("Workers AI transcription timeout")), 25000);

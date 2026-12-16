@@ -7,11 +7,14 @@ import { transcribeAudio } from "@/lib/voice-agent.functions";
 import { productFormVoice, contextualProductDictation } from "@/lib/product-form-voice";
 import { checkoutDecimal, checkoutReceipt } from "@/lib/order-checkout";
 import { confirmedStock, stockAfterMovement, validStockQuantity } from "@/lib/stock-quantity";
-import { voiceStockCandidates } from "@/lib/voice/stock-candidates";
+import { getLocalCatalogAliases } from "@/lib/voice/catalog-aliases";
+import { matchCatalog } from "@/lib/voice/catalog-match";
+import { notifyCatalogChange } from "@/lib/voice/catalog-refresh";
+import { catalogSearchRows, voiceStockCandidates } from "@/lib/voice/stock-candidates";
 import { parseVoiceStockMovement } from "@/lib/voice/stock-command";
 import { createFileRoute, useRouterState } from "@tanstack/react-router";
 import { SnoopLayout } from "@/components/SnoopLayout";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
 import {
@@ -208,6 +211,7 @@ function ProductosPage() {
   const [loadedScope, setLoadedScope] = useState("");
   const [catalogError, setCatalogError] = useState("");
   const catalogRequest = useRef(0);
+  const lastCatalogNames = useRef<{ scope: string; names: string } | null>(null);
   // The Stock shortcut opens location balances directly, including on reload.
   const hash = useRouterState({ select: (state) => state.location.hash });
   const initialTab = hash === "almacen" ? "almacen" : "stock";
@@ -228,6 +232,7 @@ function ProductosPage() {
   const parseCmd = useServerFn(parseProductCommand);
 
   function cleanProductNameFromCommand(text: string) {
+    // Preserve the numeric part of a name, e.g. "Gelato 41".
     return text
       .replace(/\bsnoop\b/gi, "")
       .replace(/\b(portami|lleva(?:me)?|apr[eimi]*|abrir|abre|vai|ve|ir|a)\b/gi, "")
@@ -235,8 +240,7 @@ function ProductosPage() {
       .replace(/\b(prod(?:u[cç]?t[oa]|ott[oi])|produvto|productos?)\b/gi, "")
       .replace(/\b(en|nel|nella|nello|categoria|categor[ií]a)\b.*$/i, "")
       .replace(/\b(stock|compra|venta|precio|prezzo|indica|sativa|h[ií]brida|hibrida)\b.*$/i, "")
-      .replace(/\d+([.,]\d+)?/g, "")
-      .replace(/[.,;:!?]+/g, " ")
+      .replace(/[.,](?!\d)|[;:!?]+/g, " ")
       .replace(/\s+/g, " ")
       .trim();
   }
@@ -288,8 +292,11 @@ function ProductosPage() {
       const catM = low.match(/\ben\s+(?:categor[ií]a\s+)?([a-zá-úñ]+)/i);
       if (catM) {
         const guess = norm(catM[1]);
-        const found = cats.find((c) => norm(c.name).includes(guess));
-        if (found) category_id = found.id;
+        const category = matchCatalog(
+          guess,
+          cats.filter((c) => !c.archived),
+        );
+        if (category.product) category_id = category.product.id;
       }
       const name = cleanProductNameFromCommand(t);
       return {
@@ -441,6 +448,15 @@ function ProductosPage() {
     try {
       const result = await loadAdministrativeCatalog(supabase, access.clubId);
       if (request !== catalogRequest.current) return;
+      // Re-read speech hints only after an authoritative name/visibility change.
+      const names = JSON.stringify([
+        result.categories.map(({ id, name, archived }) => [id, name, archived]),
+        result.products.map(({ id, name, active, category_id }) => [id, name, active, category_id]),
+      ]);
+      const previous = lastCatalogNames.current;
+      lastCatalogNames.current = { scope: catalogScope, names };
+      if (previous?.scope === catalogScope && previous.names !== names)
+        notifyCatalogChange(access.clubId);
       setCats(result.categories);
       setProds(result.products);
       setLoadedScope(catalogScope);
@@ -699,6 +715,11 @@ function Stock({
   const dict = useDictation((t) => applyVoice(t));
 
   const q = norm(search);
+  const pronunciationHints = useCallback(() => {
+    return permitted && access.role === "admin" && user?.id && clubId
+      ? getLocalCatalogAliases(user.id, clubId)
+      : [];
+  }, [permitted, access.role, user?.id, clubId]);
 
   function norm(s: string) {
     return s
@@ -739,7 +760,9 @@ function Stock({
       });
       // Never pick the first fuzzy match for a stock-changing operation.
       // Exact unique matches are safe; ambiguous names require human selection.
-      const candidates = target ? voiceStockCandidates(prods, target, norm) : visible;
+      const candidates = target
+        ? voiceStockCandidates(prods, target, norm, pronunciationHints())
+        : visible;
       const prod = candidates.length === 1 ? candidates[0] : null;
       if (!prod) {
         const delta = adjSign * adjQty;
@@ -776,10 +799,12 @@ function Stock({
         "",
       )
       .trim();
-    const match = cats.find((c) => {
-      const n = norm(c.name);
-      return n === cleaned || n.includes(cleaned) || cleaned.includes(n);
-    });
+    const category = matchCatalog(cleaned, cats);
+    if (category.status === "ambiguous") {
+      toast.info("Varias categorías coinciden. Elige la correcta.");
+      return;
+    }
+    const match = category.product;
     if (match) {
       setFilter(match.id);
       setSearch("");
@@ -823,15 +848,14 @@ function Stock({
 
   const grouped = useMemo(() => {
     const map = new Map<string, Product[]>();
-    for (const p of prods) {
-      if (filter !== "all" && p.category_id !== filter) continue;
-      if (q && !norm(p.name).includes(q)) continue;
+    const filtered = filter === "all" ? prods : prods.filter((p) => p.category_id === filter);
+    for (const p of catalogSearchRows(filtered, q, norm, q ? pronunciationHints() : [])) {
       const arr = map.get(p.category_id) ?? [];
       arr.push(p);
       map.set(p.category_id, arr);
     }
     return map;
-  }, [prods, filter, q]);
+  }, [prods, filter, q, pronunciationHints]);
 
   // The actual stock list owns the filter and confirmation panel. A parsed
   // delta must not be reinterpreted as a second free-text voice command.
@@ -850,14 +874,14 @@ function Stock({
         if (!stockReview.current && stockSearch.current?.value === query)
           stockSearch.current.scrollIntoView({ block: "center", behavior: "instant" });
       });
-      const count = prods.filter((product) => norm(product.name).includes(term)).length;
+      const count = catalogSearchRows(prods, term, norm, pronunciationHints()).length;
       return count === 0 ? "not_found" : count === 1 ? "opened" : "multiple";
     },
     stageStock: (name, change) => {
       if (!permitted || pendingChoice || pendingAdj) return false;
       const delta = Number(change);
       if (!validStockQuantity(Math.abs(delta)) || !delta || Math.abs(delta) > 1_000_000) return false;
-      const candidates = voiceStockCandidates(prods, norm(name), norm);
+      const candidates = voiceStockCandidates(prods, norm(name), norm, pronunciationHints());
       const raw = name + " " + (delta > 0 ? "+" : "") + change.replace(/^\+/, "");
       if (candidates.length > 1) {
         setFilter("all");
