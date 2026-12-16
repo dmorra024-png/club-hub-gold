@@ -43,3 +43,10 @@ export function normalizedPilotNames(rows: unknown, max = 35): string[] {
   }
   return result;
 }
+
+/** One explicit HTTPS origin. A malformed override fails closed, never falling
+ * back to any host. Existing phone-test builds keep their original isolation. */
+export function gervisOriginAllowed(url: URL, enabled: string, origin: string) {
+  const expected = origin || "https://gervis-snoop-snoop-pilot.dmorra024.workers.dev";
+  return enabled === "true" && url.protocol === "https:" && url.origin === expected;
+}

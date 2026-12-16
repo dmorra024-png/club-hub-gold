@@ -101,7 +101,7 @@ export async function voiceRecordsRead(
         signal: AbortSignal.timeout(5000),
       },
     );
-    if (!response.ok) throw Error("VOICE_READ_UNAVAILABLE");
+    if (!response.ok) throw Error(response.status === 403 ? "VOICE_READ_FORBIDDEN" : "VOICE_READ_UNAVAILABLE");
     const data = z
       .object({
         topups: z
@@ -189,7 +189,7 @@ export async function voiceRecordsRead(
       signal: AbortSignal.timeout(5000),
     },
   );
-  if (!response.ok) throw Error("VOICE_READ_UNAVAILABLE");
+  if (!response.ok) throw Error(response.status === 403 ? "VOICE_READ_FORBIDDEN" : "VOICE_READ_UNAVAILABLE");
   const row = z.object({ id: z.string().uuid() }).passthrough();
   let rows = z.array(row).max(7).parse(await response.json());
   if (query.kind === "members" && rows.length === 0) {
@@ -209,7 +209,7 @@ export async function voiceRecordsRead(
           signal: AbortSignal.timeout(5000),
         },
       );
-      if (!retry.ok) throw Error("VOICE_READ_UNAVAILABLE");
+      if (!retry.ok) throw Error(retry.status === 403 ? "VOICE_READ_FORBIDDEN" : "VOICE_READ_UNAVAILABLE");
       rows = z.array(row).max(7).parse(await retry.json());
       // The result is only a list of possible identities for human selection.
       // No automatic member update, checkout or registration may use this match.

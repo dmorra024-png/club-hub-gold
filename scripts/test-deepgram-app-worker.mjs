@@ -46,6 +46,7 @@ const sqlActor = async (sql, args = []) =>
 const bindings = {
   SNOOP_VOICE_EXECUTION_PILOT_ENABLED: executionMode ? "true" : "false",
   GERVIS_SNOOP_EXPERIMENTAL: gervisMode ? "true" : "false",
+  SNOOP_GERVIS_ORIGIN: "https://gervis-test.invalid",
   DEEPGRAM_API_KEY: "test-provider-only",
   SNOOP_DEEPGRAM_PILOT_ENABLED: "true",
   SNOOP_DEEPGRAM_PILOT_USER_ID: uid,
@@ -79,6 +80,10 @@ const fake = `let providerCalls=0,authCalls=0,forbiddenCalls=0,tools=0,closeAtte
     if(token!=='Bearer synthetic.authorized.token'||u.searchParams.get('club_id')!=='eq.${club}'||u.searchParams.get('limit')!=='7')throw Error('Registry read scope');
     return Response.json([{id:'00000000-0000-4000-8000-000000000201',name:'Synthetic category',archived:false}]);
   }
+  if(${gervisMode}&&req.method==='HEAD'&&u.pathname==='/rest/v1/members'){
+    if(token!=='Bearer synthetic.authorized.token'||u.searchParams.get('club_id')!=='eq.${club}'||req.headers.get('prefer')!=='count=exact'||u.searchParams.getAll('created_at').length!==2)throw Error('Missing activity scope');
+    return new Response(null,{headers:{'content-range':'0-13/14'}});
+  }
   authCalls++;tables.push(u.pathname);if(token.includes('revoked'))return new Response('denied',{status:401});
   if(u.pathname==='/auth/v1/user')return Response.json({id:token.includes('otheruser')?'00000000-0000-4000-8000-000000000002':'${uid}'});
   if(u.pathname==='/rest/v1/rpc/snoop_access_context')return Response.json({role:token.includes('staff')?'collaborator':'admin',status:'active',clubId:token.includes('otherclub')?'other-club':'${club}',permissions:['manage_members','manage_products','use_cash','view_reports']});
@@ -110,6 +115,10 @@ const fake = `let providerCalls=0,authCalls=0,forbiddenCalls=0,tools=0,closeAtte
     p[1].send(JSON.stringify({type:'SettingsApplied'}));
    }
    if(m.type==='FunctionCallResponse'){const r=JSON.parse(m.content);
+    if(${gervisMode}&&m.id==='activity-summary'){
+      if(!r.ok||r.status!=='read'||r.persisted!==false||r.summary.metric!=='new_members'||r.summary.count!==14||r.summary.scope!=='club'||r.summary.from!==r.summary.to)throw Error('Bad activity count');
+      tools++;p[1].send(JSON.stringify({type:'AgentStartedSpeaking'}));p[1].send(new ArrayBuffer(2400));p[1].send(JSON.stringify({type:'AgentAudioDone'}));return;
+    }
     if(${gervisMode}&&m.id==='literal-conflict'){if(r.ok!==false||r.error_kind!=='format'||!r.fields.some(x=>x.field==='member.email'&&x.code==='literal_transcript_mismatch'))throw Error('Invented punctuation was accepted');tools++;p[1].send(JSON.stringify({type:'AgentStartedSpeaking'}));p[1].send(new ArrayBuffer(2400));p[1].send(JSON.stringify({type:'AgentAudioDone'}));return;}
     if(${gervisMode}&&['period-invalid','opener-invalid'].includes(m.id)){if(r.ok!==false||r.error_kind!=='format'||r.persisted!==false||!r.fields.length)throw Error('Read format feedback missing');tools++;p[1].send(JSON.stringify({type:'AgentStartedSpeaking'}));p[1].send(new ArrayBuffer(2400));p[1].send(JSON.stringify({type:'AgentAudioDone'}));return;}
     if(${gervisMode}&&m.name==='snoop_cash_openers_today'){if(!r.ok||r.day!=='2026-10-25'||r.scope!=='club'||r.opened.length!==1||r.opened[0].operator!=='Synthetic operator'||r.opened[0].at!=='2026-10-25T09:00:00.000Z'||r.persisted!==false)throw Error('Historical opener not verified');tools++;p[1].send(JSON.stringify({type:'AgentStartedSpeaking'}));p[1].send(new ArrayBuffer(2400));p[1].send(JSON.stringify({type:'AgentAudioDone'}));return;}
@@ -127,7 +136,7 @@ const fake = `let providerCalls=0,authCalls=0,forbiddenCalls=0,tools=0,closeAtte
 if(m.name==='snoop_cash_day')cashResponses.push({ok:r.ok,code:r.code,status:r.status,summary:r.summary});if(r.ok!==true||r.persisted!==false)throw Error('Unsafe tool result');if(m.name==='snoop_cash_day'){if(r.status!=='read'||r.summary.day!=='2026-10-25'||(${gervisMode} ? r.summary.euros!=='0.00' : r.summary.cents!==0)||r.summary.scope!=='club')throw Error('Cash day mismatch');}else if(m.name==='snoop_cash_period'){if(r.from!=='2026-10-24'||r.to!=='2026-10-25'||r.cents!==0||r.measurement!=='recorded_receipts')throw Error('Period result mismatch');}else if(m.name==='snoop_genetics_information'){if(!r.verified||!r.sources.includes('https://www.wikidata.org/wiki/Q123'))throw Error('Botanical source missing');}else if(r.requiresConfirmation!==true&&!(m.name==='snoop_propose'&&count===1&&${gervisMode}))throw Error('Missing manual confirmation');tools++;p[1].send(JSON.stringify({type:'AgentStartedSpeaking'}));p[1].send(new ArrayBuffer(2400));p[1].send(JSON.stringify({type:'AgentAudioDone'}));}
   }else{
    if(e.data.byteLength!==4800)throw Error('Not binary PCM');count++;
-   if(${gervisMode}&&new Uint8Array(e.data)[0]>=21&&new Uint8Array(e.data)[0]<=30){
+   if(${gervisMode}&&new Uint8Array(e.data)[0]>=21&&new Uint8Array(e.data)[0]<=31){
     const c=new Uint8Array(e.data)[0];
     const cases={
      21:['dni-format','snoop_draft_member',{dni_number:'12 345 678-z'},'El DNI es doce tres cuatro cinco seis siete ocho zeta'],
@@ -139,7 +148,8 @@ if(m.name==='snoop_cash_day')cashResponses.push({ok:r.ok,code:r.code,status:r.st
      27:['period-relative','snoop_cash_period',{last_days:7},'¿Cómo nos ha ido estos últimos siete días?'],
      28:['period-invalid','snoop_cash_period',{last_days:'7'},'Consulta los últimos siete días'],
      29:['opener-invalid','snoop_cash_openers_today',{day:'2026-02-30'},'Consulta la apertura de ese día'],
-     30:['period-repaired','snoop_cash_period',{last_days:7},'Sí, siete días']
+     30:['period-repaired','snoop_cash_period',{last_days:7},'Sí, siete días'],
+     31:['activity-summary','snoop_activity_summary',{metric:'new_members',last_days:1},'Quanti soci abbiamo registrato oggi?']
     };
     const [id,name,args,utterance]=cases[c];
     p[1].send(JSON.stringify({type:'UserStartedSpeaking'}));
@@ -252,7 +262,7 @@ const mf = new Miniflare(
   }),
 );
 const base = gervisMode
-  ? "https://gervis-snoop-snoop-pilot.dmorra024.workers.dev"
+  ? "https://gervis-test.invalid"
   : "https://snoop-pilot.dmorra024.workers.dev";
 async function socket(token, wrongConfig = false, autoAck = true) {
   const r = await mf.dispatchFetch(base + "/api/snoop-deepgram/socket", {
@@ -426,6 +436,11 @@ try {
     assert.equal(s.events.filter(e=>e.type==="AppProposal").length,beforeReads,"Historical/day/period reads cannot navigate the UI");
     assert(s.events.some(e=>e.type==="AppCashPeriodResult"&&e.summary.cents===0));
     assert.equal((await stats()).tools,31);
+    await extra(31);
+    assert.equal(s.events.find(e=>e.type==="AppActivityResult").summary.count,14);
+    assert.equal(s.events.filter(e=>e.type==="AppProposal").length,beforeReads);
+    assert.equal(s.events.filter(e=>e.type==="AppReadFailure"&&e.reason==="format").length,2);
+    assert.equal((await stats()).tools,32);
     assert(!s.events.some(e=>e.type==="AppClosed"));
     s.ws.send("STOP");
     await until(() => s.events.some(e => e.code === "STOPPED"));
@@ -438,7 +453,7 @@ try {
     assert.equal(metrics.providerCalls, 1);
     assert.equal(metrics.forbiddenCalls, 0);
     assert.equal(metrics.executionWrites, 0);
-    console.log("PASS isolated Workerd gateway: Gervis member form, 31 synthetic audio turns, argument repair, literal rejection/retry and historical reports without navigation or writes");
+    console.log("PASS isolated Workerd gateway: Gervis member form, 32 synthetic audio turns, argument repair, literal rejection/retry and historical reports without navigation or writes");
   } else {
   const cashAudio = new Uint8Array(4800);
   cashAudio[0] = 1;

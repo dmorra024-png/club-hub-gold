@@ -15,6 +15,7 @@ import { voiceDestinationNames } from "./destinations.ts";
 import { actionDefinitions } from "./action-protocol.ts";
 import { madridToday } from "../member-administration.ts";
 import { gervisBrainPrompt } from "../gervis-snoop/brain.ts";
+import { activityTool } from "../gervis-snoop/activity-summary.server.ts";
 import { gervisActionTools } from "../gervis-snoop/action-contract.ts";
 export function authorizeProposal(
   value: unknown,
@@ -557,7 +558,7 @@ export function agentSettings(
             },
             defer_until_eot: true,
           },
-          ...(gervisMode ? gervisActionTools(walletEnabled) : [{
+          ...(gervisMode ? [...gervisActionTools(walletEnabled), activityTool] : [{
             name: "snoop_propose",
             description: "Open an authorized application screen or prepare a form. Await the actual application result; this tool never saves automatically.",
             parameters: proposalSchema,

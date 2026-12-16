@@ -105,7 +105,8 @@ export async function voiceInspect(
       .eq("club_id", a.clubId)
       .eq("id", args.id)
       .maybeSingle();
-    if (error || !row || (a.role !== "admin" && row.user_id !== options.actor))
+    if (error) throw Error(error.code === "42501" ? "VOICE_READ_FORBIDDEN" : "VOICE_READ_UNAVAILABLE");
+    if (!row || (a.role !== "admin" && row.user_id !== options.actor))
       throw Error("VOICE_READ_FORBIDDEN");
     const day = madridToday(new Date(row.opened_at));
     const report = await loadCash(client, { userId: options.actor, clubId: a.clubId }, day);
@@ -132,7 +133,8 @@ export async function voiceInspect(
       .eq("club_id", a.clubId)
       .eq("id", args.id)
       .maybeSingle();
-    if (memberError || !member) throw Error("VOICE_READ_FORBIDDEN");
+    if (memberError) throw Error(memberError.code === "42501" ? "VOICE_READ_FORBIDDEN" : "VOICE_READ_UNAVAILABLE");
+    if (!member) throw Error("VOICE_READ_FORBIDDEN");
     const { data, error } = await client.rpc("socio_wallet_staff_member_state", {
       p_member_id: args.id,
     });
@@ -158,7 +160,8 @@ export async function voiceInspect(
     .eq("club_id", a.clubId)
     .eq("id", args.id)
     .maybeSingle();
-  if (productError || !product) throw Error("VOICE_READ_FORBIDDEN");
+  if (productError) throw Error(productError.code === "42501" ? "VOICE_READ_FORBIDDEN" : "VOICE_READ_UNAVAILABLE");
+  if (!product) throw Error("VOICE_READ_FORBIDDEN");
   if (args.kind === "stock_locations") {
     const { data, error } = await client
       .from("snoop_stock_locations")

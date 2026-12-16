@@ -1,3 +1,4 @@
+import { voiceActivitySummary } from "./gervis-snoop/activity-summary.server.ts";
 import { voiceInspect } from "./voice/inspect.server.ts";
 import { voiceMemberRequirements } from "./voice/member-requirements.server.ts";
 import { voiceRecordsRead, RecordsQuery } from "./voice/records-read.server.ts";
@@ -41,7 +42,7 @@ import {
 } from "./voice/checkpoint.server.ts";
 import { ActionReceipt, actionOutcome, acknowledgedMemory } from "./voice/action-protocol.ts";
 import { parseAccountAccess, type AccountAccess } from "./access-context.ts";
-import { deepgramPilotAllowed, normalizedPilotNames } from "./deepgram-pilot-policy.ts";
+import { deepgramPilotAllowed, gervisOriginAllowed, normalizedPilotNames } from "./deepgram-pilot-policy.ts";
 import { agentSettings, authorizeProposal } from "./voice/agent-settings.server.ts";
 import type { CatalogVocabulary } from "./voice/catalog-vocabulary.ts";
 import { voiceCatalogSearch, VoiceCatalogQuery } from "./voice/catalog-read.server.ts";
@@ -247,10 +248,11 @@ export async function deepgramAppSocket(
     }
   >();
   const executionEnabled = setting(env, "SNOOP_VOICE_EXECUTION_PILOT_ENABLED") === "true";
-  // Only the specific uploaded phone-test Version URL may run the new brain.
-  // Even an accidental later deployment on the Pilot hostname cannot enable it.
-  const gervisMode = setting(env, "GERVIS_SNOOP_EXPERIMENTAL") === "true" &&
-    url.hostname === "gervis-snoop-snoop-pilot.dmorra024.workers.dev";
+  const gervisMode = gervisOriginAllowed(
+    url,
+    setting(env, "GERVIS_SNOOP_EXPERIMENTAL"),
+    setting(env, "SNOOP_GERVIS_ORIGIN"),
+  );
   const walletEnabled = setting(env, "SNOOP_WALLET_OPERATIONS_ENABLED") === "true";
   const execute = async (
     request: Parameters<typeof voiceCommandOperation>[1] & { value?: boolean },
@@ -350,6 +352,13 @@ export async function deepgramAppSocket(
     try {
       server.send(JSON.stringify(body));
     } catch {}
+  };
+  const readFailure = (error: unknown, fallback: string) => {
+    const failure = gervisReadFailure(error, fallback);
+    // Send only a bounded status to the app. Neither the model nor the
+    // browser receives untrusted backend text, query strings or identifiers.
+    send({ type: "AppReadFailure", reason: failure.reason ?? "unavailable" });
+    return gervisToolFeedback(failure);
   };
   const close = (reason: string) => {
     if (ended) return;
@@ -539,7 +548,9 @@ export async function deepgramAppSocket(
                       access: checked.access,
                     });
                     content = { ok: true, status: "read", persisted: false, ...requirements };
-                  } catch {}
+                  } catch (error) {
+                    if (gervisMode) content = readFailure(error, "VOICE_READ_UNAVAILABLE");
+                  }
                   upstream?.send(
                     JSON.stringify({
                       type: "FunctionCallResponse",
@@ -610,13 +621,13 @@ export async function deepgramAppSocket(
                         }),
                       }),
                     );
-                  } catch {
+                  } catch (error) {
                     upstream?.send(
                       JSON.stringify({
                         type: "FunctionCallResponse",
                         id: f.id,
                         name: f.name,
-                        content: JSON.stringify({
+                        content: JSON.stringify(gervisMode ? readFailure(error, "VOICE_READ_UNAVAILABLE") : {
                           ok: false,
                           status: "unavailable",
                           persisted: false,
@@ -826,13 +837,13 @@ export async function deepgramAppSocket(
                         }),
                       }),
                     );
-                  } catch {
+                  } catch (error) {
                     upstream?.send(
                       JSON.stringify({
                         type: "FunctionCallResponse",
                         id: f.id,
                         name: f.name,
-                        content: JSON.stringify({ ok: false, status: "unavailable" }),
+                        content: JSON.stringify(gervisMode ? readFailure(error, "VOICE_READ_UNAVAILABLE") : { ok: false, status: "unavailable" }),
                       }),
                     );
                   }
@@ -872,7 +883,7 @@ export async function deepgramAppSocket(
                         type: "FunctionCallResponse",
                         id: f.id,
                         name: f.name,
-                        content: JSON.stringify(gervisMode ? gervisToolFeedback(gervisReadFailure(error, "CASH_UNAVAILABLE")) : { ok: false, status: "unavailable", persisted: false }),
+                        content: JSON.stringify(gervisMode ? readFailure(error, "CASH_UNAVAILABLE") : { ok: false, status: "unavailable", persisted: false }),
                       }),
                     );
                   }
@@ -1024,7 +1035,7 @@ export async function deepgramAppSocket(
                     "snoop_catalog_search",
                     "snoop_cash_period",
                     "snoop_genetics_information",
-                  ].includes(f.name) || (gervisMode && ["snoop_cash_day","snoop_cash_today"].includes(f.name))
+                  ].includes(f.name) || (gervisMode && ["snoop_cash_day","snoop_cash_today","snoop_activity_summary"].includes(f.name))
                 ) {
                   const id = f.id;
                   if (typeof id !== "string" || !id.length || id.length > 120) {
@@ -1051,6 +1062,7 @@ export async function deepgramAppSocket(
                     const unavailable =
                       ["snoop_cash_period","snoop_cash_day","snoop_cash_today"].includes(f.name)
                         ? "CASH_UNAVAILABLE"
+                        : f.name === "snoop_activity_summary" ? "ACTIVITY_UNAVAILABLE"
                         : f.name === "snoop_genetics_information"
                           ? "GENETICS_SOURCES_UNAVAILABLE"
                           : "CATALOG_UNAVAILABLE";
@@ -1071,7 +1083,18 @@ export async function deepgramAppSocket(
                         current.access.clubId !== verified.access.clubId
                       )
                         throw Error("AUTH_FORBIDDEN");
-                      if (f.name === "snoop_catalog_search") {
+                      if (gervisMode && f.name === "snoop_activity_summary") {
+                        const summary = await voiceActivitySummary({
+                          url: setting(env, "SUPABASE_URL"),
+                          key: setting(env, "SUPABASE_PUBLISHABLE_KEY"),
+                          jwt: verifiedToken,
+                          actor: current.user,
+                          access: current.access,
+                        }, args);
+                        if (ended) return;
+                        outcome = { ok: true, status: "read", persisted: false, summary };
+                        send({ type: "AppActivityResult", summary });
+                      } else if (f.name === "snoop_catalog_search") {
                         const query = VoiceCatalogQuery.parse(args);
                         const result = await voiceCatalogSearch(
                           setting(env, "SUPABASE_URL"),
@@ -1091,7 +1114,7 @@ export async function deepgramAppSocket(
                         };
                         outcome = { ok: true, ...result };
                       } else if (gervisMode && ["snoop_cash_day","snoop_cash_today"].includes(f.name)) {
-                        if (!current.access.permissions.includes("view_reports") || !current.access.clubId) throw Error("AUTH_FORBIDDEN");
+                        if (!current.access.permissions.includes("view_reports") || !current.access.permissions.includes("use_cash") || !current.access.clubId) throw Error("AUTH_FORBIDDEN");
                         const day = f.name === "snoop_cash_day" ? VoiceCashDay.parse(args).day : (z.object({}).strict().parse(args), undefined);
                         const summary = day ? await voiceCashDay(setting(env,"SUPABASE_URL"),setting(env,"SUPABASE_PUBLISHABLE_KEY"),verifiedToken,current.user,current.access.clubId,day) : await voiceCashToday(setting(env,"SUPABASE_URL"),setting(env,"SUPABASE_PUBLISHABLE_KEY"),verifiedToken,current.user,current.access.clubId);
                         if (ended) return;
@@ -1154,7 +1177,7 @@ export async function deepgramAppSocket(
                       const code = error instanceof Error && SAFE_FAILURES.has(error.message)
                         ? error.message : unavailable;
                       outcome = gervisMode
-                        ? gervisToolFeedback(gervisReadFailure(error, code))
+                        ? readFailure(error, code)
                         : { ok: false, persisted: false, code };
                     }
                     if (!ended)
