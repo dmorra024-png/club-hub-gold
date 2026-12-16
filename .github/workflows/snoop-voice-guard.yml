@@ -78,6 +78,8 @@ jobs:
           npm run build:worker
           npm run worker:dry-run
           npm run test:security:bundle
+          cmp public/translator-language.js .output/public/translator-language.js
+          cmp public/translator-engine.worker.js .output/public/translator-engine.worker.js
           grep -q 'recognizeClip' .output/public/translator-language.js
           grep -q 'recognizeClip' .output/public/translator-engine.worker.js
           grep -q 'acousticLanguage' .output/public/translator-engine.worker.js

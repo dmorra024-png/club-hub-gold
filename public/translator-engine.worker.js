@@ -18,8 +18,13 @@ self.fetch=async (input,init)=>{
  if(!preparing)throw Error("OFFLINE_MODEL_MISSING");
  const response=await nativeFetch(key,{credentials:"omit",referrerPolicy:"no-referrer",redirect:"follow"});
  if(response.ok){
-   try{await cache.put(key,response.clone());}
+   // Store the stream once. A clone would buffer all weights for the unread
+   // branch until cache.put resolves, including on small mobile devices.
+   try{await cache.put(key,response);}
    catch(error){if(error?.name==="QuotaExceededError")throw Error("MODEL_STORAGE_FULL");throw error;}
+   const persisted=await cache.match(key);
+   if(!persisted)throw Error("OFFLINE_MODEL_MISSING");
+   return persisted;
  }
  return response;
 };
@@ -27,10 +32,13 @@ const pair=(a,b)=>a+"-"+b;
 const directions=(a,b)=>a==="en"||b==="en"?[pair(a,b),pair(b,a)]:[pair(a,"en"),pair("en",b),pair(b,"en"),pair("en",a)];
 const emit=(id,type,extra={})=>self.postMessage({id,type,...extra});
 async function load(id,task,name){
- // Avoid retaining the largest WASM buffer arena between turns on mobile.
- return runtime.pipeline(task,name,{device:"wasm",dtype:"q8",session_options:{enableCpuMemArena:false,enableMemPattern:false},progress_callback:p=>{
-   if(p.status==="progress")emit(id,"progress",{value:name+" · "+Math.round(p.progress||0)+"%"});
- }});
+ // Transformers 3.8.1 reallocates and copies the entire weight buffer per
+ // chunk when progress_callback is supplied and Content-Length is missing.
+ // Keep its native arrayBuffer path and report progress per model instead.
+ if(preparing)emit(id,"progress",{value:task==="translation"?
+   "Preparando traducción · "+name.slice(-5).toUpperCase().replace("-"," → "):
+   "Preparando reconocimiento de voz…"});
+ return runtime.pipeline(task,name,{device:"wasm",dtype:"q8",session_options:{enableCpuMemArena:false,enableMemPattern:false}});
 }
 async function prepare(id,a,b){
  if(!supported.has(a)||!supported.has(b)||a===b)throw Error("LANGUAGE_PAIR");
