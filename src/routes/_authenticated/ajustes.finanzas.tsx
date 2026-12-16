@@ -4,6 +4,7 @@ import { useAuth } from "@/hooks/useAuth";
 import { supabase } from "@/integrations/supabase/client";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ReceiptText, Truck, ChartNoAxesCombined, Plus, AlertTriangle } from "lucide-react";
+import { FinanceWrites } from "@/lib/finance-write";
 import { readReportPages } from "@/lib/report-pages";
 import { useVoiceToolPort } from "@/hooks/useVoiceToolPort";
 import { FinanceReadCoordinator, currentFinanceState, financeScope, type FinanceLoadState } from "@/lib/finance-load-state";
@@ -35,6 +36,8 @@ function Finanzas(){
  const [snapshot,setSnapshot]=useState<FinanceLoadState<FinanceData>|null>(null);
  const reads=useRef(new FinanceReadCoordinator<FinanceData>());
  const scope=financeScope(user?.id,access.clubId,isAdmin);
+ const writes=useMemo(()=>new FinanceWrites(),[scope]);
+ const sending=useRef(false);
  const scopeRef=useRef(scope);
  scopeRef.current=scope;
  const current=currentFinanceState(snapshot,scope);
@@ -91,12 +94,13 @@ function Finanzas(){
   else reads.current.invalidate();
   return ()=>reads.current.invalidate();
  },[scope]);
- async function submit(write:()=>Promise<void>){
-  if(busy||!access.clubId||!isAdmin)return;
+ async function submit(write:(club:string,actor:string)=>Promise<void>){
+  if(sending.current||!access.clubId||!user?.id||!isAdmin||!scope||scopeRef.current!==scope)return;
+  sending.current=true;
   setBusy(true);setError("");setNotice("");
-  try{await write();await reload();if(scopeRef.current===scope)setNotice("Registro guardado correctamente.");}
+  try{await write(access.clubId,user.id);await reload();if(scopeRef.current===scope)setNotice("Registro guardado correctamente.");}
   catch(e){if(scopeRef.current===scope)setError(e instanceof Error?e.message:"No se pudo guardar");}
-  finally{setBusy(false);}
+  finally{sending.current=false;setBusy(false);}
  }
  const committed=useMemo(()=>expenses.filter(e=>!e.cancelled_at&&e.payment_method!=="pendiente"),[expenses]);
  const totalPaid=committed.reduce((n,e)=>n+e.amount_cents,0);
@@ -122,9 +126,9 @@ function Finanzas(){
    {error&&<p role="alert" className="rounded-xl border border-destructive p-3 text-sm text-destructive">{error}</p>}
    {notice&&<p role="status" className="rounded-xl border border-neon/30 p-3 text-sm">{notice}</p>}
    {tab==="proveedores"&&<section className="space-y-4">
-    <form className="rounded-2xl border border-neon/25 bg-card/40 p-4 space-y-3" onSubmit={e=>{e.preventDefault();void submit(async()=>{
-     const {error}=await db.from("snoop_suppliers").insert({club_id:access.clubId,created_by:user?.id,name:supplierName.trim(),contact:supplierContact.trim(),notes:supplierNotes.trim()});
-     if(error)throw Error("No se pudo guardar el proveedor");setSupplierName("");setSupplierContact("");setSupplierNotes("");
+    <form className="rounded-2xl border border-neon/25 bg-card/40 p-4 space-y-3" onSubmit={e=>{e.preventDefault();void submit(async(club,actor)=>{
+     await writes.create(db,"snoop_suppliers",club,actor,{name:supplierName.trim(),contact:supplierContact.trim(),notes:supplierNotes.trim()});
+     if(scopeRef.current===scope){setSupplierName("");setSupplierContact("");setSupplierNotes("");}
     });}}>
      <h2 className="font-display text-lg">Nuevo proveedor</h2>
      <input className={input} placeholder="Nombre del proveedor" aria-label="Nombre del proveedor" required minLength={2} maxLength={160} value={supplierName} onChange={e=>setSupplierName(e.target.value)}/>
@@ -136,10 +140,10 @@ function Finanzas(){
     {loadingRows?<p>Cargando…</p>:loadError?null:suppliers.length===0?<p className="text-muted-foreground">No hay proveedores.</p>:suppliers.map(s=><div key={s.id} className="rounded-xl border border-neon/20 bg-card/40 p-3"><b>{s.name}</b><p className="text-sm text-muted-foreground">{s.contact}</p>{s.notes&&<p className="text-xs">{s.notes}</p>}</div>)}
    </section>}
    {tab==="gastos"&&<section className="space-y-4">
-    <form className="rounded-2xl border border-neon/25 bg-card/40 p-4 space-y-3" onSubmit={e=>{e.preventDefault();void submit(async()=>{
+    <form className="rounded-2xl border border-neon/25 bg-card/40 p-4 space-y-3" onSubmit={e=>{e.preventDefault();void submit(async(club,actor)=>{
       const cents=parseCents(amount);
-      const {error}=await db.from("snoop_expenses").insert({club_id:access.clubId,created_by:user?.id,request_id:crypto.randomUUID(),supplier_id:supplierId||null,category,description:description.trim(),amount_cents:cents,payment_method:method});
-      if(error)throw Error("No se pudo registrar el gasto");setDescription("");setAmount("");
+      await writes.create(db,"snoop_expenses",club,actor,{supplier_id:supplierId||null,category,description:description.trim(),amount_cents:cents,payment_method:method});
+      if(scopeRef.current===scope){setDescription("");setAmount("");}
     });}}>
      <h2 className="font-display text-lg">Registrar gasto</h2>
      <select className={input} aria-label="Categoría" value={category} onChange={e=>setCategory(e.target.value)}>{categories.map(([v,l])=><option value={v} key={v}>{l}</option>)}</select>
@@ -151,14 +155,14 @@ function Finanzas(){
     </form>
     <h2 className="font-display text-lg">Historial de gastos</h2>
     {loadingRows?<p>Cargando…</p>:loadError?null:expenses.length===0?<p className="text-muted-foreground">Sin gastos registrados.</p>:expenses.map(e=><div key={e.id} className="flex items-center justify-between gap-2 rounded-xl border border-neon/20 bg-card/40 p-3">
-     <div><b>{e.description}</b><p className="text-xs text-muted-foreground">{e.category} · {name(e.supplier_id)} · {e.occurred_on} · {e.payment_method}{e.cancelled_at?" · ANULADO":""}</p>{!e.cancelled_at&&<button type="button" disabled={busy} className="mt-1 text-xs underline text-muted-foreground" onClick={()=>{const reason=window.prompt("Motivo de anulación (5-500 caracteres)");if(!reason||reason.trim().length<5||reason.length>500)return; if(!window.confirm("¿Anular este gasto? Se conservará el historial."))return;void submit(async()=>{const {error}=await db.rpc("snoop_cancel_expense",{p_id:e.id,p_reason:reason.trim()});if(error)throw Error("No se pudo anular el gasto");});}}>Anular con motivo</button>}</div><b className="whitespace-nowrap">{euros(e.amount_cents)}</b>
+     <div><b>{e.description}</b><p className="text-xs text-muted-foreground">{e.category} · {name(e.supplier_id)} · {e.occurred_on} · {e.payment_method}{e.cancelled_at?" · ANULADO":""}</p>{!e.cancelled_at&&<button type="button" disabled={busy} className="mt-1 text-xs underline text-muted-foreground" onClick={()=>{const reason=window.prompt("Motivo de anulación (5-500 caracteres)");if(!reason||reason.trim().length<5||reason.length>500)return; if(!window.confirm("¿Anular este gasto? Se conservará el historial."))return;void submit(async()=>{const {data,error}=await db.rpc("snoop_cancel_expense",{p_id:e.id,p_reason:reason.trim()});if(error||data!==e.id)throw Error("No se pudo confirmar la anulación del gasto. Revisa el historial.");});}}>Anular con motivo</button>}</div><b className="whitespace-nowrap">{euros(e.amount_cents)}</b>
     </div>)}
    </section>}
    {tab==="compras"&&<section className="space-y-4">
-    <form className="rounded-2xl border border-neon/25 bg-card/40 p-4 space-y-3" onSubmit={e=>{e.preventDefault();void submit(async()=>{
+    <form className="rounded-2xl border border-neon/25 bg-card/40 p-4 space-y-3" onSubmit={e=>{e.preventDefault();void submit(async(club,actor)=>{
       const cents=parseCents(purchaseAmount);
-      const {error}=await db.from("snoop_purchases").insert({club_id:access.clubId,created_by:user?.id,request_id:crypto.randomUUID(),supplier_id:purchaseSupplier,reference:purchaseRef.trim(),description:purchaseDescription.trim(),amount_cents:cents,status:"pendiente"});
-      if(error)throw Error("No se pudo registrar la compra");setPurchaseDescription("");setPurchaseAmount("");setPurchaseRef("");
+      await writes.create(db,"snoop_purchases",club,actor,{supplier_id:purchaseSupplier,reference:purchaseRef.trim(),description:purchaseDescription.trim(),amount_cents:cents,status:"pendiente"});
+      if(scopeRef.current===scope){setPurchaseDescription("");setPurchaseAmount("");setPurchaseRef("");}
     });}}>
      <h2 className="font-display text-lg">Registrar compra prevista</h2>
      <select className={input} required aria-label="Proveedor" value={purchaseSupplier} onChange={e=>setPurchaseSupplier(e.target.value)}><option value="">Selecciona un proveedor</option>{suppliers.map(s=><option value={s.id} key={s.id}>{s.name}</option>)}</select>
