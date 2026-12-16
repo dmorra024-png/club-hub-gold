@@ -6,17 +6,17 @@ export function spokenMemberQuery(input: string) {
   // Normalizing a *name* would lose accents in the UI and could change identity.
   let value = input.trim().replace(/^[¿¡\s]+|[?.!\s]+$/g, "");
   const commandPatterns = [
-    /^(?:por favor|per favore)\s*,?\s*/iu,
-    /^(?:(?:puedes|potresti|puoi)\s+)?(?:(?:quiero|necesito|vorrei|voglio)\s+(?:que\s+)?)?(?:abre|abrir|apri|apre|busca|buscar|buscame|cerca|trova|encuentra|encuentrame|encontrar|mostrar|mostra|muestrame|ver|vedere|cercare|trovare)\s+/iu,
+    /^(?:por favor|per favore|please)\s*,?\s*/iu,
+    /^(?:(?:puedes|potresti|puoi|can you|could you|would you)\s+)?(?:(?:quiero|necesito|vorrei|voglio)\s+(?:que\s+)?)?(?:abre|abrir|apri|apre|busca|buscar|buscame|cerca|trova|encuentra|encuentrame|encontrar|mostrar|mostra|muestrame|ver|vedere|cercare|trovare|find|search for|look up|show me|open)\s+/iu,
     /^(?:a|al)\s+/iu,
-    /^(?:(?:la|el|lo|il|una|un)\s+)?(?:(?:ficha|scheda|perfil|profile|datos|dati)\s+)?(?:(?:del|de|della|di|al)\s+)?(?:socio|socia|soci|miembro|member)\s+(?:(?:de\s+nombre|di\s+nome)\s+)?/iu,
-    /^(?:(?:la|el)\s+)?(?:ficha|scheda|perfil|profile)\s+(?:del|de|di)\s+/iu,
+    /^(?:(?:la|el|lo|il|una|un|the)\s+)?(?:(?:ficha|scheda|perfil|profile|datos|dati)\s+)?(?:(?:del|de|della|di|al|of)\s+)?(?:socio|socia|soci|miembro|member)\s+(?:(?:de\s+nombre|di\s+nome|named|called)\s+)?/iu,
+    /^(?:(?:la|el|the)\s+)?(?:ficha|scheda|perfil|profile)\s+(?:del|de|di|of)\s+/iu,
     /^(?:que\s+se\s+llama|che\s+si\s+chiama|llamado|llamada|de\s+nombre|di\s+nome|nombre)\s+/iu,
   ];
   // Convert the grammar to an accent-insensitive matching shadow while
   // removing an equivalent number of original Unicode characters.
   const unaccented = (text: string) => text.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
-  value = value.replace(/^(?:por favor|per favore)\s*,?\s*/iu, "");
+  value = value.replace(/^(?:por favor|per favore|please)\s*,?\s*/iu, "");
   const original = value;
   const command = commandPatterns[1].exec(unaccented(value));
   if (!command) return original;

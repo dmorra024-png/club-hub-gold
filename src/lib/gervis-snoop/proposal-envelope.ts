@@ -1,4 +1,5 @@
 import { ConversationProposal, memberFields, productFields, cashDraftFields } from "../snoop-conversation.ts";
+import { dictatedAmount, dictatedEmail, dictatedIdentifier } from "./dictated-values.ts";
 import { calendarDate } from "../member-administration.ts";
 
 /** One semantic transport adapter for all Gervis drafts. Only unambiguous
@@ -24,7 +25,7 @@ function decimal(value: unknown, money = false, signed = false): unknown {
   let v = String(value).trim().replace(/^−/u,"-");
   if (money) v = v.replace(/\s*(?:€|eur|euros?)$/iu,"").replace(/^€\s*/u,"").trim();
   const pattern = signed ? /^[+-]?\d{1,9}(?:[.,]\d{1,2})?$/ : /^\d{1,9}(?:[.,]\d{1,2})?$/;
-  return pattern.test(v) ? v.replace(",",".") : value;
+  return pattern.test(v) ? v.replace(",",".") : (dictatedAmount(v, money, signed) ?? value);
 }
 function patchFields(value: unknown, kind: string): unknown {
   if (!object(value)) return value;
@@ -40,7 +41,11 @@ function patchFields(value: unknown, kind: string): unknown {
       delete out[key]; continue;
     }
     if (kind === "member" && key === "dni_number" && typeof v === "string")
-      out[key] = v.trim().toUpperCase().replace(/[\s-]/gu,"");
+      out[key] = dictatedIdentifier(v, key).trim().toUpperCase().replace(/[\s-]/gu,"");
+    else if (kind === "member" && key === "phone" && typeof v === "string" && /[a-z]/i.test(v))
+      out[key] = dictatedIdentifier(v, key);
+    else if (kind === "member" && key === "email" && typeof v === "string")
+      out[key] = dictatedEmail(v);
     else if (kind === "member" && key === "birth_date" && typeof v === "string")
       out[key] = calendarDate(v) ?? v;
     else if (kind === "product" && key === "stock")
@@ -53,7 +58,12 @@ function patchFields(value: unknown, kind: string): unknown {
     else if (kind === "administrative" && ["duration_days","percentage"].includes(key))
       out[key] = decimal(v);
     else if (kind === "product" && typeof v === "string" && ["destination","strain"].includes(key))
-      out[key] = v.trim().toLowerCase().normalize("NFD").replace(/\p{M}/gu,"");
+    {
+      const field = v.trim().toLowerCase().normalize("NFD").replace(/\p{M}/gu,"");
+      out[key] = key === "destination" && ["warehouse","magazzino"].includes(field) ? "almacen"
+        : key === "destination" && field === "dispensary" ? "dispensario"
+        : key === "strain" && ["hybrid","ibrida"].includes(field) ? "hibrida" : field;
+    }
   }
   return out;
 }
@@ -120,8 +130,16 @@ export function gervisProposalProblems(normalized: unknown, utterance = "") {
   // Never invent an address or claim that ASR itself is infallible.
   if (p.member.email) {
     const matches = utterance.match(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g) ?? [];
-    if (matches.length === 1 && matches[0].toLowerCase() !== p.member.email.toLowerCase())
+    if (new Set(matches.map(m => m.toLowerCase())).size > 1)
+      return [{field:"member.email",code:"ambiguous_identifier"}];
+    if (matches.length && matches[0].toLowerCase() !== p.member.email.toLowerCase())
       return [{field:"member.email",code:"literal_transcript_mismatch"}];
+  }
+  if (p.member.dni_number) {
+    const ids = new Set(utterance.toUpperCase().match(/\b(?:[XYZ]\d{7}|\d{8})[ -]?[A-Z]\b/g)?.map(id=>id.replace(/[ -]/g,"")));
+    if (ids.size > 1) return [{field:"member.dni_number",code:"ambiguous_identifier"}];
+    if (ids.size && !ids.has(p.member.dni_number))
+      return [{field:"member.dni_number",code:"literal_transcript_mismatch"}];
   }
   return [];
 }

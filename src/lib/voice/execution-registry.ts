@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { isAdult } from "../member-administration.ts";
 import { SNOOP_THEMES, type SnoopThemeId } from "../snoop-themes.ts";
 const theme = z.enum(Object.keys(SNOOP_THEMES) as [SnoopThemeId, ...SnoopThemeId[]]);
 const id = z.string().uuid();
@@ -11,6 +12,7 @@ const day = z
     const d = new Date(v + "T00:00:00Z");
     return Number.isFinite(d.getTime()) && d.toISOString().slice(0, 10) === v;
   });
+const adultBirthDate = day.refine((value) => isAdult(value));
 const fee = {
   name,
   duration_days: z.number().int().min(1).max(36600),
@@ -140,7 +142,7 @@ export const executionSchemas = {
     .object({
       first_name: name,
       last_name: name,
-      birth_date: day,
+      birth_date: adultBirthDate,
       city: z.string().trim().max(200),
       phone: z.string().trim().max(50),
       email: z.union([z.literal(""), z.string().email().max(254)]),
@@ -178,7 +180,7 @@ export const executionSchemas = {
       id,
       first_name: name.optional(),
       last_name: name.optional(),
-      birth_date: day.optional(),
+      birth_date: adultBirthDate.optional(),
       city: z.string().trim().max(200).optional(),
       phone: z.string().trim().max(50).optional(),
       email: z.union([z.literal(""), z.string().email().max(254)]).optional(),
@@ -216,6 +218,9 @@ export const ExecutionRequest = z
   .object({ action: z.enum(executionNames), arguments: z.record(z.unknown()) })
   .strict()
   .superRefine((v, c) => {
+    if (v.action === "member_field.set" && v.arguments.field_key === "birth_date" &&
+        (v.arguments.required !== true || v.arguments.visible !== true))
+      c.addIssue({ code: "custom", path: ["arguments", "field_key"], message: "Age verification required" });
     const parsed = executionSchemas[v.action].safeParse(v.arguments);
     if (!parsed.success)
       for (const issue of parsed.error.issues)
