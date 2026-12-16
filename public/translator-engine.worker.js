@@ -1,4 +1,5 @@
-// Worker has no application credentials, no server tools, and no Gervis imports.
+import { acousticLanguage, corroborated } from "./translator-language.js";
+// The worker has no application credentials or access to assistant tools.
 // The only network requests are public model downloads during explicit preparation.
 const supported=new Set(["es","en","de","it","fr"]);
 const nativeFetch=self.fetch.bind(self);
@@ -71,11 +72,7 @@ async function languageOf(features,encoder,a,b){
  try{
   const logits=out.logits.data;
   const ranked=Object.entries(config.lang_to_id).map(([token,id])=>({lang:token.slice(2,-2),score:Number(logits[Number(id)])})).filter(x=>Number.isFinite(x.score)).sort((x,y)=>y.score-x.score);
-  const best=ranked[0];
-  if(!best||!ranked[1]||![a,b].includes(best.lang))throw Error("LANGUAGE_UNCERTAIN");
-  const posterior=1/ranked.reduce((n,x)=>n+Math.exp(x.score-best.score),0);
-  if(posterior<.45||best.score-ranked[1].score<.45)throw Error("LANGUAGE_UNCERTAIN");
-  return best.lang;
+  return acousticLanguage(ranked,a,b);
  }finally{
   for(const tensor of Object.values(out))if(typeof tensor?.dispose==="function")tensor.dispose();
   ids.dispose?.();
@@ -106,12 +103,13 @@ async function recognize(audio,a,b,forced){
   const encoded=await model._prepare_encoder_decoder_kwargs_for_generation({inputs_tensor:input,model_inputs:{input_features:input},model_input_name:"input_features",generation_config:model.generation_config});
   encoder=encoded.encoder_outputs;
   stage="language_detection";
-  const source=[a,b].includes(forced)?forced:await languageOf(features,encoder,a,b);
+  const {source,review}=[a,b].includes(forced)?{source:forced,review:false}:await languageOf(features,encoder,a,b);
   stage="speech_recognition";
   output=await model.generate({input_features:input,encoder_outputs:encoder,language:source,task:"transcribe",return_timestamps:false,max_new_tokens:Math.min(160,24+Math.ceil(audio.length/16000)*8),do_sample:false});
   const original=asr.tokenizer.batch_decode(output,{skip_special_tokens:true})[0]?.trim();
   if(!original)throw Error("NO_SPEECH");
-  return {source,original};
+  if(review && !corroborated(original,source,source===a?b:a))throw Error("LANGUAGE_UNCERTAIN");
+  return {source,original,review};
  }finally{output?.dispose?.();encoder?.dispose?.();features.input_features.dispose?.();}
 }
 // Normalize punctuation only in the translation copy of speech. Leave the displayed
@@ -152,13 +150,13 @@ self.onmessage=async({data:m})=>{
   const audio=normalizeAudio(m.audio);
   stage="speech_encoding";
   const started=performance.now();
-  const {source,original}=await recognize(audio,m.a,m.b,m.forced);
+  const {source,original,review}=await recognize(audio,m.a,m.b,m.forced);
   const target=source===m.a?m.b:m.a;
   const recognized=performance.now();
   emit(m.id,"transcript",{value:{source,target,original}});
   stage="text_translation";
   const translated=await translateText(m.id,spokenPunctuation(original,source),source,target);
-  emit(m.id,"result",{value:{source,target,original,translated,timing:{recognitionMs:Math.round(recognized-started),translationMs:Math.round(performance.now()-recognized)}}});
+  emit(m.id,"result",{value:{source,target,original,translated,review,timing:{recognitionMs:Math.round(recognized-started),translationMs:Math.round(performance.now()-recognized)}}});
  }catch(e){const code=String(e?.message||"");const safe=/^[A-Z_]{3,48}$/.test(code)?code:"LOCAL_ENGINE_FAILED";emit(m.id,"error",{code:safe,stage});
  // Only public runtime/model preparation diagnostics, never conversation values.
  if(m.type==="prepare")console.warn("Translator initialization stage:",stage,String(e?.message||"").slice(0,400));

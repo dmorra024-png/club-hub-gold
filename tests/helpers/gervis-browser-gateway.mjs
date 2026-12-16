@@ -8,13 +8,13 @@ import { build } from "esbuild";
 function fixture({ user, club, token }) {
   const responses = new Map(),
     unexpected = [];
-  let pending;
+  let pending, listenUpdates = 0;
   return async (request) => {
     const url = new URL(request.url);
     const auth = request.headers.get("authorization");
     if (url.hostname === "control.invalid") {
       if (request.method === "POST") pending = await request.json();
-      return Response.json({ result: responses.get(url.searchParams.get("id")), unexpected });
+      return Response.json({ result: responses.get(url.searchParams.get("id")), unexpected, listenUpdates });
     }
     if (url.hostname === "bnwanxbmprbymbutoths.supabase.co") {
       if (
@@ -105,6 +105,7 @@ function fixture({ user, club, token }) {
         }
         if (msg.type === "UpdateListen") {
           if (msg.listen.provider.language_hints.join() !== "it,es,en" || !msg.listen.provider.keyterms?.length) unexpected.push("Wrong terms");
+          listenUpdates++;
           send({ type: "ListenUpdated" });
         }
         if (msg.type === "Settings") {
@@ -215,6 +216,13 @@ export async function connectGervisGateway({ user, club, token }, onMessage) {
       send(data) {
         if (closing) return; // Discard frames already queued during teardown.
         socket.send(typeof data === "string" ? data : new Uint8Array(data).buffer);
+      },
+      async testFrame(call) {
+        await service.fetch("https://control.invalid/", {method:"POST",body:JSON.stringify(call)});
+        socket.send(Int16Array.from({length:2048},(_,i)=>Math.round(6000*Math.sin(i/20))).buffer);
+      },
+      async report() {
+        return (await service.fetch("https://control.invalid/")).json();
       },
       async turn(page, call) {
         await service.fetch("https://control.invalid/", {

@@ -374,7 +374,7 @@ export default function SnoopTranslator({
           if (id !== epoch.current || closed.current) return;
           setResult(translated);
           setPartial(null);
-          if (review) {
+          if (review || translated.review) {
             setInfo("Revisa el original. Puedes corregirlo o escuchar la traducción.");
             return;
           }

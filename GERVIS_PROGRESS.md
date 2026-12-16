@@ -95,3 +95,9 @@ Base remota verificata 22d27eca088cc517fd5abb48ad6d4fc797acbe49. Lavorare sulla 
 - La build Cloudflare integra grafica, GERVIS, Worker del traduttore e runtime locale. Il progetto e la chiave pubblicabile del client coincidono con quelli del client pubblicato. Verificati i permessi della funzione vocale nella ricostruzione PostgreSQL isolata. Rimane escluso l'archivio informativo opzionale.
 - Al prossimo controllo di rilascio verificare in ambiente autorizzato origine HTTPS esatta, flag GERVIS e Deepgram, associazione del pilota, contatore e crediti. Mantenere i vincoli del club e dell'utente. L'origine della vecchia anteprima non abilita automaticamente il dominio principale.
 - Nessuna chiamata al provider o modifica alle impostazioni ospitate durante questa verifica. Resta necessario il test con provider, microfono e telefono reali. Vedi [procedura di aggiornamento](docs/SNOOP_EXISTING_UPGRADE.md).
+
+## SNOOP · Aggiornamento vocale 16 dicembre 2026
+
+- Base audio pubblicata fc6c015. Integrati rilevamento della voce e dell’eco, interfaccia mobile, sole lingue vocali, fonti, catalogo e carrello in bozza fino a 5b2ff2d. Nessuna modifica allo schema o all’app del socio.
+- Prove sintetiche su cinque profili browser con assenza di scritture automatiche. Dopo inattività il microfono in primo piano richiede «Snoop». Verificare su telefono con account pilota autorizzato, senza dati personali.
+- Il traduttore offline richiede revisione prima di riprodurre una frase quando solo il confronto tra le due lingue e il testo concordano. Per la versione attiva e il rollback usare gli ID nei log della pubblicazione su GitHub Actions.
