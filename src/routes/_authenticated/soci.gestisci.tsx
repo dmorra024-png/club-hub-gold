@@ -1,6 +1,6 @@
 import { useVoiceToolPort } from "@/hooks/useVoiceToolPort";
 import { scopedMemberSearch } from "@/lib/administrative-voice";
-import { spokenMemberQuery } from "@/lib/voice/member-query";
+import { spokenMemberQuery,suggestMembers } from "@/lib/voice/member-query";
 import { createPortal } from "react-dom";
 import { extractMemberNumber, normalizeAdministrativeSearch } from "@/lib/member-administration";
 import { decodeLegacyMemberQr, matchLegacyMember } from "@/lib/legacy-member-qr";
@@ -39,7 +39,17 @@ function GestisciSoci() {
   const [loading, setLoading] = useState(true);
   const [scanOpen, setScanOpen] = useState(false);
   const navigate = useNavigate();
-  useVoiceToolPort("members.search", { ready: () => !loading, search: (query) => runVoiceSearch(query) });
+  const voiceSearchVersion=useRef(0);
+  useVoiceToolPort("members.search", {
+    ready: () => !loading&&!failed,
+    search: (query) => runVoiceSearch(query),
+    choose: async(position)=>{
+      const candidate=remoteVoiceMatches[position-1];
+      if(!candidate||!Number.isInteger(position)||scanOpen)return;
+      await navigate({to:"/soci/$id",params:{id:candidate.id}});
+      return candidate.id;
+    }
+  });
   // This page is reached by the central QR shortcut: open the existing member
   // scanner immediately, rather than the separate entry/exit scanner.
   useEffect(() => {
@@ -82,7 +92,7 @@ function GestisciSoci() {
   }
   useEffect(() => {
     setRows([]);setRemoteVoiceMatches([]);setQ("");void load();
-    return ()=>{readVersion.current++;};
+    return ()=>{readVersion.current++;voiceSearchVersion.current++;};
   }, [routeContext.access.clubId,routeContext.user.id]);
   useEffect(()=>setLimit(60),[q]);
 
@@ -98,6 +108,7 @@ function GestisciSoci() {
 
   async function runVoiceSearch(query: string) {
     // Voice UI and server share the same member-name normalizer.
+    const version=++voiceSearchVersion.current;
     const memberQuery = spokenMemberQuery(query);
     setRemoteVoiceMatches([]);
     if (!memberQuery) {
@@ -118,12 +129,14 @@ function GestisciSoci() {
       const hay = norm(`${r.first_name} ${r.last_name} ${r.dni_number} ${r.email??""}`);
       return tokens.length > 0 && tokens.every((t) => hay.includes(t));
     });
-    if (local.length === 1) {
+    const exact=(r:Pick<Row,"first_name"|"last_name">)=>[r.first_name,r.last_name,r.first_name+" "+r.last_name,r.last_name+" "+r.first_name].some(value=>norm(value)===norm(memberQuery));
+    if (local.length === 1 && (exact(local[0]) || [local[0].email,local[0].dni_number].some(v=>v&&norm(v)===norm(memberQuery)))) {
       toast.success(`Abriendo ficha de ${local[0].first_name} ${local[0].last_name}`);
       navigate({ to: "/soci/$id", params: { id: local[0].id } });
       return "opened" as const;
     }
-    if (local.length > 1) {
+    if (local.length > 0) {
+      setRemoteVoiceMatches(local.slice(0,7).map(({id,first_name,last_name})=>({id,first_name,last_name})));
       toast.message(`${local.length} coincidencias. Selecciona el socio; no se abre una ficha por aproximación.`);
       return "multiple" as const;
     }
@@ -137,6 +150,7 @@ function GestisciSoci() {
         p_club: routeContext.access.clubId!,
         p_limit: 7,
       });
+      if(version!==voiceSearchVersion.current)return "unavailable" as const;
       if (error || !Array.isArray(data)) {
         toast.error("Búsqueda no disponible. No se ha comprobado si existe el socio.");
         return "unavailable" as const;
@@ -149,17 +163,22 @@ function GestisciSoci() {
           typeof (row as any).first_name === "string" &&
           typeof (row as any).last_name === "string",
       );
-      if (matches.length === 1) {
+      if (matches.length === 1 && exact(matches[0])) {
         navigate({ to: "/soci/$id", params: { id: matches[0].id } });
         return "opened" as const;
       }
-      if (matches.length > 1) {
+      if (matches.length > 0) {
         // The authorized RPC can find a member absent from the cached list.
         // Show its candidates privately to the operator; never guess one.
         setRemoteVoiceMatches(matches.slice(0,7));
         toast.message(`${matches.length} coincidencias. Indica el apellido o selecciona la ficha.`);
         return "multiple" as const;
       } else {
+        const similar=suggestMembers(memberQuery,rowsRef.current);
+        if(similar.length){
+          setRemoteVoiceMatches(similar.map(({id,first_name,last_name})=>({id,first_name,last_name})));
+          return "multiple" as const;
+        }
         toast.error("No se encontró el nombre en este club. Comprueba nombre y apellidos.");
         return "not_found" as const;
       }
@@ -216,7 +235,7 @@ function GestisciSoci() {
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-neon-dim" />
           <input
             value={q}
-            onChange={(e) => { setRemoteVoiceMatches([]); setQ(e.target.value); }}
+            onChange={(e) => { voiceSearchVersion.current++; setRemoteVoiceMatches([]); setQ(e.target.value); }}
             aria-label="Buscar por número de socio, nombre, DNI, email o ciudad"
             placeholder="Buscar por nº socio, nombre, DNI o ciudad..."
             className="snoop-member-search w-full bg-input border border-border rounded-lg pl-10 pr-3 py-2.5 text-sm focus:border-neon focus:ring-2 focus:ring-neon/20 outline-none transition"
@@ -233,12 +252,12 @@ function GestisciSoci() {
 
       {remoteVoiceMatches.length > 0 && (
         <section className="mb-5 rounded-xl border border-neon/40 bg-card/60 p-4" aria-label="Coincidencias verificadas por búsqueda de voz">
-          <p className="text-sm mb-3">Varios socios encontrados en este club. Selecciona la ficha correcta:</p>
+          <p className="text-sm mb-3">Comprueba las coincidencias y elige una ficha.</p>
           <div className="flex flex-col gap-2">
-            {remoteVoiceMatches.map(match => (
+            {remoteVoiceMatches.map((match,index) => (
               <Link key={match.id} to="/soci/$id" params={{id:match.id}}
                 className="block rounded-lg border border-border p-3 text-sm hover:border-neon">
-                {match.first_name} {match.last_name}
+                {index+1}. {match.first_name} {match.last_name}
               </Link>
             ))}
           </div>

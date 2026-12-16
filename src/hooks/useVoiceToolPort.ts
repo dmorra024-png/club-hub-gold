@@ -16,6 +16,9 @@ export function useVoiceToolPort(name: string, handlers: VoicePort, registration
   useCommittedEffect(() => {
     if (!owner) return;
     const port: VoicePort = {
+      manualChecks: handlers.manualChecks ? () => latest.current.manualChecks!() : undefined,
+      choose: handlers.choose ? (n) => latest.current.choose!(n) : undefined,
+      reveal: handlers.reveal ? (names) => latest.current.reveal!(names) : undefined,
       ready: () => latest.current.ready?.() ?? true,
       fieldCapabilities: handlers.fieldCapabilities ? (patch) => latest.current.fieldCapabilities!(patch) : undefined,
       refresh: handlers.refresh ? () => latest.current.refresh?.() : undefined,

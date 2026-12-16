@@ -1,3 +1,4 @@
+import { useVoiceToolPort } from "@/hooks/useVoiceToolPort";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { checkoutDecimal, checkoutReceipt } from "@/lib/order-checkout";
 import { formatStockQuantity, validStockQuantity } from "@/lib/stock-quantity";
@@ -67,6 +68,7 @@ export function WarehousePanel({ products, categories = [], fixedProductId, onLo
   const [error, setError] = useState("");
   const [loadedScope, setLoadedScope] = useState("");
   const loaded = loadedScope === scope;
+  useVoiceToolPort("warehouse.list",{ready:()=>!fixedProductId&&loaded&&!error&&!busy});
   const scopedProducts = useMemo(() => products.filter(p => p.club_id === clubId), [products, clubId]);
   const available = useMemo(() => indexStockLocations(balances), [balances]);
   const item = scopedProducts.find(p => p.id === (fixedProductId ?? selected));

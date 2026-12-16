@@ -32,7 +32,7 @@ const productPatch={
   ...strings(Object.keys(productFields.shape),{
     name:"Exact new product name as stated by the operator.",
     category:"Exact name of an existing club category.",
-    stock:"Explicit initial quantity in the product unit, decimal with at most two places.",
+    stock:"Explicit initial quantity in the product unit, decimal with at most three places.",
     buy_price:"Explicit purchase price in decimal euros (not cents), at most two decimal places.",
     sell_price:"Explicit sale price in decimal euros (not cents), at most two decimal places.",
   }),
@@ -101,7 +101,7 @@ export function compileGervisAction(name:string,args:unknown,walletEnabled=false
   for(const key of d.required)if(!Object.hasOwn(values,key)||values[key]===null||values[key]===undefined||(typeof values[key]==="string"&&!(values[key] as string).trim()))return invalid(key,"required");
   if(d.patch&&!Object.keys(values).length)return invalid("arguments","no_fields_to_apply");
   // The old proposal adapter remains the ONLY numeric normalization and strict validator.
-  const proposal=normalizeGervisProposal(d.build(values));
+  const proposal=normalizeGervisProposal(d.build(values),utterance);
   const fields=gervisProposalProblems(proposal,utterance);
   return fields.length?{ok:false,fields}:{ok:true,proposal:ConversationProposal.parse(proposal)};
 }

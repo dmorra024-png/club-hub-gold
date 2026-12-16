@@ -1,3 +1,6 @@
+import {SessionBridge} from "./gervis-snoop/session-bridge.server.ts";
+import {advertised} from "./gervis-snoop/session-tools.ts";
+import {runAnalytics,type AnalyticsContext} from "./gervis-snoop/analytics.server.ts";
 import { bindVoiceProject,configuredProject,voiceDatabaseAllowed } from "./voice/project.server.ts";
 import { voiceActivitySummary } from "./gervis-snoop/activity-summary.server.ts";
 import { voiceInspect } from "./voice/inspect.server.ts";
@@ -70,6 +73,7 @@ async function verifySession(
   token: string,
   env: Record<string, unknown>,
   signal: AbortSignal,
+  knownCatalog?: CatalogVocabulary,
 ): Promise<{
   user: string;
   access: AccountAccess;
@@ -107,6 +111,7 @@ async function verifySession(
     })
   )
     throw Error("AUTH_FORBIDDEN");
+  if(knownCatalog)return {user:profile.id,access,catalog:knownCatalog};
   const club = encodeURIComponent(access.clubId!);
   const [cats, products] = await Promise.all([
     get(
@@ -266,7 +271,7 @@ export async function deepgramAppSocket(
   ) => {
     if (request.action?.startsWith("wallet.") && !walletEnabled)
       throw Error("VOICE_WALLET_DISABLED");
-    const checked = await verifySession(verifiedToken, env, authController.signal);
+    const checked = await verifySession(verifiedToken, env, authController.signal, verifiedSession?.catalog);
     if (
       !verifiedSession ||
       checked.user !== verifiedSession.user ||
@@ -306,6 +311,9 @@ export async function deepgramAppSocket(
     maintenanceBusy = false,
     checkpointSequence = 0;
   const history: VoiceSnapshot["history"] = [];
+  let bridge:SessionBridge|undefined;
+  let analysisContext:AnalyticsContext|undefined;
+  let analysisSequence=0;
   let currentUtterance = "";
   let memory = emptyConversation();
   const checkpoint = async () => {
@@ -369,6 +377,7 @@ export async function deepgramAppSocket(
   };
   const close = (reason: string) => {
     if (ended) return;
+    bridge?.dispose();
     recordReferences.clear();
     lastExecutionId = undefined;
     for (const pending of executions.values()) clearTimeout(pending.timer);
@@ -457,6 +466,22 @@ export async function deepgramAppSocket(
           walletEnabled,
           gervisMode,
         );
+        const originalPrompt=settings.agent.think.prompt;
+        if(gervisMode){
+          settings.agent.think.functions=settings.agent.think.functions.filter(tool=>advertised(tool.name,verified.access));
+          bridge=new SessionBridge(a.language,{
+            app:send,
+            provider: data=>{if(!ended&&upstream?.readyState===1)upstream.send(JSON.stringify(data))},
+            reference:id=>issueReference("members",id),
+            turn:()=>turn,
+            change:language=>{
+              const next=agentSettings(language,a.sampleRate,verified.catalog,executionEnabled,walletEnabled,true);
+              const prompt=next.agent.think.prompt+settings.agent.think.prompt.slice(originalPrompt.length);
+              upstream?.send(JSON.stringify({type:"UpdateSpeak",speak:next.agent.speak}));
+              upstream?.send(JSON.stringify({type:"UpdatePrompt",prompt}));
+            },
+          });
+        }
         settings.tags = ["snoop-admin-pilot"];
         // Approved learning is OFF until the separate Gervis-only RLS schema
         // has been tested. A lookup failure never prevents voice conversation,
@@ -528,8 +553,26 @@ export async function deepgramAppSocket(
           }
           try {
             const m = JSON.parse(event.data);
+            if(m.type==="SpeakUpdated"||m.type==="PromptUpdated"){
+              bridge?.providerUpdate(m.type);
+              return;
+            }
             if (m.type === "FunctionCallRequest") {
               for (const f of m.functions || []) {
+                if(bridge?.handles(f.name)&&f.client_side===true){
+                  if(typeof f.id!=="string"||!f.id||f.id.length>120||seen.has(f.id))continue;
+                  seen.add(f.id);
+                  const requestedTurn=turn;
+                  if(!newTurn||++calls>8){bridge.reject(f,"turn_budget");continue}
+                  try{
+                    const current=await verifySession(verifiedToken,env,authController.signal,verified.catalog);
+                    if(ended)return;
+                    if(current.user!==verified.user||current.access.clubId!==verified.access.clubId)throw Error("AUTH_FORBIDDEN");
+                    if(requestedTurn!==turn)bridge.reject(f,"superseded");
+                    else bridge.start(f,currentUtterance,current.access);
+                  }catch(error){bridge.reject(f,error instanceof Error&&error.message==="AUTH_FORBIDDEN"?"permission":"unavailable")}
+                  continue;
+                }
                 if (f.name === "snoop_member_requirements" && f.client_side === true) {
                   if (typeof f.id !== "string" || seen.has(f.id)) continue;
                   seen.add(f.id);
@@ -542,7 +585,7 @@ export async function deepgramAppSocket(
                   try {
                     z.object({}).strict().parse(JSON.parse(f.arguments));
                     if (!newTurn || ++calls > 8) throw Error("DENIED");
-                    const checked = await verifySession(verifiedToken, env, authController.signal);
+                    const checked = await verifySession(verifiedToken, env, authController.signal, verifiedSession?.catalog);
                     if (
                       !verifiedSession ||
                       checked.user !== verifiedSession.user ||
@@ -596,7 +639,7 @@ export async function deepgramAppSocket(
                         ? "cash_sessions"
                         : "members";
                     if (!ref || ref.kind !== kind) throw Error("DENIED");
-                    const checked = await verifySession(verifiedToken, env, authController.signal);
+                    const checked = await verifySession(verifiedToken, env, authController.signal, verifiedSession?.catalog);
                     if (
                       !verifiedSession ||
                       checked.user !== verifiedSession.user ||
@@ -741,7 +784,7 @@ export async function deepgramAppSocket(
                   seen.add(f.id);
                   try {
                     if (!newTurn || ++calls > 8) throw Error("DENIED");
-                    const checked = await verifySession(verifiedToken, env, authController.signal);
+                    const checked = await verifySession(verifiedToken, env, authController.signal, verifiedSession?.catalog);
                     if (
                       !verifiedSession ||
                       checked.user !== verifiedSession.user ||
@@ -865,7 +908,7 @@ export async function deepgramAppSocket(
                     if (!newTurn || ++calls > 8) throw Error("DENIED");
                     const openerArgs = JSON.parse(f.arguments);
                     const day = gervisMode ? resolveGervisCashOpenerDay(openerArgs) : (z.object({}).strict().parse(openerArgs),undefined);
-                    const checked = await verifySession(verifiedToken, env, authController.signal);
+                    const checked = await verifySession(verifiedToken, env, authController.signal, verifiedSession?.catalog);
                     if (
                       !verifiedSession ||
                       checked.user !== verifiedSession.user ||
@@ -904,7 +947,7 @@ export async function deepgramAppSocket(
                   try {
                     if (!newTurn || ++calls > 8) throw Error("DENIED");
                     z.object({}).strict().parse(JSON.parse(f.arguments));
-                    const checked = await verifySession(verifiedToken, env, authController.signal);
+                    const checked = await verifySession(verifiedToken, env, authController.signal, verifiedSession?.catalog);
                     if (
                       !verifiedSession ||
                       checked.user !== verifiedSession.user ||
@@ -1044,7 +1087,7 @@ export async function deepgramAppSocket(
                     "snoop_catalog_search",
                     "snoop_cash_period",
                     "snoop_genetics_information",
-                  ].includes(f.name) || (gervisMode && ["snoop_cash_day","snoop_cash_today","snoop_activity_summary"].includes(f.name))
+                  ].includes(f.name) || (gervisMode && ["snoop_cash_day","snoop_cash_today","snoop_activity_summary","snoop_analytics"].includes(f.name))
                 ) {
                   const id = f.id;
                   if (typeof id !== "string" || !id.length || id.length > 120) {
@@ -1071,7 +1114,7 @@ export async function deepgramAppSocket(
                     const unavailable =
                       ["snoop_cash_period","snoop_cash_day","snoop_cash_today"].includes(f.name)
                         ? "CASH_UNAVAILABLE"
-                        : f.name === "snoop_activity_summary" ? "ACTIVITY_UNAVAILABLE"
+                        : f.name === "snoop_analytics" ? "ANALYTICS_UNAVAILABLE" : f.name === "snoop_activity_summary" ? "ACTIVITY_UNAVAILABLE"
                         : f.name === "snoop_genetics_information"
                           ? "GENETICS_SOURCES_UNAVAILABLE"
                           : "CATALOG_UNAVAILABLE";
@@ -1086,13 +1129,23 @@ export async function deepgramAppSocket(
                         verifiedToken,
                         env,
                         authController.signal,
+                        verifiedSession?.catalog,
                       );
                       if (
                         current.user !== verified.user ||
                         current.access.clubId !== verified.access.clubId
                       )
                         throw Error("AUTH_FORBIDDEN");
-                      if (gervisMode && f.name === "snoop_activity_summary") {
+                      if (gervisMode && f.name==="snoop_analytics"){
+                        const sequence=++analysisSequence;
+                        const result=await runAnalytics({
+                          url:setting(env,"SUPABASE_URL"),key:setting(env,"SUPABASE_PUBLISHABLE_KEY"),
+                          jwt:verifiedToken,actor:current.user,access:current.access
+                        },args,analysisContext);
+                        if(ended)return;
+                        if(sequence===analysisSequence)analysisContext=result.context;
+                        outcome={ok:true,status:"read",persisted:false,summary:result.summary};
+                      }else if (gervisMode && f.name === "snoop_activity_summary") {
                         const summary = await voiceActivitySummary({
                           url: setting(env, "SUPABASE_URL"),
                           key: setting(env, "SUPABASE_PUBLISHABLE_KEY"),
@@ -1102,6 +1155,8 @@ export async function deepgramAppSocket(
                         }, args);
                         if (ended) return;
                         outcome = { ok: true, status: "read", persisted: false, summary };
+                        ++analysisSequence;
+                        analysisContext={metric:summary.metric,from:summary.from,to:summary.to,cash_only:false,compare_previous:false};
                         send({ type: "AppActivityResult", summary });
                       } else if (f.name === "snoop_catalog_search") {
                         const query = VoiceCatalogQuery.parse(args);
@@ -1128,6 +1183,8 @@ export async function deepgramAppSocket(
                         const summary = day ? await voiceCashDay(setting(env,"SUPABASE_URL"),setting(env,"SUPABASE_PUBLISHABLE_KEY"),verifiedToken,current.user,current.access.clubId,day) : await voiceCashToday(setting(env,"SUPABASE_URL"),setting(env,"SUPABASE_PUBLISHABLE_KEY"),verifiedToken,current.user,current.access.clubId);
                         if (ended) return;
                         outcome = {ok:true,status:"read",persisted:false,summary:gervisSpokenRead(summary)};
+                        ++analysisSequence;
+                        analysisContext={metric:"receipts",from:summary.day,to:summary.day,cash_only:false,compare_previous:false};
                         send({type:"AppCashResult",summary});
                       } else if (f.name === "snoop_cash_period") {
                         const period = gervisMode ? resolveGervisCashPeriod(args) : z
@@ -1157,6 +1214,8 @@ export async function deepgramAppSocket(
                         );
                         if (ended) return;
                         outcome = gervisMode ? {ok:true,...(gervisSpokenRead(summary) as Record<string,unknown>)} : {ok:true,...summary};
+                        ++analysisSequence;
+                        analysisContext=period.collaborator?undefined:{metric:"receipts",from:period.from,to:period.to,cash_only:false,compare_previous:false};
                         send({ type: "AppCashPeriodResult", summary });
                       } else {
                         const information = await voiceGeneticsInformation(
@@ -1243,7 +1302,13 @@ export async function deepgramAppSocket(
                         result={ok:false,code:"SNOOP_PROPOSAL_REJECTED",reason:"format",fields:compiled.fields};
                       }else{
                         const opts={preserveNewProductName:true};
-                        result=authorizeProposal(compiled.proposal,verified.access,verified.catalog,memory.declined,opts);
+                        const sourceTurn=turn;
+                        const currentAccess=await verifySession(verifiedToken,env,authController.signal,verified.catalog);
+                        if(ended)return;
+                        if(sourceTurn!==turn)throw Error("STALE");
+                        if(currentAccess.user!==verified.user||currentAccess.access.clubId!==verified.access.clubId||
+                          !advertised(f.name,currentAccess.access))throw Error("AUTH_FORBIDDEN");
+                        result=authorizeProposal(compiled.proposal,currentAccess.access,verified.catalog,memory.declined,opts);
                         // Resolve a category missing from the bounded session snapshot
                         // using the existing authenticated catalog reader; never ask
                         // the model to invent an ID or perform a separate lookup loop.
@@ -1329,6 +1394,7 @@ export async function deepgramAppSocket(
                     id,
                     result,
                     gervis: gervisMode,
+                    ...(gervisMode&&["snoop_correct_surname","snoop_correct_email_dot","snoop_draft_member"].includes(f.name)&&currentUtterance?{correctionText:currentUtterance}:{}),
                     ...(pending.get(id)?.cashDay ? { cashDay: pending.get(id)!.cashDay } : {}),
                   });
                 } else {
@@ -1476,6 +1542,10 @@ export async function deepgramAppSocket(
         if (e.data === "STOP") return close("STOPPED");
         if (e.data.length > 3000) return close("INVALID_SEQUENCE");
         const incoming = JSON.parse(e.data);
+        if (bridge&&(incoming.type==="AppWorkspaceResult"||incoming.type==="AppTranslatorResult")){
+          bridge.receive(incoming);
+          return;
+        }
         if (incoming.type === "AppShortcutResult") {
           const outcome = z.object({
             type: z.literal("AppShortcutResult"),
@@ -1680,7 +1750,7 @@ export async function deepgramAppSocket(
           receipt.data.status !== "rejected"
         ) {
           try {
-            const verified = await verifySession(verifiedToken, env, authController.signal);
+            const verified = await verifySession(verifiedToken, env, authController.signal, verifiedSession?.catalog);
             if (
               !verifiedSession ||
               verified.user !== verifiedSession.user ||

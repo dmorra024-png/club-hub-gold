@@ -1,3 +1,4 @@
+import { workspaceRequest,speechLocale } from "../gervis-snoop/session-tools.ts";
 import { z } from "zod";
 import { ConversationProposal } from "../snoop-conversation.ts";
 import { ServerAudioHealth } from "./audio-health.ts";
@@ -33,6 +34,9 @@ const proposal = z.object({
 });
 export const gatewayEvent = z.discriminatedUnion("type", [
   ServerAudioHealth,
+  workspaceRequest,
+  z.object({type:z.literal("AppTranslator"),id:z.string().uuid(),source:speechLocale,target:speechLocale}).strict(),
+  z.object({type:z.literal("AppLanguage"),language:speechLocale}).strict(),
   z.object({ type: z.literal("AppPrivateRecords"), rows: z.array(record), gervis }),
   z.object({ type: z.literal("AppAccessControlStatus"), enabled: z.boolean() }),
   z.object({
@@ -90,6 +94,7 @@ export const gatewayEvent = z.discriminatedUnion("type", [
     gervis,
     shortcut: z.boolean().optional(),
     cashDay: z.string().optional(),
+    correctionText:z.string().max(1200).optional(),
   }),
   z.object({ type: z.literal("AppReadFailure"), reason: z.string() }),
   z.object({

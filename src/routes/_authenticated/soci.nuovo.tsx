@@ -1,3 +1,4 @@
+import {revealVoiceFields} from "@/lib/voice/reveal";
 import { memberCreationKeys, memberCreationPatch } from "@/lib/voice/member-creation-fields";
 import { useVoiceToolPort } from "@/hooks/useVoiceToolPort";
 import {
@@ -117,7 +118,7 @@ function NewSocio() {
       .select("id,member_number,first_name,last_name")
       .eq("club_id",club);
     const {data,error}=avaladorMode==="numero"
-      ? await base.eq("member_number",number).limit(1)
+      ? await base.eq("member_number",/^\d{1,7}$/.test(number)?number.padStart(7,"0"):number).limit(1)
       : await base.ilike("first_name",first).ilike("last_name",last).limit(20);
     if(generation!==avaladorLookupGeneration.current)return;
     setAvaladorLookupBusy(false);
@@ -585,6 +586,23 @@ function NewSocio() {
   }
 
   useVoiceToolPort("member.form", {
+    manualChecks:()=>{
+      const checks:Record<string,boolean>={}
+      if(fieldCfg.avalador.visible&&(fieldCfg.avalador.required||form.avalador_member_number||form.avalador_first_name||form.avalador_last_name)) checks.avalador=!!avaladorResolved
+      if(fieldCfg.dni_photo.visible&&fieldCfg.dni_photo.required)checks.dni_photo=!!form.dni_file
+      if(fieldCfg.signature.visible&&fieldCfg.signature.required){
+        checks.contract=!!form.contract_read
+        checks.signature=!!sigRef.current&&!sigRef.current.isEmpty()
+      }
+      return checks
+    },
+    reveal:(keys)=>{
+      revealVoiceFields(keys)
+      if(keys.some(k=>k.startsWith("avalador_"))&&!avaladorResolved&&!avaladorLookupBusy&&
+         (avaladorMode==="numero"?form.avalador_member_number.trim():form.avalador_first_name.trim()&&form.avalador_last_name.trim())){
+        void lookupAvalador()
+      }
+    },
     ready: () => plansReady.current && fieldConfigReady.current,
     fieldCapabilities: () => Object.fromEntries(memberCreationKeys.map(key => {
       const configuration = key === "first_name" || key === "last_name"
@@ -744,20 +762,20 @@ function NewSocio() {
         <section>
           <h3 className="text-[11px] uppercase tracking-[0.3em] text-neon mb-4">Datos del socio</h3>
           <div className="grid md:grid-cols-2 gap-4">
-            <Inp label="Nombre *" value={form.first_name} onChange={(v) => set("first_name", v)} />
-            <Inp label="Apellidos *" value={form.last_name} onChange={(v) => set("last_name", v)} />
+            <Inp label="Nombre *" field="first_name" value={form.first_name} onChange={(v) => set("first_name", v)} />
+            <Inp label="Apellidos *" field="last_name" value={form.last_name} onChange={(v) => set("last_name", v)} />
             {fieldCfg.birth_date.visible && (
               <Inp
                 label={`Fecha de nacimiento${fieldCfg.birth_date.required ? " *" : ""}`}
                 type="date"
-                value={form.birth_date}
+                field="birth_date" value={form.birth_date}
                 onChange={(v) => set("birth_date", v)}
               />
             )}
             {fieldCfg.dni_number.visible && (
               <Inp
                 label={`Número de DNI / NIE${fieldCfg.dni_number.required ? " *" : ""}`}
-                value={form.dni_number}
+                field="dni_number" value={form.dni_number}
                 onChange={(v) => set("dni_number", v.toUpperCase())}
                 placeholder="12345678A"
               />
@@ -765,21 +783,21 @@ function NewSocio() {
             {fieldCfg.address.visible && (
               <Inp
                 label={`Dirección${fieldCfg.address.required ? " *" : ""}`}
-                value={form.address}
+                field="address" value={form.address}
                 onChange={(v) => set("address", v)}
               />
             )}
             {fieldCfg.city.visible && (
               <Inp
                 label={`Ciudad${fieldCfg.city.required ? " *" : ""}`}
-                value={form.city}
+                field="city" value={form.city}
                 onChange={(v) => set("city", v)}
               />
             )}
             {fieldCfg.postal_code.visible && (
               <Inp
                 label={`Código postal${fieldCfg.postal_code.required ? " *" : ""}`}
-                value={form.postal_code}
+                field="postal_code" value={form.postal_code}
                 onChange={(v) => set("postal_code", v)}
               />
             )}
@@ -787,7 +805,7 @@ function NewSocio() {
               <Inp
                 label={`Teléfono${fieldCfg.phone.required ? " *" : ""}`}
                 type="tel"
-                value={form.phone}
+                field="phone" value={form.phone}
                 onChange={(v) => set("phone", v)}
               />
             )}
@@ -795,7 +813,7 @@ function NewSocio() {
               <Inp
                 label={`Email${fieldCfg.email.required ? " *" : ""}`}
                 type="email"
-                value={form.email}
+                field="email" value={form.email}
                 onChange={(v) => set("email", v)}
                 placeholder="socio@email.com"
               />
@@ -814,15 +832,15 @@ function NewSocio() {
               {avaladorMode==="nombre" ? (
                 <div className="grid md:grid-cols-2 gap-3">
                   <Inp label={"Nombre avalador" + (fieldCfg.avalador.required ? " *" : "")}
-                    value={form.avalador_first_name}
+                    field="avalador_first_name" value={form.avalador_first_name}
                     onChange={(v)=>{invalidateAvalador();set("avalador_first_name",v);}} />
                   <Inp label={"Apellidos avalador" + (fieldCfg.avalador.required ? " *" : "")}
-                    value={form.avalador_last_name}
+                    field="avalador_last_name" value={form.avalador_last_name}
                     onChange={(v)=>{invalidateAvalador();set("avalador_last_name",v);}} />
                 </div>
               ):(
                 <label className="block text-xs text-muted-foreground">Número del socio avalador{fieldCfg.avalador.required?" *":""}
-                  <input type="text" inputMode="text" autoComplete="off" value={form.avalador_member_number}
+                  <input type="text" inputMode="text" autoComplete="off" data-voice-field="avalador_member_number" value={form.avalador_member_number}
                     onChange={(e)=>{invalidateAvalador();set("avalador_member_number",e.target.value);}}
                     placeholder="Número de socio" className="mt-1 w-full rounded-xl border border-neon/30 bg-input px-3 py-3 text-foreground" />
                 </label>
@@ -867,6 +885,7 @@ function NewSocio() {
                 return (
                   <button
                     key={p.id}
+                      data-voice-field={active?"plan_name":undefined}
                     type="button"
                     onClick={() => set("plan_id", p.id)}
                     aria-pressed={active}
@@ -1006,6 +1025,7 @@ function NewSocio() {
 }
 
 function Inp({
+  field,
   label,
   value,
   onChange,
@@ -1013,6 +1033,7 @@ function Inp({
   placeholder,
   className = "",
 }: {
+  field?:string;
   label: string;
   value: string;
   onChange: (v: string) => void;
@@ -1027,6 +1048,7 @@ function Inp({
       </span>
       <input
         data-quick-entry
+        data-voice-field={field}
         enterKeyHint="next"
         autoComplete="off"
         autoCapitalize={type === "email" ? "none" : "words"}

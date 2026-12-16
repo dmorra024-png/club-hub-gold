@@ -35,6 +35,7 @@ export function MemberDiscounts({ memberId }: { memberId?: string }) {
   useVoiceToolPort(
     "admin.discount",
     {
+      reveal:()=>document.querySelector("[data-voice-discounts]")?.scrollIntoView({block:"center"}),
       ready: () => isAdmin && !memberId && loaded && !error && !busy,
       baseline: () =>
         editing && newVoiceDiscounts.current[editing.id]

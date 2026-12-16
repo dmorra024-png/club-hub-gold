@@ -1,3 +1,5 @@
+import {analyticsTool} from "../gervis-snoop/analytics-tool.ts";
+import {sessionTools} from "../gervis-snoop/session-tools.ts";
 import { executionNames, executionGuide } from "./execution-registry.ts";
 import {
   canonicalGeneticOrProduct,
@@ -558,7 +560,7 @@ export function agentSettings(
             },
             defer_until_eot: true,
           },
-          ...(gervisMode ? [...gervisActionTools(walletEnabled), activityTool] : [{
+          ...(gervisMode ? [...gervisActionTools(walletEnabled), activityTool,analyticsTool,...sessionTools] : [{
             name: "snoop_propose",
             description: "Open an authorized application screen or prepare a form. Await the actual application result; this tool never saves automatically.",
             parameters: proposalSchema,

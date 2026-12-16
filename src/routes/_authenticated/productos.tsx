@@ -1,3 +1,4 @@
+import {revealVoiceFields} from "@/lib/voice/reveal";
 import { useVoiceToolPort } from "@/hooks/useVoiceToolPort";
 import { loadAdministrativeCatalog } from "@/lib/administrative-catalog";
 import { useAuth } from "@/hooks/useAuth";
@@ -1611,12 +1612,14 @@ function ProductRow({ p, cat, onChange, locations, onLocationsChanged }: {
 // Keep the user's decimal text while editing: converting on every keystroke
 // turns "3." into 3 and makes entering "3.2" impossible on mobile.
 function MoneyField({
+  voiceField,
   label,
   value,
   onChange,
   precision = 2,
 }: {
   label: string;
+  voiceField?: string;
   precision?: 2 | 3;
   value: number;
   onChange: (value: number) => void;
@@ -1633,6 +1636,7 @@ function MoneyField({
         inputMode="decimal"
         autoComplete="off"
         aria-label={label}
+        data-voice-field={voiceField}
         placeholder="0,00"
         value={raw}
         onChange={(event) => {
@@ -1728,6 +1732,7 @@ function NuevoProducto({
   }, [cats]);
 
   useVoiceToolPort("product.form", {
+    reveal:revealVoiceFields,
     fieldCapabilities: (patch) => {
       const proposed = patch?.category ? cats.filter(c=>c.name.toLocaleLowerCase()===patch.category.toLocaleLowerCase()) : [];
       const effectiveCategory = proposed.length===1 ? proposed[0] : cat;
@@ -1851,7 +1856,7 @@ function NuevoProducto({
     >
       <Field label="Categoría">
         <select
-          aria-label="Categoría"
+          data-voice-field="category" aria-label="Categoría"
           value={categoryId}
           onChange={(e) => setCategoryId(e.target.value)}
           className="w-full bg-input border border-border rounded-lg px-3 py-2.5 text-sm focus:border-neon outline-none"
@@ -1868,7 +1873,7 @@ function NuevoProducto({
       <Field label="Nombre del producto">
         <div className="flex gap-2">
           <input
-            value={name}
+            data-voice-field="name" value={name}
             onChange={(e) => setName(e.target.value)}
             placeholder="ej. Amnesia Haze"
             className="flex-1 bg-input border border-border rounded-lg px-3 py-2.5 text-sm focus:border-neon outline-none"
@@ -1913,12 +1918,12 @@ function NuevoProducto({
       <div className="grid grid-cols-3 gap-3">
         <MoneyField
           label={`Cantidad inicial${cat ? ` (${cat.unit_type})` : ""}`}
-          value={stock}
+          voiceField="stock" value={stock}
           precision={3}
           onChange={setStock}
         />
-        <MoneyField label="P. compra €" value={buy} onChange={setBuy} />
-        <MoneyField label="P. venta €" value={sell} onChange={setSell} />
+        <MoneyField voiceField="buy_price" label="P. compra €" value={buy} onChange={setBuy} />
+        <MoneyField voiceField="sell_price" label="P. venta €" value={sell} onChange={setSell} />
       </div>
 
       {cat?.is_smokeable && (

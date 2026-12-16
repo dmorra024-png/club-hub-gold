@@ -21,7 +21,7 @@ function Generales(){
    <ClubAccessControlPanel/>
    <ClubMermaSettingsPanel/>
    <section aria-label="Descuentos del club">
-    <MemberDiscounts/>
+    <div data-voice-discounts><MemberDiscounts/></div>
    </section>
   </div>
  </SnoopLayout>;

@@ -7,8 +7,8 @@ import {
 import { applicationPorts, isMemberCardPath, type VoicePort } from "./voice/application-ports.ts";
 import type { AccountAccess } from "./access-context.ts";
 import { parseCashCents, calendarDate } from "./member-administration.ts";
-import { removeSingleLocalEmailDot } from "./gervis-snoop/email-correction.ts";
-import { spelledSurname } from "./gervis-snoop/surname-correction.ts";
+import { correctEmailDot,removeSingleLocalEmailDot } from "./gervis-snoop/email-correction.ts";
+import { correctSurnameLetter,spelledSurname } from "./gervis-snoop/surname-correction.ts";
 import {
   assertWritableVoiceFields,
   awaitVoicePatchApplied,
@@ -44,6 +44,7 @@ export async function applyDeepgramDraft(
     current: () => boolean;
     last: Record<string, Record<string, string>>;
     reportDay?: string;
+    operatorWords?:string;
     verifyNavigation?: boolean;
   },
 ) {
@@ -78,6 +79,22 @@ export async function applyDeepgramDraft(
   // Legacy Pilot retains its previous behavior.
   if (options.verifyNavigation && p.intent === "navigate" && p.target === "member_create")
     await port("member.form");
+  if(options.verifyNavigation && to && typeof document!=="undefined")
+    await port("screen:"+to);
+  if(options.verifyNavigation && p.intent==="navigate" && p.target){
+    if(["expenses","suppliers","purchases","finances"].includes(p.target)){
+      const finance=await port("finance.page");
+      if(p.target!=="finances"){
+        finance.open?.(p.target);
+        await awaitVoicePatchApplied(()=>finance.snapshot!(),{section:p.target},valid);
+      }
+    }
+    if(p.target==="discounts"){
+      const discounts=await port("admin.discount");
+      discounts.reveal?.(["discounts"])
+    }
+    if(p.target==="members")await port("members.search");
+  }
   let skipped: string[] = [];
   let applied: string[] = [];
   let searchOutcome: "opened" | "multiple" | undefined;
@@ -89,6 +106,7 @@ export async function applyDeepgramDraft(
     if (!page.open) throw Error("SNOOP_FORM_UNAVAILABLE");
     page.open(p.target, p.query);
     if (options.verifyNavigation && p.intent === "navigate") {
+      if (p.target === "warehouse"&&typeof document!=="undefined")await port("warehouse.list");
       if (p.target === "product_create") await port("product.form");
       if (p.target === "categories") await port("category.form");
       if (p.target === "products" || p.target === "stock") await port("stock.list");
@@ -182,7 +200,15 @@ export async function applyDeepgramDraft(
       !options.verifyNavigation
     )
       throw Error("SNOOP_MEMBER_FIELD_DISABLED");
-    if (p.surname_spelling) {
+    const spoken=options.verifyNavigation&&kind==="member"?options.operatorWords??"":"";
+    const positionCorrection=/\b(?:ultima|prima|última|primera|first|last)\s+(?:lettera|letra|letter)\b/iu.test(spoken.normalize("NFD").replace(/\p{M}/gu,""));
+    const namedDot=/\b(?:punto|dot)\b.*\b(?:tra|fra|entre|between)\b/iu.test(spoken)
+    if(positionCorrection && (p.surname_spelling||patch.last_name!==undefined)){
+      const before=form.snapshot?.().last_name
+      const corrected=before&&before===options.last.member?.last_name?correctSurnameLetter(spoken,before):null
+      if(!corrected||Object.keys(patch).some(k=>k!=="last_name"))throw Error("SNOOP_SURNAME_SPELLING_UNCLEAR")
+      patch.last_name=corrected
+    } else if (p.surname_spelling) {
       // Gervis only: exact replacement, not a suffix appended by the model.
       // Only a field still owned by voice can be corrected; never overwrite
       // a surname the operator has since edited manually.
@@ -198,7 +224,12 @@ export async function applyDeepgramDraft(
         throw Error("SNOOP_SURNAME_SPELLING_UNCLEAR");
       patch.last_name = spelledSurname(p.surname_spelling.letters);
     }
-    if (p.email_correction) {
+    if(namedDot && (p.email_correction||patch.email!==undefined)){
+      const before=form.snapshot?.().email
+      const corrected=before&&before===options.last.member?.email?correctEmailDot(spoken,before):null
+      if(!corrected||Object.keys(patch).some(k=>k!=="email"))throw Error("SNOOP_EMAIL_CORRECTION_UNCLEAR")
+      patch.email=corrected
+    } else if (p.email_correction) {
       // Only the Gervis phone-test pathway may use this narrow local edit.
       // Never replace a manually modified email or guess punctuation.
       if (
@@ -245,6 +276,7 @@ export async function applyDeepgramDraft(
           form.fieldCapabilities?.(next.applied),
         );
       applied = Object.keys(next.applied);
+      if(options.verifyNavigation&&valid())form.reveal?.(applied);
       const observed = options.verifyNavigation ? form.snapshot() : next.applied;
       options.last[kind] = {
         ...options.last[kind],

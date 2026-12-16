@@ -88,7 +88,8 @@ function SocioDetail() {
     "member.sections",
     {
       refresh:load,
-      ready: () => memberCardVisible && !!member && member.id === id,
+      ready: () => memberCardVisible && !!member && member.id === id && !loadError,
+      snapshot: () => ({memberId:memberCardVisible && member?.id===id && !loadError ? member.id : ""}),
       open: (section) => {
         if (
           !memberCardVisible ||

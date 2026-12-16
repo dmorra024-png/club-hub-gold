@@ -62,7 +62,13 @@ function Finanzas(){
  const [purchaseAmount,setPurchaseAmount]=useState("");
  const [purchaseRef,setPurchaseRef]=useState("");
  const db=supabase as any;
- useVoiceToolPort("finance.page",{refresh:reload});
+ const financeSections={expenses:"gastos",suppliers:"proveedores",purchases:"compras"} as const;
+ useVoiceToolPort("finance.page",{
+   refresh:reload,
+   ready:()=>current?.status==="ready",
+   open:(section)=>{if(!Object.hasOwn(financeSections,section))throw Error("SNOOP_FORM_UNAVAILABLE");setTab(financeSections[section as keyof typeof financeSections])},
+   snapshot:()=>({section:Object.keys(financeSections).find(k=>financeSections[k as keyof typeof financeSections]===tab)??"finances"})
+ });
  useEffect(()=>{if(!loading&&!isAdmin) void nav({to:"/ajustes"});},[loading,isAdmin,nav]);
  async function reload(){
   const clubId=access.clubId;

@@ -378,8 +378,15 @@ export function gervisProposalProblems(normalized: unknown, utterance = "") {
     p.member.email ?? (p.form?.kind === "collaborator_invite" ? p.form.fields.email : undefined);
   if (email) {
     const field = p.member.email ? "member.email" : "form.fields.email";
+    // Whitespace between separately spoken mailbox tokens is not a dot.
+    // Only join an explicitly introduced address, never surrounding prose.
+    const spoken = utterance.match(/\b(?:e-?mail|correo(?: electrónico)?|mail)\b(?:\s+(?:è|is|es))?[\s:,]+([^,;!?\n]+)/iu)?.[1];
+    const evidence = utterance.includes("@") ? utterance :
+      spoken && /\b(?:arroba|chiocciola|at)\b/i.test(spoken) && !/\b(?:oppure|or|o)\b/i.test(spoken)
+        ? dictatedEmail(spoken).replace(/\s+/g,"")
+        : dictatedEmail(utterance);
     const matches =
-      (utterance.includes("@") ? utterance : dictatedEmail(utterance)).match(
+      evidence.match(
         /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g,
       ) ?? [];
     if (new Set(matches.map((m) => m.toLowerCase())).size > 1)
