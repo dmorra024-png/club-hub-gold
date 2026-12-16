@@ -51,7 +51,11 @@ BEGIN
  END IF;
  IF p_plan_id IS NOT NULL THEN
   IF p_confirmed_cents IS NULL THEN RAISE EXCEPTION 'Confirma la cuota del socio' USING errcode='22023'; END IF;
-  result_id:=public.confirm_membership_with_receipt(p_confirmed_cents,NULL,p_member,p_method,p_plan_id,false,p_request);
+  IF to_regprocedure('public.confirm_membership_with_receipt(jsonb,uuid,text,uuid,boolean,date,integer)') IS NOT NULL THEN
+   result_id:=public.confirm_membership_with_receipt(p_member,p_plan_id,p_method,p_request,false,NULL,p_confirmed_cents);
+  ELSE
+   result_id:=public.confirm_membership_with_receipt(p_confirmed_cents,NULL,p_member,p_method,p_plan_id,false,p_request);
+  END IF;
  ELSE
   result_id:=public.save_membership_with_receipt(p_member,NULL,p_method,p_request,false,NULL);
  END IF;

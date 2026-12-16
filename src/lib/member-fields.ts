@@ -47,7 +47,7 @@ export function defaultFieldConfig(): FieldConfigMap {
 export function mergeFieldConfig(rows: Array<{ field_key: string; visible: boolean; required: boolean }>): FieldConfigMap {
   const base = defaultFieldConfig();
   for (const r of rows) {
-    if (r.field_key in base) base[r.field_key as MemberFieldKey] = { visible: r.visible, required: r.required };
+    if (r.field_key !== "birth_date" && Object.hasOwn(base, r.field_key)) base[r.field_key as MemberFieldKey] = { visible: r.visible, required: r.required };
   }
   return base;
 }

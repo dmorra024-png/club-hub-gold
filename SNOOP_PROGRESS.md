@@ -16,3 +16,9 @@ Branch unico `snoop-final-release`. Nessun deploy o collegamento a database real
 - Finalizzazione · ripetere test sul commit finale, aggiungere CI senza deploy e predisporre anteprima isolata.
 
 Nella macchina di lavoro, caricare `source /tmp/snoop-env` prima dei test. La build locale di verifica ascolta su 127.0.0.1:3001. I browser e i test che aprono una porta locale richiedono supporto di rete locale.
+
+## Regole soci e accesso
+
+- Aggiunte le migrazioni locali 20261216065227 e 20261216065708. Nessuna riscrittura dello storico. La verifica richiede 18 anni compiuti nel fuso di Madrid. Gli accessi manuali richiedono riscontro del documento e hanno identificativi di richiesta, lock di riga e rilevamento letture ravvicinate.
+- Corretto l'ordine degli argomenti della quota con avalador per entrambi gli schemi supportati. Prove PGlite su schema combinato in tests/helpers/release-db.mjs, 4 gruppi su 4 superati con iscrizione, rinnovo, QR, rifiuto accesso, importazione e ripristino. Test app socio iniziali 101 su 101.
+- Da completare il collegamento della nuova procedura di importazione all'interfaccia, il collaudo browser integrato, la verifica CI e la revisione finale. Lo schema di integrazione necessita anche degli script elencati dal bootstrap contabile.

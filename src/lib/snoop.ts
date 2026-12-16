@@ -1,3 +1,4 @@
+import { calendarDate, madridToday } from "./member-administration";
 import { supabase } from "@/integrations/supabase/client";
 
 export function formatPrice(cents: number) {
@@ -10,9 +11,10 @@ export function daysBetween(from: Date, to: Date) {
 }
 
 export function expiryBadge(expiresAt: string | Date): { label: string; color: string; days: number } {
-  const today = new Date(); today.setHours(0, 0, 0, 0);
-  const exp = typeof expiresAt === "string" ? new Date(expiresAt) : expiresAt;
-  const days = daysBetween(today, exp);
+  const date = typeof expiresAt === "string" ? calendarDate(expiresAt) :
+    Number.isFinite(expiresAt.getTime()) ? madridToday(expiresAt) : null;
+  if (!date) return { label: "Sin verificar", color: "bg-destructive/20 text-destructive border-destructive/40", days: -1 };
+  const days = daysBetween(new Date(madridToday()), new Date(date));
   if (days < 0) return { label: `Caducada (${Math.abs(days)} d)`, color: "bg-destructive/20 text-destructive border-destructive/40", days };
   if (days <= 7) return { label: `${days} d`, color: "bg-orange-500/15 text-orange-300 border-orange-500/40", days };
   if (days <= 30) return { label: `${days} d`, color: "bg-yellow-500/15 text-yellow-300 border-yellow-500/40", days };

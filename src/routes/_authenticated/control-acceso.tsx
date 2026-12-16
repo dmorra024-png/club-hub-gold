@@ -12,6 +12,8 @@ import {
   Users,
 } from "lucide-react";
 import { Html5Qrcode } from "html5-qrcode";
+import { verifySnoopSocioScan } from "@/lib/socio-qr-scanner.functions";
+import { decodeLegacyMemberQr } from "@/lib/legacy-member-qr";
 import { useAuth } from "@/hooks/useAuth";
 import {getClubAccessControl} from "@/lib/club-access-control.functions";
 
@@ -35,12 +37,13 @@ function ControlAccesoPage() {
   const { scanner: openScanner } = Route.useSearch();
   const { access, can, loading: accessLoading, accessError } = useAuth();
   const canScan = can("manage_members");
+  const [accessCheckFailed, setAccessCheckFailed] = useState(false);
   const [accessControlEnabled,setAccessControlEnabled]=useState<boolean|null>(null);
   useEffect(()=>{
     if(accessLoading||!access.clubId)return;
     let active=true;
-    const refresh=()=>getClubAccessControl().then(r=>{if(active)setAccessControlEnabled(r.enabled);})
-      .catch(()=>{if(active)setAccessControlEnabled(false);});
+    const refresh=()=>getClubAccessControl().then(r=>{if(active){setAccessCheckFailed(false);setAccessControlEnabled(r.enabled);}})
+      .catch(()=>{if(active){setAccessControlEnabled(null); setAccessCheckFailed(true);}});
     refresh();
     window.addEventListener("snoop:club-access-changed",refresh);
     return()=>{active=false;window.removeEventListener("snoop:club-access-changed",refresh);};
@@ -55,7 +58,10 @@ function ControlAccesoPage() {
   const cameraPending = useRef(false);
   const cameraMounted = useRef(false);
   const cameraFailed = useRef(false);
-  const [scanning, setScanning] = useState(false);
+  const scanning = useRef(false);
+  const activeRequest = useRef(false);
+  const statsGeneration = useRef(0);
+  const [statsState, setStatsState] = useState<"loading" | "ready" | "error">("loading");
   const [manualCode, setManualCode] = useState("");
   const [busy, setBusy] = useState(false);
   const [recents, setRecents] = useState<Recent[]>([]);
@@ -68,14 +74,19 @@ function ControlAccesoPage() {
 
   async function refreshStats() {
     if (!clubId || !scanPermission.current) return;
-    const startToday = new Date();
-    startToday.setHours(0, 0, 0, 0);
-    const { data } = await supabase
-      .from("check_ins")
-      .select("id,direction,created_at,member_id,members(member_number,first_name,last_name)")
-      .eq("club_id", clubId)
-      .order("created_at", { ascending: false })
-      .limit(50);
+    const version = ++statsGeneration.current;
+    const [{ data, error }, totals] = await Promise.all([
+      supabase.from("check_ins")
+        .select("id,direction,created_at,member_id,members(member_number,first_name,last_name)")
+        .eq("club_id", clubId).order("created_at", { ascending: false }).limit(50),
+      (supabase as any).rpc("snoop_access_totals"),
+    ]);
+    if (version !== statsGeneration.current || !scanPermission.current) return;
+    if (error || totals.error || !["entries", "exits", "inside"].every(k => Number.isInteger(totals.data?.[k]))) {
+      setRecents([]);
+      setStatsState("error");
+      return;
+    }
     const list: Recent[] = ((data as any[]) ?? []).map((r) => ({
       id: r.id,
       direction: r.direction,
@@ -86,103 +97,63 @@ function ControlAccesoPage() {
     }));
     setRecents(list);
 
-    // Today counts
-    const today = list.filter((r) => new Date(r.created_at) >= startToday);
-    setInToday(today.filter((r) => r.direction === "in").length);
-    setOutToday(today.filter((r) => r.direction === "out").length);
-
-    // Inside now: for each member seen today, direction of last event
-    const seen = new Map<string, "in" | "out">();
-    for (const r of list) {
-      if (!seen.has(r.member_number)) seen.set(r.member_number, r.direction);
-    }
-    let inside = 0;
-    seen.forEach((v) => {
-      if (v === "in") inside++;
-    });
-    setInsideNow(inside);
+    setInToday(totals.data.entries);
+    setOutToday(totals.data.exits);
+    setInsideNow(totals.data.inside);
+    setStatsState("ready");
   }
   useEffect(() => {
-    refreshStats(); /* eslint-disable-next-line */
-  }, [clubId, canScan]);
+    setRecents([]);
+    setStatsState("loading");
+    void refreshStats();
+    return () => { statsGeneration.current++; };
+  }, [clubId, canScan, accessControlEnabled]);
 
   // Focus manual input for hardware scanners
   useEffect(() => {
     if (!openScanner) inputRef.current?.focus();
   }, [openScanner]);
 
-  function parseCode(raw: string): string | null {
-    const trimmed = raw.trim();
-    if (!trimmed) return null;
-    // Accept "SNOOP:0000123" or raw digits
-    const m = trimmed.match(/(?:SNOOP:)?([A-Za-z0-9_-]{3,32})/);
-    return m ? m[1] : null;
-  }
-
   async function registerScan(rawCode: string) {
-    if (!scanPermission.current) {
-      toast.error("Control de acceso desactivado o sin permisos");
-      return;
-    }
-    if (!clubId) {
-      toast.error("Sin club");
-      return;
-    }
-    const code = parseCode(rawCode);
-    if (!code) {
-      toast.error("Código no válido");
-      return;
-    }
-    // De-bounce identical scans within 3s
+    if (activeRequest.current || !scanPermission.current || !clubId) return;
+    const code = rawCode.trim();
+    const secure = code.startsWith("ssc2.");
+    const number = decodeLegacyMemberQr(code) ?? (/^\d{1,5}$/.test(code) ? code.padStart(7, "0") : null);
+    if (!secure && !number) return toast.error("Código no válido");
     const now = Date.now();
     if (lastScanRef.current.code === code && now - lastScanRef.current.t < 3000) return;
     lastScanRef.current = { code, t: now };
-
+    activeRequest.current = true;
     setBusy(true);
     try {
-      const { data: member } = await supabase
-        .from("members")
-        .select("id, first_name, last_name, member_number")
-        .eq("club_id", clubId)
-        .eq("member_number", code)
-        .maybeSingle();
-      if (!member) {
-        toast.error(`Socio ${code} no encontrado`);
-        return;
-      }
-
-      // Determine direction: alternate based on last event today
-      const startToday = new Date();
-      startToday.setHours(0, 0, 0, 0);
-      const { data: last } = await supabase
-        .from("check_ins")
-        .select("direction")
-        .eq("club_id", clubId)
-        .eq("member_id", (member as any).id)
-        .gte("created_at", startToday.toISOString())
-        .order("created_at", { ascending: false })
-        .limit(1)
-        .maybeSingle();
-      const nextDir: "in" | "out" = (last as any)?.direction === "in" ? "out" : "in";
-
-      const { data: u } = await supabase.auth.getUser();
-      const { error } = await supabase.from("check_ins").insert({
-        club_id: clubId,
-        member_id: (member as any).id,
-        direction: nextDir,
-        scanned_by: u.user?.id ?? null,
+      const match = secure ? await verifySnoopSocioScan({ data: { token: code } }) : null;
+      const query = supabase.from("members")
+        .select("id,first_name,last_name,member_number,dni_number")
+        .eq("club_id", clubId);
+      const { data: member, error: lookupError } = await (match
+        ? query.eq("id", match.memberId)
+        : query.eq("member_number", number!)).maybeSingle();
+      if (lookupError) throw new Error("No se pudo consultar la ficha. Revisa la conexión.");
+      if (!member || !member.dni_number?.trim()) return toast.error("No se encontró una identidad verificable en este club.");
+      if (!scanPermission.current) return;
+      const document = window.prompt(`Comprueba el documento original de ${member.first_name} ${member.last_name} · #${member.member_number}. Introduce el DNI o NIE para confirmar el movimiento.`);
+      if (!document?.trim() || !scanPermission.current) return;
+      const { data, error } = await (supabase as any).rpc("snoop_record_access", {
+        p_member: member.id, p_request: crypto.randomUUID(), p_document: document.trim(),
       });
-      if (error) throw error;
-
-      toast.success(
-        `${nextDir === "in" ? "✓ Entrada" : "↩ Salida"} · ${(member as any).first_name} ${(member as any).last_name}`,
-      );
-      refreshStats();
-    } catch (e: any) {
-      toast.error(e.message ?? "Error al registrar");
+      if (error || !data?.id || data.member !== member.id || !["in", "out"].includes(data.direction)) {
+        if (error?.code === "42501") throw new Error("No tienes permiso para registrar este acceso.");
+        if (["23514", "23505"].includes(error?.code)) throw new Error(error.message);
+        throw new Error("Movimiento sin confirmar. Comprueba el historial antes de repetir.");
+      }
+      toast.success(`${data.direction === "in" ? "✓ Entrada" : "↩ Salida"} · ${member.first_name} ${member.last_name}`);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Error al registrar");
     } finally {
+      activeRequest.current = false;
       setBusy(false);
       setManualCode("");
+      void refreshStats();
       inputRef.current?.focus();
     }
   }
@@ -200,7 +171,7 @@ function ControlAccesoPage() {
       } catch {}
       readerRef.current = null;
       setScannerOn(false);
-      setScanning(false);
+      scanning.current = false;
       return;
     }
     cameraPending.current = true;
@@ -213,9 +184,9 @@ function ControlAccesoPage() {
         { facingMode: "environment" },
         { fps: 10, qrbox: { width: 240, height: 240 } },
         (decoded) => {
-          if (scanning) return;
-          setScanning(true);
-          registerScan(decoded).finally(() => setTimeout(() => setScanning(false), 1200));
+          if (scanning.current) return;
+          scanning.current = true;
+          registerScan(decoded).finally(() => setTimeout(() => {scanning.current = false;}, 1200));
         },
         () => {},
       );
@@ -308,10 +279,12 @@ function ControlAccesoPage() {
       title="Control de acceso"
       subtitle="Escanea el QR del socio para registrar entrada o salida"
     >
+      {accessCheckFailed && <p role="alert">No se pudo comprobar el control de acceso. <button onClick={() => window.location.reload()}>Reintentar</button></p>}
+      {statsState === "error" && <p role="alert">No se pudo cargar el historial. <button onClick={() => void refreshStats()}>Reintentar</button></p>}
       <div className="grid md:grid-cols-3 gap-4 mb-6">
-        <Stat label="Dentro ahora" value={insideNow} icon={Users} accent />
-        <Stat label="Entradas hoy" value={inToday} icon={ArrowRight} />
-        <Stat label="Salidas hoy" value={outToday} icon={ArrowLeftIcon} />
+        <Stat label="Dentro ahora" value={statsState === "ready" ? insideNow : "—"} icon={Users} accent />
+        <Stat label="Entradas hoy" value={statsState === "ready" ? inToday : "—"} icon={ArrowRight} />
+        <Stat label="Salidas hoy" value={statsState === "ready" ? outToday : "—"} icon={ArrowLeftIcon} />
       </div>
 
       <div className="grid md:grid-cols-2 gap-6">
@@ -379,8 +352,7 @@ function ControlAccesoPage() {
             </button>
           </form>
           <p className="text-[10px] text-muted-foreground mt-3 leading-relaxed">
-            Enfoca este campo y pasa el código con tu lector USB/Bluetooth. Se registra
-            automáticamente entrada o salida según el último movimiento del día.
+            Usa el lector o escribe el número. Comprueba el documento del socio antes de confirmar.
           </p>
         </div>
       </div>
@@ -439,7 +411,7 @@ function Stat({
   accent,
 }: {
   label: string;
-  value: number;
+  value: number | string;
   icon: any;
   accent?: boolean;
 }) {

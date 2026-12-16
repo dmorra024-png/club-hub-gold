@@ -1,5 +1,6 @@
 import { voiceInteger } from "./voice-numbers.ts";
-export function calendarDate(value: string): string | null {
+export function calendarDate(value: unknown): string | null {
+  if (typeof value !== "string") return null;
   const text = value.trim();
   let match = text.match(/^(\d{4})-(\d{2})-(\d{2})$/);
   if (!match) {
@@ -26,11 +27,13 @@ export function madridToday(now = new Date()): string {
   return `${value("year")}-${value("month")}-${value("day")}`;
 }
 
-export function isAdult(birth: string, today = madridToday()): boolean {
+export function isAdult(birth: unknown, today = madridToday()): boolean {
   const date = calendarDate(birth);
-  if (!date || !calendarDate(today) || date > today) return false;
-  const age = Number(today.slice(0, 4)) - Number(date.slice(0, 4));
-  return age > 18 || (age === 18 && today.slice(5) >= date.slice(5));
+  const reference = calendarDate(today);
+  // A legacy placeholder was written for missing dates. Never infer age from it.
+  if (!date || date === "1900-01-01" || !reference || date > reference) return false;
+  const age = Number(reference.slice(0, 4)) - Number(date.slice(0, 4));
+  return age > 18 || (age === 18 && reference.slice(5) >= date.slice(5));
 }
 
 export function addCalendarDays(value: string, days: number): string {

@@ -111,3 +111,11 @@ test("search preserves identifiers and money parsing rejects silent coercions", 
   assert.equal(parseCashCents("12,50"), 1250);
   for (const value of ["-1", "", "1e3", "NaN", "1.234", "21474836.48"]) assert.equal(parseCashCents(value), null);
 });
+
+test("missing and legacy dates never prove adulthood, even with an old club configuration", async () => {
+  const { mergeFieldConfig } = await import("../src/lib/member-fields.ts");
+  for (const date of [null, undefined, "", 0, "1900-01-01", "01/01/1900", "1999-02-29", "1990-04-04abc"])
+    assert.equal(isAdult(date), false);
+  assert.deepEqual(mergeFieldConfig([{field_key:"birth_date", visible:false, required:false}]).birth_date,
+    { visible:true, required:true });
+});

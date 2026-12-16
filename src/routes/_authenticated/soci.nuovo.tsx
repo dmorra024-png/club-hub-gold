@@ -285,11 +285,12 @@ function NewSocio() {
       const { getCurrentClubId } = await import("@/lib/club");
       const clubId = await getCurrentClubId();
       if (!clubId) return;
-      const { data } = await supabase
+      const { data, error } = await supabase
         .from("club_member_field_config")
         .select("field_key, visible, required")
         .eq("club_id", clubId);
       if (!voiceMounted.current) return;
+      if (error || !data) { failRegistration("No se pudieron comprobar los campos del club. Vuelve a cargar antes de inscribir."); return; }
       setFieldCfg(mergeFieldConfig((data as any) ?? []));
       fieldConfigReady.current = true;
     })();
@@ -461,6 +462,7 @@ function NewSocio() {
 
   async function submit(confirmedCents?: number) {
     setRegistrationError("");
+    if (!fieldConfigReady.current || !plansReady.current) return failRegistration("Esperando las condiciones de inscripción del club.");
     if (!ocrReviewed) return failRegistration("Comprueba y confirma los datos del documento antes de guardar.");
     if (savingRef.current || !navigator.onLine)
       return failRegistration("Espera a que termine el envío y comprueba la conexión.");
@@ -475,16 +477,15 @@ function NewSocio() {
         return failRegistration("Busca y confirma un socio avalador ya registrado.");
     }
     const vis = (k: keyof FieldConfigMap) => fieldCfg[k].visible;
-    if (req("birth_date")) {
-      if (!form.birth_date) return failRegistration("Falta la fecha de nacimiento");
-      if (!calendarDate(form.birth_date)) return failRegistration("Fecha de nacimiento no válida");
-      if (!isAdult(form.birth_date)) return failRegistration("El socio debe ser mayor de edad");
-    }
+    if (!form.birth_date) return failRegistration("Falta la fecha de nacimiento");
+    if (!calendarDate(form.birth_date) || form.birth_date === "1900-01-01") return failRegistration("Fecha de nacimiento no válida");
+    if (!isAdult(form.birth_date)) return failRegistration("El socio debe ser mayor de edad");
     if (req("address") && !form.address.trim()) return failRegistration("Falta la dirección");
     if (req("city") && !form.city.trim()) return failRegistration("Falta la ciudad");
     if (req("postal_code") && !form.postal_code.trim())
       return failRegistration("Falta el código postal");
     if (req("phone") && !form.phone.trim()) return failRegistration("Falta el teléfono");
+    if (form.email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())) return failRegistration("Email no válido");
     if (req("email") && !form.email.trim()) return failRegistration("Falta el email");
     if (req("dni_number") && !form.dni_number.trim()) return failRegistration("Falta el número de DNI");
     if (req("dni_photo") && !form.dni_file) return failRegistration("Falta la foto del DNI");
@@ -508,7 +509,8 @@ function NewSocio() {
       if (authError || !user.user) throw new Error("Inicia sesión antes de guardar");
       const { getCurrentClubId } = await import("@/lib/club");
       const clubId = await getCurrentClubId();
-      if (!clubId) throw new Error("No tienes un club asignado");
+      if (!clubId || clubId !== liveAuth.access.clubId || !liveAuth.can("manage_members") || liveAuth.accessError)
+        throw new Error("No tienes permiso para inscribir en este club.");
       const memberId = registrationId.current;
       const dniPath = `clubs/${clubId}/members/${memberId}/dni.jpg`;
       const sigPath = `clubs/${clubId}/members/${memberId}/signature.png`;
@@ -540,7 +542,7 @@ function NewSocio() {
             avalador_first_name: "",
             avalador_last_name: "",
             avalador_member_number: fieldCfg.avalador.visible ? (avaladorResolved?.member_number ?? "") : "",
-            birth_date: form.birth_date || "1900-01-01",
+            birth_date: form.birth_date,
             address: form.address.trim() || null,
             city: form.city.trim(),
             postal_code: form.postal_code.trim() || null,
@@ -728,6 +730,14 @@ function NewSocio() {
 
       <div
         data-snoop-member-form
+        onKeyDown={(event) => {
+          if (event.key !== "Enter" || event.nativeEvent.isComposing || !(event.target instanceof HTMLInputElement)) return;
+          const fields = Array.from(event.currentTarget.querySelectorAll<HTMLInputElement>("input[data-quick-entry]:enabled"));
+          const current = fields.indexOf(event.target);
+          if (current < 0 || !fields[current + 1]) return;
+          event.preventDefault();
+          fields[current + 1].focus();
+        }}
         className="bg-card/60 border border-neon/20 rounded-2xl p-6 md:p-8 max-w-3xl backdrop-blur space-y-8"
       >
         {/* Datos personales */}
@@ -1016,12 +1026,21 @@ function Inp({
         {label}
       </span>
       <input
+        data-quick-entry
+        enterKeyHint="next"
+        autoComplete="off"
+        autoCapitalize={type === "email" ? "none" : "words"}
+        aria-required={label.endsWith("*")}
+        aria-invalid={type === "date" && value ? !isAdult(value) : undefined}
         type={type}
         value={value}
         placeholder={placeholder}
         onChange={(e) => onChange(e.target.value)}
         className="w-full bg-input border border-border rounded-md px-3 py-2.5 text-sm focus:border-neon focus:ring-2 focus:ring-neon/20 outline-none transition"
       />
+      {type === "date" && value && !isAdult(value) && (
+        <span role="alert" className="mt-1 block text-sm text-destructive">Verifica el documento. Se requiere una fecha válida y 18 años cumplidos.</span>
+      )}
     </label>
   );
 }
