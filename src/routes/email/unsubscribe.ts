@@ -1,13 +1,6 @@
 import { createClient } from "@supabase/supabase-js";
 import { createFileRoute } from "@tanstack/react-router";
 
-function redactEmail(email: string | null | undefined): string {
-  if (!email) return "***";
-  const [localPart, domain] = email.split("@");
-  if (!localPart || !domain) return "***";
-  return `${localPart[0]}***@${domain}`;
-}
-
 export const Route = createFileRoute("/email/unsubscribe")({
   server: {
     handlers: {
@@ -32,7 +25,7 @@ export const Route = createFileRoute("/email/unsubscribe")({
         // Look up the token
         const { data: tokenRecord, error: lookupError } = await supabase
           .from("email_unsubscribe_tokens")
-          .select("*")
+          .select("used_at")
           .eq("token", token)
           .maybeSingle();
 
@@ -92,60 +85,14 @@ export const Route = createFileRoute("/email/unsubscribe")({
 
         const supabase = createClient(supabaseUrl, supabaseServiceKey);
 
-        // Look up the token
-        const { data: tokenRecord, error: lookupError } = await supabase
-          .from("email_unsubscribe_tokens")
-          .select("*")
-          .eq("token", token)
-          .maybeSingle();
-
-        if (lookupError || !tokenRecord) {
+        const { data, error } = await supabase.rpc("snoop_unsubscribe", { p_token: token });
+        if (error || !data || typeof data.success !== "boolean") {
+          return Response.json({ error: "Could not confirm unsubscribe" }, { status: 500 });
+        }
+        if (data.reason === "invalid") {
           return Response.json({ error: "Invalid or expired token" }, { status: 404 });
         }
-
-        if (tokenRecord.used_at) {
-          return Response.json({ success: false, reason: "already_unsubscribed" });
-        }
-
-        // Atomic check-and-update to avoid TOCTOU race
-        const { data: updated, error: updateError } = await supabase
-          .from("email_unsubscribe_tokens")
-          .update({ used_at: new Date().toISOString() })
-          .eq("token", token)
-          .is("used_at", null)
-          .select()
-          .maybeSingle();
-
-        if (updateError) {
-          console.error("Failed to mark token as used", { error: updateError, token });
-          return Response.json({ error: "Failed to process unsubscribe" }, { status: 500 });
-        }
-
-        if (!updated) {
-          return Response.json({ success: false, reason: "already_unsubscribed" });
-        }
-
-        // Add email to suppressed list (upsert to handle duplicates)
-        const { error: suppressError } = await supabase
-          .from("suppressed_emails")
-          .upsert(
-            { email: tokenRecord.email.toLowerCase(), reason: "unsubscribe" },
-            { onConflict: "email" },
-          );
-
-        if (suppressError) {
-          console.error("Failed to suppress email", {
-            error: suppressError,
-            email_redacted: redactEmail(tokenRecord.email),
-          });
-          return Response.json({ error: "Failed to process unsubscribe" }, { status: 500 });
-        }
-
-        console.log("Email unsubscribed", {
-          email_redacted: redactEmail(tokenRecord.email),
-        });
-
-        return Response.json({ success: true });
+        return Response.json(data, { headers: { "Cache-Control": "no-store" } });
       },
     },
   },

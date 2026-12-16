@@ -15,6 +15,7 @@ export function ImportedMemberReview({ club, member, onVerified }: Props) {
   const pad = useRef<SignaturePadHandle>(null);
   const lock = useRef(false);
   const [document, setDocument] = useState<File>();
+  const [sponsor, setSponsor] = useState("");
   const [consent, setConsent] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
@@ -37,6 +38,7 @@ export function ImportedMemberReview({ club, member, onVerified }: Props) {
         p_birth: member.birth_date,
         p_document: member.dni_number,
         p_version: CONTRACT_VERSION,
+        p_sponsor: sponsor.trim() || null,
       });
       if (error || data !== member.id) {
         setMessage(
@@ -66,6 +68,17 @@ export function ImportedMemberReview({ club, member, onVerified }: Props) {
           El acceso está bloqueado. Comprueba los datos con el documento original, incluida la fecha
           de nacimiento.
         </p>
+        <label className="block">
+          Nº de socio avalador, si lo requiere el club
+          <input
+            value={sponsor}
+            onChange={(e) => setSponsor(e.target.value)}
+            maxLength={60}
+            disabled={busy}
+            placeholder="Ej. 0000123"
+            className="block rounded-lg bg-input w-full p-3 mt-2 border border-border"
+          />
+        </label>
         <label className="block">
           Foto del documento
           <input

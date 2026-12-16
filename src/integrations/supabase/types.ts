@@ -823,7 +823,8 @@ export type Database = {
       snoop_member_import: { Args: { p_action: string; p_club: string; p_request?: string | null; p_rows?: Json }; Returns: Json }
       snoop_record_access: { Args: { p_member: string; p_request: string; p_document: string }; Returns: Json }
       snoop_access_totals: { Args: Record<PropertyKey, never>; Returns: Json }
-      snoop_confirm_import: { Args: { p_member: string; p_birth: string; p_document: string; p_version: string }; Returns: string }
+      snoop_confirm_import: { Args: { p_member: string; p_birth: string; p_document: string; p_version: string; p_sponsor?: string | null }; Returns: string }
+      snoop_unsubscribe: { Args: { p_token: string }; Returns: Json }
       snoop_access_context: { Args: Record<PropertyKey, never>; Returns: Json }
       lookup_receipt_members: {
         Args: { p_club_id: string; p_query: string }

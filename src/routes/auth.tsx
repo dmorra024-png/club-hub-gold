@@ -156,7 +156,8 @@ function AuthPage() {
               <input
                 required
                 type="password"
-                minLength={6}
+                minLength={mode === "signin" ? 6 : 12}
+                placeholder={mode === "signin" ? undefined : "Mínimo 12 caracteres"}
                 autoComplete={mode === "signin" ? "current-password" : "new-password"}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}

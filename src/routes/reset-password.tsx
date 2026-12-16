@@ -37,15 +37,6 @@ function ResetPassword() {
 
   useEffect(() => {
     let cancelled = false;
-    const { data: sub } = supabase.auth.onAuthStateChange((event) => {
-      if (event === "PASSWORD_RECOVERY") {
-        if (!cancelled) {
-          setReady(true);
-          setErrorMsg(null);
-        }
-      }
-    });
-
     verification.current ??= (async () => {
       const url = new URL(window.location.href);
       const hash = new URLSearchParams(url.hash.replace(/^#/, ""));
@@ -60,6 +51,11 @@ function ResetPassword() {
       const accessToken = hash.get("access_token"),
         refreshToken = hash.get("refresh_token");
       if (accessToken && refreshToken) {
+        const flow = hash.get("type") || url.searchParams.get("type");
+        if (flow !== "recovery" && flow !== "invite") {
+          clean();
+          throw new Error("Enlace inválido o caducado. Solicita un nuevo email de recuperación.");
+        }
         clean();
         const { error } = await supabase.auth.setSession({
           access_token: accessToken,
@@ -89,11 +85,7 @@ function ResetPassword() {
         return true;
       }
       if (type === "invite" || type === "recovery") clean();
-      for (let i = 0; i < 12; i++) {
-        const { data } = await supabase.auth.getSession();
-        if (data.session) return true;
-        await new Promise((r) => setTimeout(r, 250));
-      }
+      // A regular signed-in session does not prove possession of a recovery link.
       throw new Error("Enlace inválido o caducado. Solicita un nuevo email de recuperación.");
     })();
     verification.current
@@ -109,7 +101,6 @@ function ResetPassword() {
 
     return () => {
       cancelled = true;
-      sub.subscription.unsubscribe();
     };
   }, []);
 
@@ -119,8 +110,8 @@ function ResetPassword() {
     if (pw !== pw2) return toast.error("Las contraseñas no coinciden");
     setLoading(true);
     try {
-      if (pw.length < 8) {
-        toast.error("La contraseña debe tener al menos 8 caracteres");
+      if (pw.length < 12) {
+        toast.error("La contraseña debe tener al menos 12 caracteres");
         return;
       }
       const { error } = await supabase.auth.updateUser({ password: pw });
@@ -150,19 +141,16 @@ function ResetPassword() {
             </button>
           </div>
         ) : (
-          <form
-            onSubmit={submit}
-            className="snoop-auth-panel space-y-4"
-          >
+          <form onSubmit={submit} className="snoop-auth-panel space-y-4">
             <h2 className="font-display text-xl text-neon">Nueva contraseña</h2>
             {!ready && <p className="text-xs text-muted-foreground">Validando enlace…</p>}
             <input
               required
               type="password"
-              minLength={8}
+              minLength={12}
               autoComplete="new-password"
               aria-label="Nueva contraseña"
-              placeholder="Nueva contraseña (mínimo 8 caracteres)"
+              placeholder="Nueva contraseña (mínimo 12 caracteres)"
               value={pw}
               onChange={(e) => setPw(e.target.value)}
               className="w-full bg-input border border-border rounded-md px-3 py-2 text-sm focus:border-neon outline-none"
@@ -170,7 +158,7 @@ function ResetPassword() {
             <input
               required
               type="password"
-              minLength={8}
+              minLength={12}
               autoComplete="new-password"
               aria-label="Repite contraseña"
               placeholder="Repite contraseña"

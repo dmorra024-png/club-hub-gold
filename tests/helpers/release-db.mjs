@@ -15,6 +15,7 @@ export const releaseSchemaFiles = [
   "apps/socio/schema/SCANNER_RPC_REVIEW_ONLY.sql",
   "supabase/migrations/20261216065227_snoop_member_safety.sql",
   "supabase/migrations/20261216065708_snoop_member_import.sql",
+  "supabase/migrations/20261216072514_release_access_and_email_integrity.sql",
 ];
 
 export async function releaseDatabase() {

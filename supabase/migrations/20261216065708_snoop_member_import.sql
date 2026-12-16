@@ -106,9 +106,9 @@ REVOKE ALL ON FUNCTION snoop_private.manage_import(text,uuid,uuid,jsonb),public.
 GRANT EXECUTE ON FUNCTION snoop_private.manage_import(text,uuid,uuid,jsonb),public.snoop_member_import(text,uuid,uuid,jsonb) TO authenticated;
 
 -- The reviewer must supply original identity evidence, not just a member number.
-CREATE FUNCTION snoop_private.confirm_import(p_member uuid,p_birth date,p_document text,p_version text)
+CREATE FUNCTION snoop_private.confirm_import(p_member uuid,p_birth date,p_document text,p_version text,p_sponsor text)
 RETURNS uuid LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
-DECLARE c uuid:=public.current_club_id(); m public.members; prefix text;
+DECLARE c uuid:=public.current_club_id(); m public.members; prefix text; sponsor public.members;
 BEGIN
  IF auth.uid() IS NULL OR c IS NULL OR NOT public.can_operate_club(c,'manage_members')
  THEN RAISE EXCEPTION 'Sin permiso' USING ERRCODE='42501'; END IF;
@@ -119,16 +119,26 @@ BEGIN
  IF NOT EXISTS(SELECT FROM storage.objects WHERE bucket_id='snoop-docs' AND name=prefix||'dni.jpg')
  OR NOT EXISTS(SELECT FROM storage.objects WHERE bucket_id='snoop-docs' AND name=prefix||'signature.png')
  THEN RAISE EXCEPTION 'Falta el documento o la firma' USING ERRCODE='23514'; END IF;
- UPDATE public.members SET registration_pending=false,dni_photo_path=prefix||'dni.jpg',signature_path=prefix||'signature.png',
+ IF nullif(btrim(p_sponsor),'') IS NOT NULL THEN
+  SELECT * INTO sponsor FROM public.members
+    WHERE club_id=c AND id<>p_member AND member_number=btrim(p_sponsor)
+     AND NOT registration_pending AND snoop_private.adult(birth_date)
+     AND expires_at>=(statement_timestamp() AT TIME ZONE 'Europe/Madrid')::date FOR SHARE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'Verifica el número y la vigencia del avalador del club.' USING ERRCODE='23514'; END IF;
+ ELSIF EXISTS(SELECT FROM public.club_member_field_config WHERE club_id=c AND field_key='avalador' AND visible AND required) THEN
+   RAISE EXCEPTION 'El club requiere un socio avalador.' USING ERRCODE='23514';
+ END IF;
+ UPDATE public.members SET avalador_member_id=sponsor.id,avalador_member_number=sponsor.member_number,
+   avalador_first_name=sponsor.first_name,avalador_last_name=sponsor.last_name,registration_pending=false,dni_photo_path=prefix||'dni.jpg',signature_path=prefix||'signature.png',
    contract_signed_at=now(),contract_version=p_version WHERE id=p_member AND club_id=c RETURNING * INTO m;
  IF NOT snoop_private.member_ready(m) THEN RAISE EXCEPTION 'Inscripción incompleta o caducada. Revisa la ficha.' USING ERRCODE='23514'; END IF;
  RETURN p_member;
 END $$;
-CREATE FUNCTION public.snoop_confirm_import(p_member uuid,p_birth date,p_document text,p_version text)
+CREATE FUNCTION public.snoop_confirm_import(p_member uuid,p_birth date,p_document text,p_version text,p_sponsor text DEFAULT NULL)
 RETURNS uuid LANGUAGE sql SECURITY INVOKER SET search_path='' AS $$
- SELECT snoop_private.confirm_import(p_member,p_birth,p_document,p_version)
+ SELECT snoop_private.confirm_import(p_member,p_birth,p_document,p_version,p_sponsor)
 $$;
-REVOKE ALL ON FUNCTION snoop_private.confirm_import(uuid,date,text,text),public.snoop_confirm_import(uuid,date,text,text) FROM PUBLIC,anon;
-GRANT EXECUTE ON FUNCTION snoop_private.confirm_import(uuid,date,text,text),public.snoop_confirm_import(uuid,date,text,text) TO authenticated;
+REVOKE ALL ON FUNCTION snoop_private.confirm_import(uuid,date,text,text,text),public.snoop_confirm_import(uuid,date,text,text,text) FROM PUBLIC,anon;
+GRANT EXECUTE ON FUNCTION snoop_private.confirm_import(uuid,date,text,text,text),public.snoop_confirm_import(uuid,date,text,text,text) TO authenticated;
 NOTIFY pgrst,'reload schema';
 COMMIT;

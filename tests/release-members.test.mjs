@@ -165,7 +165,23 @@ test("imports are scoped, atomic, replayable and undo only untouched batches", a
     await db.query("insert into storage.objects(bucket_id,name) values('snoop-docs',$1)", [
       `clubs/${club}/members/${id}/${file}`,
     ]);
-  assert.equal(await review(), id);
+  await db.query(
+    "insert into club_member_field_config(club_id,field_key,visible,required) values($1,'avalador',true,true)",
+    [club],
+  );
+  await assert.rejects(review(), /requiere un socio avalador/);
+  const sponsored = (number) =>
+    call(1, "snoop_confirm_import($1,$2,$3,'version1',$4)", [
+      id,
+      row.birth_date,
+      row.dni_number,
+      number,
+    ]);
+  await assert.rejects(sponsored("0009999"), /vigencia del avalador/);
+  assert.equal(await sponsored("0000001"), id);
+  await db.query("delete from club_member_field_config where club_id=$1 and field_key='avalador'", [
+    club,
+  ]);
   assert.equal((await scan(id, 821, row.dni_number)).direction, "in");
 });
 
@@ -213,5 +229,60 @@ test("manual and signed access verify scope, evidence, status and stable receipt
       uid(880),
     ]),
     /mayoría de edad/,
+  );
+});
+
+test("staff profile edits cannot forge membership, evidence or enrollment", async () => {
+  for (const assignment of [
+    "expires_at=current_date+7",
+    "signature_path='invalid'",
+    "member_number='0004312'",
+  ]) {
+    await assert.rejects(actor(1, "update members set " + assignment + " where id=$1", [member]), {
+      code: "42501",
+    });
+  }
+  await assert.rejects(
+    actor(
+      1,
+      "insert into members(club_id,first_name,last_name,birth_date,dni_number,expires_at) values($1,'A','B','1999-02-01','NEW999',current_date+90)",
+      [club],
+    ),
+    { code: "42501" },
+  );
+});
+
+test("email suppression consumes the link atomically, is restricted and preserves evidence", async () => {
+  await db.exec(
+    "insert into email_unsubscribe_tokens(token,email) values ('synthetic','Email@example.test'), ('again','again@example.test')",
+  );
+  await assert.rejects(call(1, "snoop_unsubscribe('synthetic')"), { code: "42501" });
+  const run = (token) =>
+    db.transaction(async (tx) => {
+      await tx.exec("set local role service_role");
+      return (await tx.query("select public.snoop_unsubscribe($1) as result", [token])).rows[0]
+        .result;
+    });
+  assert.equal((await run("other")).reason, "invalid");
+  await db.exec(
+    "alter table suppressed_emails add constraint simulate_unavailable check (email <> 'email@example.test')",
+  );
+  await assert.rejects(run("synthetic"), { code: "23514" });
+  assert.equal(
+    (await db.query("select used_at from email_unsubscribe_tokens where token='synthetic'")).rows[0]
+      .used_at,
+    null,
+  );
+  await db.exec("alter table suppressed_emails drop constraint simulate_unavailable");
+  assert.deepEqual(await run("synthetic"), { success: true });
+  assert.equal((await run("synthetic")).reason, "already_unsubscribed");
+  await db.exec(
+    "insert into suppressed_emails(email,reason) values ('again@example.test','bounce')",
+  );
+  assert.deepEqual(await run("again"), { success: true });
+  assert.equal(
+    (await db.query("select reason from suppressed_emails where email='again@example.test'"))
+      .rows[0].reason,
+    "bounce",
   );
 });

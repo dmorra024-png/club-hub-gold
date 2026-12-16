@@ -158,6 +158,10 @@ for (const [label, engine, device] of engines) {
     assert.equal(regen, 2);
     assert.equal(mutations, 0);
     assert.equal(updates, 0);
+    await page.goto(base + "/reset-password", { waitUntil: "networkidle" });
+    await page.getByText("Enlace no válido", { exact: true }).waitFor();
+    assert.equal(await page.locator('input[type="password"]').count(), 0, "Session alone cannot authorize recovery");
+    assert.equal(updates, 0);
     for (const type of ["invite", "recovery"]) {
       await page.close();
       page = await context.newPage();
@@ -169,7 +173,7 @@ for (const [label, engine, device] of engines) {
         .getByRole("button", { name: "Actualizar", exact: true })
         .waitFor({ state: "visible" });
       await page
-        .getByPlaceholder("Nueva contraseña (mínimo 8 caracteres)")
+        .getByPlaceholder("Nueva contraseña (mínimo 12 caracteres)")
         .fill("Synthetic-only-2026!");
       await page.getByPlaceholder("Repite contraseña").fill("Synthetic-only-2026!");
       await page.getByRole("button", { name: "Actualizar", exact: true }).click();

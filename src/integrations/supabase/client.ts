@@ -59,6 +59,8 @@ function createSupabaseClient() {
     },
     auth: {
       storage: typeof window !== "undefined" ? localStorage : undefined,
+      // The recovery page consumes and scrubs its own OTP, PKCE or legacy fragment once.
+      detectSessionInUrl: typeof window !== "undefined" && window.location.pathname !== "/reset-password",
       persistSession: true,
       autoRefreshToken: true,
     },
