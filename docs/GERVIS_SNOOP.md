@@ -1,4 +1,25 @@
-# Gervis Snoop — intelligent coworker (isolated branch)
+# GERVIS in SNOOP
+
+## Integration release
+
+The `snoop-final-release` branch includes the gated assistant. The defaults keep external voice execution and persistent learning disabled. The historical notes below describe previous pilot releases.
+
+### Staging controls
+
+The Worker reads `GERVIS_SNOOP_EXPERIMENTAL=true` and an exact server-side `SNOOP_GERVIS_ORIGIN`, for example `https://stage.example.invalid`. The latter is a single HTTPS origin, with no trailing slash, path or wildcard. An explicit setting replaces the legacy phone-test origin. An invalid override disables GERVIS. The existing Deepgram pilot gate still requires the designated active club administrator, club, permissions, consent, test data and an available usage lease. Voice writes require their own feature flag, an explicit on-screen confirmation and a verified server result.
+
+### Local acceptance
+
+Use the synthetic test build served on loopback with `TEST_BASE_URL` pointing to the server and `TEST_SUPABASE_URL` matching its synthetic Supabase origin. No provider credentials are needed.
+
+- `node scripts/test-deepgram-app.mjs --gervis-drafts` passes simulated PCM from browser capture through the local Workerd gateway. A fake provider scripts the transcript and tool arguments. The real browser screens return field receipts through the gateway. The script checks stock previews, member and product searches, manual edits, corrections, language, scoped activity, control visibility and zero automatic writes. Screenshots and JSON go into `.sandbox/deepgram`.
+- `node scripts/test-deepgram-app.mjs --execution-ui` checks explicit confirmation, cancellation, recovery after reload and outcome checks with a simulated gateway.
+- `node scripts/test-deepgram-app-worker.mjs --gervis --close-retry` checks gateway policy, read scopes, field validation and accounting for synthetic audio sessions.
+- The activity tool counts new members, products, stock movements, membership receipts and orders by current status and creation date. Dates use the Madrid club calendar. Revenue queries use the cash report tools.
+
+These checks cannot establish transcription accuracy, comprehension by the live model or physical microphone reliability. Browser drafts stay unsaved.
+
+## Original pilot notes
 
 ## Objective
 SNOOP is an additional authorized club coworker, not a chatbot or a fixed-command voice remote. The operator speaks naturally in the selected language. SNOOP understands the requested outcome, invokes the existing SNOOP tools, validates results, continues across turns, and asks only for missing information or consent.

@@ -82,12 +82,17 @@ const proposal = (intent, target, fields = {}) => ({
 });
 await mkdir(".sandbox/deepgram", { recursive: true });
 const browserResults = [];
+const selectedDevice = process.argv.find((arg) => arg.startsWith("--device="))?.slice(9);
 for (const [label, engine, device] of [
   ["samsung", chromium, devices["Galaxy S9+"]],
   ["iphone-webkit", webkit, devices["iPhone 13"]],
   ["desktop-chromium", chromium, { viewport: { width: 1440, height: 1000 } }],
   ["tablet-webkit", webkit, devices["iPad Pro 11"]],
-].filter(([label]) => (!process.argv.includes("--desktop") || label === "desktop-chromium") && (!gervisDrafts || ["samsung","iphone-webkit"].includes(label)))) {
+].filter(
+  ([label]) =>
+    (!selectedDevice || selectedDevice === label) &&
+    (!process.argv.includes("--desktop") || label === "desktop-chromium"),
+)) {
   const browser = await engine.launch({
     headless: true,
     ...(engine === chromium
@@ -99,6 +104,7 @@ for (const [label, engine, device] of [
         ? { executablePath: process.env.TEST_WEBKIT_EXECUTABLE_PATH }
         : {}),
   });
+  let gateway;
   try {
     const context = await browser.newContext({ ...device, serviceWorkers: "block" });
     let accountRole = "admin",
@@ -121,13 +127,15 @@ for (const [label, engine, device] of [
     const reloadExecutionId = crypto.randomUUID();
     let capturedInputBytes = 0,
       capturedInputSignal = false;
-    let firstReady, subsequentReady;
-    const readyFirst = new Promise((resolve) => {
+    let firstReady, firstFailure, subsequentReady;
+    const readyFirst = new Promise((resolve, reject) => {
       firstReady = resolve;
+      firstFailure = reject;
     });
     await context.addInitScript(
       ({ auth, key, pendingResume, nativeAudio }) => {
         localStorage.setItem(key, JSON.stringify(auth));
+        localStorage.setItem("snoop:voice-language", "it");
         window.__audio = {
           started: 0,
           stopped: 0,
@@ -357,12 +365,14 @@ for (const [label, engine, device] of [
           data = [
             { field_key: "address", visible: true, required: false },
             { field_key: "postal_code", visible: !gervisDrafts, required: false },
-            ...(gervisDrafts ? [
-              { field_key: "phone", visible: true, required: true },
-              { field_key: "dni_number", visible: true, required: true },
-              { field_key: "email", visible: true, required: false },
-              { field_key: "avalador", visible: true, required: true },
-            ] : []),
+            ...(gervisDrafts
+              ? [
+                  { field_key: "phone", visible: true, required: true },
+                  { field_key: "dni_number", visible: true, required: true },
+                  { field_key: "email", visible: true, required: false },
+                  { field_key: "avalador", visible: true, required: true },
+                ]
+              : []),
           ];
         }
         if (u.pathname.endsWith("/membership_plans")) {
@@ -434,6 +444,20 @@ for (const [label, engine, device] of [
               buy_price: 0,
               sell_price: 0,
             },
+            ...(gervisDrafts
+              ? [
+                  {
+                    id: secondExecutionId,
+                    club_id: club,
+                    category_id: club,
+                    name: "Synthetic Haze",
+                    active: true,
+                    stock: 55,
+                    buy_price: 0,
+                    sell_price: 0,
+                  },
+                ]
+              : []),
           ];
         return json(data);
       }
@@ -456,15 +480,35 @@ for (const [label, engine, device] of [
       if (u.origin !== new URL(base).origin) return route.abort();
       return route.continue();
     });
+    if (gervisDrafts) {
+      const { connectGervisGateway } = await import("../tests/helpers/gervis-browser-gateway.mjs");
+      gateway = await connectGervisGateway(
+        { user: uid, club, token: auth.access_token },
+        (message) => {
+          if (typeof message === "string") {
+            const event = JSON.parse(message);
+            if (event.type === "AppReady") {
+              assert.equal(event.gervis, true);
+              firstReady();
+            }
+            if (event.type === "AppError" || (event.type === "AppClosed" && !stops))
+              console.warn("Unexpected gateway status", event.code);
+          }
+          peer.send(message);
+        },
+      );
+    }
     await context.routeWebSocket("**/api/snoop-deepgram/socket", (ws) => {
       sockets++;
       peer = ws;
       ws.onMessage((message) => {
         if (message === "STOP") {
+          gateway?.send(message);
           stops++;
           return;
         }
         if (typeof message !== "string") {
+          gateway?.send(message);
           capturedInputBytes += message.byteLength;
           const pcm = Buffer.from(message);
           for (let i = 0; i + 1 < pcm.length; i += 2)
@@ -537,13 +581,16 @@ for (const [label, engine, device] of [
           assert.equal(typeof m.id, "string");
           assert.notEqual(m.status, "completed");
           actionReceipts.push(m);
+          gateway?.send(message);
           return;
         }
         assert.equal(m.type, "AppStart");
         assert.equal(m.token, auth.access_token);
+        assert.equal(m.language, "it");
         assert.equal(m.consent, true);
         assert.equal(m.synthetic, true);
-        ws.send(JSON.stringify({ type: "AppReady", ...(gervisDrafts ? {gervis:true} : {}) }));
+        if (gateway) return gateway.start(message).catch(firstFailure);
+        ws.send(JSON.stringify({ type: "AppReady" }));
         firstReady();
         subsequentReady?.();
       });
@@ -578,10 +625,25 @@ for (const [label, engine, device] of [
       "No horizontal overflow",
     );
     await voiceEntry.click();
-    const panel = page.getByRole("dialog", { name: "SNOOP JARVIS 3" });
+    const panel = page.getByRole("dialog", { name: "SNOOP Voice" });
     await panel.waitFor();
+    if (gervisDrafts) {
+      for (const [locale, start] of [
+        ["es", "Iniciar voz"],
+        ["en", "Start voice"],
+        ["it", "Avvia voce"],
+      ]) {
+        await panel.getByRole("combobox").selectOption(locale);
+        await panel.getByRole("button", { name: start, exact: true }).waitFor();
+        assert.equal(await panel.getAttribute("lang"), locale);
+        assert.equal(
+          await page.evaluate(() => localStorage.getItem("snoop:voice-language")),
+          locale,
+        );
+      }
+    }
     await panel.getByRole("checkbox").check();
-    await panel.getByRole("button", { name: "Avvia JARVIS", exact: true }).click();
+    await panel.getByRole("button", { name: "Avvia voce", exact: true }).click();
     if (pendingResume)
       await page.waitForFunction(() => window.__audio.started === 1, {}, { timeout: 4000 });
     let readyDeadline;
@@ -616,7 +678,7 @@ for (const [label, engine, device] of [
         }),
       );
       await panel
-        .locator('[aria-label="Registros autorizados"]')
+        .locator('[aria-label="Dati autorizzati"]')
         .getByText("1. Ana Synthetic", { exact: true })
         .waitFor();
       peer.send(
@@ -637,7 +699,7 @@ for (const [label, engine, device] of [
       const review = panel.locator('[aria-label="Conferma operazione"]');
       await review.getByText("Ana Synthetic", { exact: true }).waitFor();
       assert((await review.innerText()).includes("10,00"));
-      assert((await review.innerText()).includes("Efectivo"));
+      assert((await review.innerText()).includes("Contanti"));
       await review.getByRole("button", { name: "Conferma modifica", exact: true }).click();
       await review.waitFor({ state: "hidden" });
       peer.send(
@@ -694,15 +756,38 @@ for (const [label, engine, device] of [
         // Provider audio phases must not erase a pending transaction's review notice.
         peer.send(JSON.stringify({ type: "AgentThinking" }));
         const phaseMarker = `Synthetic pending review ${action}`;
-        peer.send(JSON.stringify({ type: "ConversationText", role: "assistant", content: phaseMarker }));
+        peer.send(
+          JSON.stringify({ type: "ConversationText", role: "assistant", content: phaseMarker }),
+        );
         await panel.getByText(phaseMarker, { exact: false }).waitFor();
-        await panel.getByRole("status").filter({hasText:"Revisa los cambios antes de confirmar."}).waitFor();
-        assert(!(await panel.innerText()).includes("Proposta annullata"),"A new proposal cannot retain a cancelled-operation message");
-        assert.equal(await panel.getByRole("region",{name:"Registros autorizados",exact:true}).count(),0,"A new confirmation cannot display the previous lookup as its target");
-        const confirmBox=await review.getByRole("button",{name:"Conferma modifica",exact:true}).boundingBox();
-        const cancelBox=await review.getByRole("button",{name:"Annulla proposta",exact:true}).boundingBox();
-        assert(confirmBox&&cancelBox&&confirmBox.height>=44&&cancelBox.height>=44,"Both confirmation controls need mobile touch targets");
-        assert(confirmBox.x+confirmBox.width<=cancelBox.x||confirmBox.y+confirmBox.height<=cancelBox.y,"Confirmation and cancellation controls must never overlap");
+        await panel
+          .getByRole("status")
+          .filter({ hasText: "Controlla le modifiche prima di confermare." })
+          .waitFor();
+        assert(
+          !(await panel.innerText()).includes("Proposta annullata"),
+          "A new proposal cannot retain a cancelled-operation message",
+        );
+        assert.equal(
+          await panel.getByRole("region", { name: "Dati autorizzati", exact: true }).count(),
+          0,
+          "A new confirmation cannot display the previous lookup as its target",
+        );
+        const confirmBox = await review
+          .getByRole("button", { name: "Conferma modifica", exact: true })
+          .boundingBox();
+        const cancelBox = await review
+          .getByRole("button", { name: "Annulla proposta", exact: true })
+          .boundingBox();
+        assert(
+          confirmBox && cancelBox && confirmBox.height >= 44 && cancelBox.height >= 44,
+          "Both confirmation controls need mobile touch targets",
+        );
+        assert(
+          confirmBox.x + confirmBox.width <= cancelBox.x ||
+            confirmBox.y + confirmBox.height <= cancelBox.y,
+          "Confirmation and cancellation controls must never overlap",
+        );
         const text = await review.innerText();
         for (const value of expected)
           assert(text.includes(value), title + " must display " + value);
@@ -726,7 +811,7 @@ for (const [label, engine, device] of [
       peer.send(
         JSON.stringify({ type: "AppExecutionRejected", code: "VOICE_HUMAN_DOCUMENTS_REQUIRED" }),
       );
-      await panel.getByRole("status").filter({ hasText: "Completa documento y firma" }).waitFor();
+      await panel.getByRole("status").filter({ hasText: "Completa documento e firma" }).waitFor();
       assert.equal(executionCancels, 1);
       assert.equal(writes, 0);
       peer.send(
@@ -746,7 +831,7 @@ for (const [label, engine, device] of [
       assert.equal(executionConfirms, 7);
       await voiceEntry.click();
       await panel.waitFor();
-      await panel.getByRole("button", { name: "Avvia JARVIS", exact: true }).click();
+      await panel.getByRole("button", { name: "Avvia voce", exact: true }).click();
       await review.getByText("Recovered synthetic proposal", { exact: true }).waitFor();
       assert.equal(executionRecoveries, 1);
       assert.equal(executionConfirms, 7);
@@ -774,7 +859,7 @@ for (const [label, engine, device] of [
         );
       });
       try {
-        await panel.getByRole("button", { name: "Avvia JARVIS", exact: true }).click();
+        await panel.getByRole("button", { name: "Avvia voce", exact: true }).click();
         await readyThird;
       } finally {
         clearTimeout(subsequentDeadline);
@@ -799,7 +884,7 @@ for (const [label, engine, device] of [
       await page.getByRole("heading", { name: "Productos", exact: true }).waitFor();
       await voiceEntry.click();
       await panel.getByRole("checkbox").check();
-      await panel.getByRole("button", { name: "Avvia JARVIS", exact: true }).click();
+      await panel.getByRole("button", { name: "Avvia voce", exact: true }).click();
       await review.getByText("Recovered synthetic proposal", { exact: true }).waitFor();
       assert.equal(executionRecoveries, 2);
       assert.equal(executionConfirms, 8, "Reload must not repeat a persistent write");
@@ -929,6 +1014,15 @@ for (const [label, engine, device] of [
     await page.waitForFunction(() => window.__audio.context.state === "running");
     const send = async (p, extra = {}) => {
       const actionId = "action-" + crypto.randomUUID();
+      if (gateway) {
+        const feedback = await gateway.turn(page, { id: actionId, ...p.scripted });
+        if (p.intent === "stop") return;
+        const receipt = actionReceipts.find((r) => r.id === actionId);
+        assert(receipt, p.scripted.name + ": " + JSON.stringify(feedback));
+        assert.equal(feedback.ok, receipt.status !== "rejected", JSON.stringify(feedback));
+        assert.equal(feedback.status, receipt.status, JSON.stringify(feedback));
+        return receipt;
+      }
       peer.send(JSON.stringify({ type: "UserStartedSpeaking" }));
       peer.send(JSON.stringify({ type: "AgentThinking" }));
       peer.send(
@@ -936,7 +1030,6 @@ for (const [label, engine, device] of [
           type: "AppProposal",
           id: actionId,
           result: { ok: true, proposal: p },
-          ...(gervisDrafts ? {gervis:true} : {}),
           ...extra,
         }),
       );
@@ -951,77 +1044,295 @@ for (const [label, engine, device] of [
       throw Error("Application did not acknowledge synthetic action " + p.intent);
     };
     if (gervisDrafts) {
-      const {compileGervisAction}=await import("../src/lib/gervis-snoop/action-contract.ts");
-      const semantic=(name,args)=>{const r=compileGervisAction(name,args);assert.equal(r.ok,true,JSON.stringify(r));return r.proposal;};
-      const draft = fields => semantic("snoop_draft_member",fields);
+      const { compileGervisAction } = await import("../src/lib/gervis-snoop/action-contract.ts");
+      const semantic = (name, args, utterance = Object.values(args).join(" ")) => {
+        const r = compileGervisAction(name, args);
+        assert.equal(r.ok, true, JSON.stringify(r));
+        return { ...r.proposal, scripted: { name, args, utterance } };
+      };
+      const draft = (fields, utterance) => semantic("snoop_draft_member", fields, utterance);
+      const capture = async (name, notice) => {
+        await panel
+          .getByRole("status")
+          .filter({ hasText: notice })
+          .waitFor()
+          .catch(async (error) => {
+            console.error(label, name, "Last status:", await panel.getByRole("status").innerText());
+            throw error;
+          });
+        await page
+          .waitForFunction(() => {
+            const shell = document.querySelector(".premium-shell");
+            const bar = document.querySelector('.gervis-panel[data-compact="true"]');
+            return (
+              bar &&
+              shell &&
+              bar.getBoundingClientRect().bottom <= shell.getBoundingClientRect().top
+            );
+          })
+          .catch(async (error) => {
+            console.error(
+              label,
+              name,
+              await page.evaluate(() => ({
+                top: document.querySelector(".premium-shell")?.getBoundingClientRect().top,
+                bottom: document.querySelector(".gervis-panel")?.getBoundingClientRect().bottom,
+                scrollY,
+              })),
+            );
+            throw error;
+          });
+        assert(
+          await panel.evaluate(
+            (bar) =>
+              bar.scrollWidth <= bar.clientWidth &&
+              bar.scrollHeight <= bar.clientHeight &&
+              bar.clientHeight <= 110 &&
+              document.documentElement.scrollWidth <= innerWidth,
+          ),
+          "Voice bar must fit the viewport",
+        );
+        await page.screenshot({
+          path: ".sandbox/deepgram/" + label + "-gervis-" + name + ".png",
+          scale: "css",
+          animations: "disabled",
+        });
+      };
       const assertApplied = async (p, keys) => {
         const receipt = await send(p);
-        assert.equal(receipt.status,"prepared",JSON.stringify(receipt));
-        assert.deepEqual([...receipt.applied].sort(),[...keys].sort());
-        assert.deepEqual(receipt.skipped,[]);
+        assert.equal(receipt.status, "prepared", JSON.stringify(receipt));
+        assert.deepEqual([...receipt.applied].sort(), [...keys].sort());
+        assert.deepEqual(receipt.skipped, []);
       };
-      const opened = await send(semantic("snoop_open",{section:"member_create"}));
-      assert.equal(opened.status,"opened",JSON.stringify(opened));
-      await page.getByLabel("Nombre *",{exact:true}).waitFor();
-      await assertApplied(draft({first_name:"Ana",last_name:"Pruebat",birth_date:"1995-03-12"}),["first_name","last_name","birth_date"]);
-      await assertApplied(semantic("snoop_correct_surname",{letters:["P","r","u","e","b","a"]}),["last_name"]);
-      await assertApplied(draft({phone:"+34000000000"}),["phone"]);
-      await assertApplied(draft({dni_number:"12345678Z"}),["dni_number"]);
-      await assertApplied(draft({email:"ana.prueba@example.test"}),["email"]);
-      await assertApplied(semantic("snoop_correct_email_dot",{}),["email"]);
-      assert.equal(await page.getByLabel("Nombre *",{exact:true}).inputValue(),"Ana");
-      assert.equal(await page.getByLabel("Apellidos *",{exact:true}).inputValue(),"Prueba");
-      assert.equal(await page.getByLabel("Fecha de nacimiento *",{exact:true}).inputValue(),"1995-03-12");
-      assert.equal(await page.getByLabel("Teléfono *",{exact:true}).inputValue(),"+34000000000");
-      assert.equal(await page.getByLabel("Número de DNI / NIE *",{exact:true}).inputValue(),"12345678Z");
-      assert.equal(await page.getByLabel("Email",{exact:true}).inputValue(),"anaprueba@example.test");
-      const hidden = await send(draft({postal_code:"07001"}));
-      assert.equal(hidden.status,"rejected");
-      assert.equal(hidden.code,"FIELD_DISABLED");
-      await assertApplied(draft({city:"Palma"}),["city"]);
-      await page.getByLabel("Email",{exact:true}).fill("manual@example.test");
-      const preserved = await send(draft({email:"other@example.test"}));
-      assert.deepEqual(preserved.skipped,["email"]);
-      assert.equal(await page.getByLabel("Email",{exact:true}).inputValue(),"manual@example.test");
-      assert.equal(await page.getByLabel("Apellidos *",{exact:true}).inputValue(),"Prueba");
+      const opened = await send(
+        semantic(
+          "snoop_open",
+          { section: "member_create" },
+          "Mi apri la scheda per una nuova iscrizione?",
+        ),
+      );
+      assert.equal(opened.status, "opened", JSON.stringify(opened));
+      await page.getByLabel("Nombre *", { exact: true }).waitFor();
+      await assertApplied(
+        draft(
+          { first_name: "Ana", last_name: "Pruebat", birth_date: "1995-03-12" },
+          "Se llama Ana Pruebat, nació el 12 de marzo de 1995.",
+        ),
+        ["first_name", "last_name", "birth_date"],
+      );
+      await assertApplied(
+        semantic(
+          "snoop_correct_surname",
+          { letters: ["P", "r", "u", "e", "b", "a"] },
+          "Please correct only the surname to P R U E B A",
+        ),
+        ["last_name"],
+      );
+      await assertApplied(draft({ phone: "+34000000000" }), ["phone"]);
+      await assertApplied(draft({ dni_number: "12345678Z" }), ["dni_number"]);
+      await assertApplied(draft({ email: "ana.prueba@example.test" }), ["email"]);
+      await assertApplied(semantic("snoop_correct_email_dot", {}), ["email"]);
+      assert.equal(await page.getByLabel("Nombre *", { exact: true }).inputValue(), "Ana");
+      assert.equal(await page.getByLabel("Apellidos *", { exact: true }).inputValue(), "Prueba");
+      assert.equal(
+        await page.getByLabel("Fecha de nacimiento *", { exact: true }).inputValue(),
+        "1995-03-12",
+      );
+      assert.equal(
+        await page.getByLabel("Teléfono *", { exact: true }).inputValue(),
+        "+34000000000",
+      );
+      assert.equal(
+        await page.getByLabel("Número de DNI / NIE *", { exact: true }).inputValue(),
+        "12345678Z",
+      );
+      assert.equal(
+        await page.getByLabel("Email", { exact: true }).inputValue(),
+        "anaprueba@example.test",
+      );
+      await capture("member", "Bozza aggiornata");
+      const hidden = await send(draft({ postal_code: "07001" }));
+      assert.equal(hidden.status, "rejected");
+      assert.equal(hidden.code, "FIELD_DISABLED");
+      await assertApplied(draft({ city: "Palma" }), ["city"]);
+      await page.getByLabel("Email", { exact: true }).fill("manual@example.test");
+      const preserved = await send(draft({ email: "other@example.test" }));
+      assert.deepEqual(preserved.skipped, ["email"]);
+      assert.equal(
+        await page.getByLabel("Email", { exact: true }).inputValue(),
+        "manual@example.test",
+      );
+      assert.equal(await page.getByLabel("Apellidos *", { exact: true }).inputValue(), "Prueba");
       // Same voice connection, real route-mounted forms and stock port.
-      await assertApplied(draft({avalador_first_name:"Marco",avalador_last_name:"Rossi"}),["avalador_first_name","avalador_last_name"]);
-      assert.equal(await page.getByLabel("Nombre avalador *",{exact:true}).inputValue(),"Marco");
-      assert.equal(await page.getByLabel("Apellidos avalador *",{exact:true}).inputValue(),"Rossi");
-      await page.getByRole("button",{name:"Buscar socio existente",exact:true}).click();
-      await page.getByRole("button",{name:/Marco Rossi.*1042/}).waitFor();
-      assert.equal(await page.getByRole("button",{name:/Marco Rossi.*1042/}).getAttribute("aria-pressed"),"false");
-      await assertApplied(semantic("snoop_draft_category",{name:"Synthetic category"}),["name"]);
-      await page.waitForFunction(()=>document.querySelector('input[placeholder="ej. Flores"]')?.value==="Synthetic category");
-      const product=(fields)=>semantic("snoop_draft_product",fields);
-      await assertApplied(product({name:"Synthetic product",category:null,stock:""}),["name"]);
-      await page.waitForFunction(()=>document.querySelector('input[placeholder="ej. Amnesia Haze"]')?.value==="Synthetic product");
-      await assertApplied(product({category:"Flores"}),["category"]);
-      assert.equal(await page.getByLabel("Categoría",{exact:true}).inputValue(),club);
-      await assertApplied(product({name:"Synthetic product",category:"Flores",stock:"125.50",buy_price:"3.50",sell_price:"8.75",destination:"almacen",strain:"hibrida"}),["name","category","stock","buy_price","sell_price","destination","strain"]);
-      assert.equal(await page.getByLabel("Categoría",{exact:true}).inputValue(),club);
-      assert.equal(await page.getByLabel("Cantidad inicial (gr)",{exact:true}).inputValue(),"125.5");
-      assert.equal(Number((await page.getByLabel("P. compra €",{exact:true}).inputValue()).replace(",",".")),3.5);
-      assert.equal(Number((await page.getByLabel("P. venta €",{exact:true}).inputValue()).replace(",",".")),8.75);
-      await assertApplied(product({stock:"126.25",buy_price:"4.25"}),["stock","buy_price"]);
-      await page.getByLabel("P. venta €",{exact:true}).fill("9.50");
-      const kept=await send(product({sell_price:"10.00"}));
-      assert.deepEqual(kept.skipped,["sell_price"]);
-      assert.equal(Number((await page.getByLabel("P. venta €",{exact:true}).inputValue()).replace(",",".")),9.5);
-      for(const delta of ["+25.50","-12.25"]){
-        const movement=await send(semantic("snoop_draft_stock",{name:"Amnesia Haze",delta}));
-        assert.equal(movement.status,"prepared",JSON.stringify(movement));
-        await page.getByText("Confirmar movimiento",{exact:true}).waitFor();
-        await page.getByText(delta.startsWith("+")?"125.50":"87.75",{exact:true}).waitFor();
-        await page.getByRole("button",{name:"Cancelar",exact:true}).click();
+      await assertApplied(draft({ avalador_first_name: "Marco", avalador_last_name: "Rossi" }), [
+        "avalador_first_name",
+        "avalador_last_name",
+      ]);
+      assert.equal(
+        await page.getByLabel("Nombre avalador *", { exact: true }).inputValue(),
+        "Marco",
+      );
+      assert.equal(
+        await page.getByLabel("Apellidos avalador *", { exact: true }).inputValue(),
+        "Rossi",
+      );
+      await page.getByRole("button", { name: "Buscar socio existente", exact: true }).click();
+      await page.getByRole("button", { name: /Marco Rossi.*1042/ }).waitFor();
+      assert.equal(
+        await page.getByRole("button", { name: /Marco Rossi.*1042/ }).getAttribute("aria-pressed"),
+        "false",
+      );
+      await assertApplied(semantic("snoop_draft_category", { name: "Synthetic category" }), [
+        "name",
+      ]);
+      await page.waitForFunction(
+        () =>
+          document.querySelector('input[placeholder="ej. Flores"]')?.value === "Synthetic category",
+      );
+      const product = (fields) => semantic("snoop_draft_product", fields);
+      await assertApplied(product({ name: "Synthetic product", category: null, stock: "" }), [
+        "name",
+      ]);
+      await page.waitForFunction(
+        () =>
+          document.querySelector('input[placeholder="ej. Amnesia Haze"]')?.value ===
+          "Synthetic product",
+      );
+      await assertApplied(product({ category: "Flores" }), ["category"]);
+      assert.equal(await page.getByLabel("Categoría", { exact: true }).inputValue(), club);
+      await assertApplied(
+        product({
+          name: "Synthetic product",
+          category: "Flores",
+          stock: "125.50",
+          buy_price: "3.50",
+          sell_price: "8.75",
+          destination: "almacen",
+          strain: "hibrida",
+        }),
+        ["name", "category", "stock", "buy_price", "sell_price", "destination", "strain"],
+      );
+      assert.equal(await page.getByLabel("Categoría", { exact: true }).inputValue(), club);
+      assert.equal(
+        await page.getByLabel("Cantidad inicial (gr)", { exact: true }).inputValue(),
+        "125.5",
+      );
+      assert.equal(
+        Number(
+          (await page.getByLabel("P. compra €", { exact: true }).inputValue()).replace(",", "."),
+        ),
+        3.5,
+      );
+      assert.equal(
+        Number(
+          (await page.getByLabel("P. venta €", { exact: true }).inputValue()).replace(",", "."),
+        ),
+        8.75,
+      );
+      await capture("product", "Bozza aggiornata");
+      await assertApplied(product({ stock: "126.25", buy_price: "4.25" }), ["stock", "buy_price"]);
+      await page.getByLabel("P. venta €", { exact: true }).fill("9.50");
+      const kept = await send(product({ sell_price: "10.00" }));
+      assert.deepEqual(kept.skipped, ["sell_price"]);
+      assert.equal(
+        Number(
+          (await page.getByLabel("P. venta €", { exact: true }).inputValue()).replace(",", "."),
+        ),
+        9.5,
+      );
+      const find = (query) =>
+        send(semantic("snoop_find_product", { query }, "Cerca il prodotto " + query));
+      assert.equal((await find("Amnesia Haze")).status, "opened");
+      assert.equal(
+        await page.getByPlaceholder("Buscar en todos los productos…").inputValue(),
+        "Amnesia Haze",
+      );
+      assert.equal((await find("Synthetic unknown")).code, "PRODUCT_NOT_FOUND");
+      assert.equal((await find("Haze")).code, "PRODUCT_AMBIGUOUS");
+      await page.waitForFunction(() => {
+        const input = document.querySelector('input[placeholder="Buscar en todos los productos…"]');
+        const bar = document.querySelector(".gervis-panel");
+        return (
+          input &&
+          bar &&
+          input.getBoundingClientRect().top > bar.getBoundingClientRect().bottom &&
+          input.getBoundingClientRect().bottom < innerHeight - 80
+        );
+      });
+      const ambiguous = await send(semantic("snoop_draft_stock", { name: "Haze", delta: "+2.25" }));
+      assert.equal(ambiguous.code, "PRODUCT_AMBIGUOUS");
+      await capture("ambiguity", "Più risultati. Selezionane uno.");
+      await page.getByText("Elige producto", { exact: true }).waitFor();
+      assert.equal(await page.getByText("Confirmar movimiento", { exact: true }).count(), 0);
+      await page.getByRole("button", { name: "Cancelar", exact: true }).click();
+      assert.equal((await find("Synthetic unknown")).code, "PRODUCT_NOT_FOUND");
+      for (const delta of ["+25.50", "-12.25"]) {
+        const movement = await send(semantic("snoop_draft_stock", { name: "Amnesia Haze", delta }));
+        assert.equal(movement.status, "prepared", JSON.stringify(movement));
+        await page.getByText("Confirmar movimiento", { exact: true }).waitFor();
+        await page.getByText(delta.startsWith("+") ? "125.50" : "87.75", { exact: true }).waitFor();
+        await page.waitForFunction(() => {
+          const review = [...document.querySelectorAll("button")].find(
+            (b) => b.innerText.trim().toLowerCase() === "confirmar",
+          );
+          const bar = document.querySelector(".gervis-panel")?.getBoundingClientRect();
+          return (
+            review &&
+            bar &&
+            review.getBoundingClientRect().top > bar.bottom &&
+            review.getBoundingClientRect().bottom < innerHeight - 80
+          );
+        });
+        if (delta.startsWith("+")) await capture("stock", "Movimento in attesa di conferma");
+        await page.getByRole("button", { name: "Cancelar", exact: true }).click();
       }
-      assert.equal(sockets,1,"Gervis must retain the voice socket after field errors and corrections");
-      assert.equal(writes,0,JSON.stringify(unexpected));
-      assert.deepEqual(errors,[]);
-      await send(semantic("snoop_stop",{}));
-      await panel.waitFor({state:"hidden"});
-      browserResults.push({browser:label,scenario:"gervis-drafts",syntheticProvider:true,syntheticAudio:true,automaticWrites:writes,result:"PASS"});
-      console.log("PASS "+label+": Gervis real mounted forms, member and sponsor draft, compound product, price correction, signed stock preview, hidden field rejection, manual preservation, one voice socket");
+      const member = await send(
+        semantic("snoop_find_member", { query: "Marco Rossi" }, "Mi cerchi Marco Rossi?"),
+      );
+      assert.equal(member.status, "opened", JSON.stringify(member));
+      await page.waitForURL("**/soci/" + club);
+      const activity = await gateway.turn(page, {
+        id: "count-new-members",
+        name: "snoop_activity_summary",
+        args: { metric: "new_members", last_days: 1 },
+        utterance: "Quanti nuovi soci abbiamo registrato oggi?",
+      });
+      assert.equal(activity.status, "read", JSON.stringify(activity));
+      assert.equal(activity.summary.count, 14);
+      assert.equal(activity.summary.scope, "club");
+      await capture("activity", "Nuovi soci · 14 · Club");
+      assert.equal(await panel.getAttribute("lang"), "it");
+      assert.equal(await page.evaluate(() => localStorage.getItem("snoop:voice-language")), "it");
+      assert(capturedInputSignal && capturedInputBytes > 0, "PCM signal never reached the gateway");
+      assert.equal(
+        sockets,
+        1,
+        "Gervis must retain the voice socket after field errors and corrections",
+      );
+      assert.equal(writes, 0, JSON.stringify(unexpected));
+      assert.deepEqual(errors, []);
+      await send(semantic("snoop_stop", {}, "Termina la conversazione."));
+      await panel.waitFor({ state: "hidden" });
+      await page.waitForFunction(() => window.__audio.stopped === 1);
+      assert.equal(stops, 1, "An explicit stop must close the original voice socket");
+      browserResults.push({
+        browser: label,
+        scenario: "gervis-drafts",
+        gateway: "local-workerd",
+        syntheticProvider: true,
+        syntheticAudio: true,
+        physicalMicrophone: false,
+        liveDeepgram: false,
+        receipts: actionReceipts.length,
+        inputSignal: capturedInputSignal,
+        automaticWrites: writes,
+        result: "PASS",
+      });
+      console.log(
+        "PASS " +
+          label +
+          ": Gervis real mounted forms, member and sponsor draft, compound product, price correction, signed stock preview, hidden field rejection, manual preservation, one voice socket",
+      );
       await context.close();
       continue;
     }
@@ -1426,7 +1737,7 @@ for (const [label, engine, device] of [
       window.__audio.hold = true;
     });
     await page.getByRole("button", { name: "SNOOP", exact: true }).click();
-    await panel.getByRole("button", { name: "Avvia JARVIS", exact: true }).click();
+    await panel.getByRole("button", { name: "Avvia voce", exact: true }).click();
     await page.waitForFunction(() => !!window.__audio.release);
     await page.getByRole("button", { name: "SNOOP", exact: true }).click();
     await panel.waitFor({ state: "hidden" });
@@ -1448,7 +1759,7 @@ for (const [label, engine, device] of [
       .filter({ hasText: "No se pudo verificar el asistente" })
       .waitFor();
     assert.equal(await page.getByRole("dialog", { name: "SNOOP", exact: true }).count(), 0);
-    assert.equal(await page.getByRole("dialog", { name: "SNOOP JARVIS 3" }).count(), 0);
+    assert.equal(await page.getByRole("dialog", { name: "SNOOP Voice" }).count(), 0);
     assert.equal(sockets, 1, "failed verification must never open a provider session");
     console.log(label + ": provider failure passed; checking collaborator");
     accountRole = "collaborator";
@@ -1504,17 +1815,19 @@ for (const [label, engine, device] of [
     });
     await context.close();
   } finally {
+    await gateway?.close();
     await browser.close();
   }
 }
 
+assert(browserResults.length > 0, "No selected browser scenarios ran");
 await writeFile(
   executionUI
     ? ".sandbox/deepgram/execution-results.json"
     : gervisDrafts
       ? ".sandbox/deepgram/gervis-drafts-results.json"
       : startupOnly
-      ? `.sandbox/deepgram/${nativeAudio ? "native-duplex" : "pending-resume"}-results.json`
-      : ".sandbox/deepgram/administrative-results.json",
+        ? `.sandbox/deepgram/${nativeAudio ? "native-duplex" : "pending-resume"}-results.json`
+        : ".sandbox/deepgram/administrative-results.json",
   JSON.stringify(browserResults, null, 2),
 );
