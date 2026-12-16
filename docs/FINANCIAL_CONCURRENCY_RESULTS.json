@@ -1,4 +1,5 @@
 {
+  "releaseSchemaSources": 45,
   "engine": "PostgreSQL 17.12",
   "image": "postgres:17-alpine",
   "synthetic": true,
@@ -9,7 +10,7 @@
     {
       "operation": "annul",
       "sessions": 7,
-      "lockWaitersObserved": 4,
+      "lockWaitersObserved": 1,
       "uniqueEntries": 1,
       "status": "PASS"
     },
@@ -23,35 +24,35 @@
     {
       "operation": "transfer",
       "sessions": 7,
-      "lockWaitersObserved": 5,
+      "lockWaitersObserved": 4,
       "uniqueEntries": 1,
       "status": "PASS"
     },
     {
       "operation": "checkout",
       "sessions": 7,
-      "lockWaitersObserved": 6,
+      "lockWaitersObserved": 2,
       "uniqueEntries": 1,
       "status": "PASS"
     },
     {
       "operation": "annul_with_stock",
       "sessions": 7,
-      "lockWaitersObserved": 6,
+      "lockWaitersObserved": 2,
       "uniqueEntries": 1,
       "status": "PASS"
     },
     {
       "operation": "wallet_topup",
       "sessions": 7,
-      "lockWaitersObserved": 5,
+      "lockWaitersObserved": 2,
       "uniqueEntries": 1,
       "status": "PASS"
     },
     {
       "operation": "wallet_checkout",
       "sessions": 7,
-      "lockWaitersObserved": 3,
+      "lockWaitersObserved": 6,
       "uniqueEntries": 1,
       "status": "PASS"
     },

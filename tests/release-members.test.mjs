@@ -324,6 +324,77 @@ test("Socio invitation binds verified identity to the right club and cannot be r
     await actor(917, "select * from socio_member_cards where member_id=$1", [id]),
     [],
   );
+  await db.query(
+    "insert into socio_wallet_accounts(club_id,member_id,balance_cents) values($1,$2,500)",
+    [club, id],
+  );
+  await db.query(
+    "insert into socio_club_wallet_settings(club_id,enabled) values($1,true) on conflict(club_id) do update set enabled=true",
+    [club],
+  );
+  await db.query("update socio_member_cards set wallet_enabled=true where member_id=$1", [id]);
+  const count = async (table) =>
+    (await actor(916, "select * from " + table + " where member_id=$1", [id])).length;
+  assert.equal(await count("socio_wallet_accounts"), 1);
+  for (const [block, restore] of [
+    [
+      "update members set expires_at=current_date-1 where id=$1",
+      "update members set expires_at=current_date+10 where id=$1",
+    ],
+    [
+      "update members set email='new@example.test' where id=$1",
+      "update members set email='invitee@example.test' where id=$1",
+    ],
+    [
+      "update members set registration_pending=true where id=$1",
+      "update members set registration_pending=false where id=$1",
+    ],
+  ]) {
+    await db.query(block, [id]);
+    assert.equal(await count("socio_member_cards"), 0);
+    assert.equal(await count("socio_wallet_accounts"), 0);
+    await db.query(restore, [id]);
+    assert.equal(await count("socio_member_cards"), 1);
+  }
+  await db.query("update clubs set subscription_expires_at=now()-interval '1 day' where id=$1", [
+    club,
+  ]);
+  assert.equal(await count("socio_member_cards"), 0);
+  await db.query("update clubs set subscription_expires_at=null where id=$1", [club]);
   await db.query("update socio_member_cards set revoked_at=now() where member_id=$1", [id]);
+  assert.equal(await count("socio_member_cards"), 0);
   assert.equal(await issue("000001"), false);
+});
+
+test("club wallet activation provisions later members without creating income or restoring revoked access", async () => {
+  const id = uid(928);
+  await db.query(
+    "insert into socio_club_wallet_settings(club_id,enabled) values($1,true) on conflict(club_id) do update set enabled=true",
+    [club],
+  );
+  await db.query(
+    "insert into members(id,club_id,first_name,last_name,birth_date,dni_number,expires_at,dni_photo_path,signature_path,contract_signed_at,contract_version) values($1,$2,'Nuevo','Socio','1990-04-04','FUTURE2',current_date+10,'doc','sig',now(),'test')",
+    [id, club],
+  );
+  const status = async () =>
+    (
+      await db.query(
+        "select balance_cents::int as cents, wallet_enabled as enabled, revoked_at is null as current from socio_wallet_accounts join socio_member_cards using(club_id,member_id) where member_id=$1",
+        [id],
+      )
+    ).rows[0];
+  assert.deepEqual(await status(), { cents: 0, enabled: true, current: true });
+  await db.query("update socio_wallet_accounts set balance_cents=750 where member_id=$1", [id]);
+  await db.query("update members set expires_at=current_date+30 where id=$1", [id]);
+  assert.equal((await status()).cents, 750);
+  await db.query(
+    "update socio_member_cards set revoked_at=now(),wallet_enabled=false where member_id=$1",
+    [id],
+  );
+  await db.query("update members set expires_at=current_date+60 where id=$1", [id]);
+  assert.deepEqual(await status(), { cents: 750, enabled: false, current: false });
+  assert.deepEqual(
+    (await db.query("select * from socio_wallet_ledger where member_id=$1", [id])).rows,
+    [],
+  );
 });

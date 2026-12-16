@@ -2,11 +2,8 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { readFile, writeFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
-import {
-  accountingSchemaFiles,
-  accountingSeedSql,
-  gramLine,
-} from "../tests/helpers/accounting-db.mjs";
+import { releaseSchemaFiles } from "../tests/helpers/release-db.mjs";
+import { accountingSeedSql, gramLine } from "../tests/helpers/accounting-db.mjs";
 import {
   separationBootstrapSql,
   separationInitializationSql,
@@ -194,7 +191,8 @@ try {
     separationBootstrapSql.indexOf("CREATE SCHEMA auth;"),
   );
   await full(schemas + "\n" + (await separationInitializationSql()));
-  for (const file of accountingSchemaFiles) await full(await readFile(file, "utf8"));
+  await full("CREATE EXTENSION IF NOT EXISTS pgcrypto WITH SCHEMA extensions;");
+  for (const file of releaseSchemaFiles) await full(await readFile(file, "utf8"));
   await full(accountingSeedSql);
   const admin = `BEGIN;SET LOCAL ROLE authenticated;SET LOCAL "request.jwt.claim.sub"='${uid(1)}';`;
   const cashSession = uid(901),
@@ -437,6 +435,7 @@ try {
   await verifyStock(7.295, 2.705);
   const version = (await psql("SHOW server_version;")).trim();
   const result = {
+    releaseSchemaSources: releaseSchemaFiles.length,
     engine: `PostgreSQL ${version}`,
     image,
     synthetic: true,

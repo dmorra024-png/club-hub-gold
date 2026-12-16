@@ -22,6 +22,7 @@ export const releaseSchemaFiles = [
   "supabase/migrations/20261216065708_snoop_member_import.sql",
   "supabase/migrations/20261216072514_release_access_and_email_integrity.sql",
   "supabase/migrations/20261216073214_socio_verified_invitation.sql",
+  "supabase/migrations/20261216074141_current_socio_access.sql",
 ];
 
 export async function releaseDatabase() {

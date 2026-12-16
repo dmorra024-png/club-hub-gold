@@ -55,6 +55,7 @@ jobs:
           node apps/socio/check.mjs
           node --test --experimental-test-isolation=none apps/socio/*.test.mjs
           node apps/socio/build-public.mjs
+          node scripts/prepare-release-schema.mjs
           node scripts/test-security-backup-restore.mjs
           npm run test:annulment:concurrency
           node scripts/test-voice-execution-concurrency.mjs
