@@ -17,7 +17,7 @@ const line=z.object({
  unit_price_cents:z.number().int().nonnegative().max(10_000_000),
  line_total_cents:cents
 }).strict();
-const fail=()=>{throw Error("Monedero no disponible. No se ha registrado ningún movimiento.");};
+const fail=()=>{throw Error("No se pudo verificar el Monedero. Consulta el historial antes de repetir una operación.");};
 async function checkMember(context:any,id:string){
  await requireOperationalClub(context,"manage_members");
  const {data,error}=await context.supabase.from("members")
@@ -80,18 +80,19 @@ export const walletCheckout=createServerFn({method:"POST"})
    // single RPC were rolled back. Network/protocol errors remain uncertain.
    const dbCode=String(error.code??"");
    const detail=String(error.message??"");
-   const rejected=/^(22|23|42|P0001)/.test(dbCode) &&
-     (/^WALLET_[A-Z_]+/.test(detail) || /Stock insuficiente|Producto no encontrado|Club operation denied|Club not authorized/.test(detail));
+   // An operation conflict may be a retry of an already committed debit.
+   // Keep the cart blocked until the operator reconciles that receipt.
+   const rejected=dbCode!=="23505" && /^(22|23|40|42|P0001)/.test(dbCode);
    if(rejected){
     const reason=/PRICE_MISMATCH/.test(detail)
       ? "Precio o cantidad modificados. Actualiza el carrito."
       : /INSUFFICIENT_BALANCE/.test(detail)
       ? "Saldo de créditos insuficiente."
-      : /STOCK|PRODUCT_UNAVAILABLE|Producto no encontrado/.test(detail)
+      : /STOCK|PRODUCT_UNAVAILABLE|Producto no encontrado|Stock insuficiente/.test(detail)
       ? "Producto sin stock suficiente o no disponible."
-      : /MEMBER_INACTIVE/.test(detail)
+      : /MEMBER_INACTIVE|mayoría de edad|inscripción/.test(detail)
       ? "La membresía o tarjeta del socio no está activa."
-      : /FORBIDDEN|Club operation denied|Club not authorized/.test(detail)
+      : dbCode==="42501" || /FORBIDDEN|Club operation denied|Club not authorized/.test(detail)
       ? "No tienes permiso para registrar este pedido."
       : "Pedido rechazado. No se han descontado créditos.";
     return {status:"rejected" as const,reason};
@@ -101,6 +102,8 @@ export const walletCheckout=createServerFn({method:"POST"})
   if(!result||result.status!=="applied"||
      result.operationId!==data.operationId||
      !Number.isSafeInteger(result.balanceCents)||result.balanceCents<0||
+     !cents.safeParse(result.amountCents).success||
+     result.amountCents!==data.items.reduce((sum,item)=>sum+item.line_total_cents,0)||
      !uuid.safeParse(result.orderId).success)fail();
   return result as {status:"applied";orderId:string;balanceCents:number;amountCents:number};
  });

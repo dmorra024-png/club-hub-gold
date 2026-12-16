@@ -1,5 +1,5 @@
 {
-  "engine": "PostgreSQL 17.11",
+  "engine": "PostgreSQL 17.12",
   "image": "postgres:17-alpine",
   "synthetic": true,
   "remoteDatabase": false,
@@ -9,18 +9,55 @@
     {
       "operation": "annul",
       "sessions": 7,
-      "lockWaitersObserved": 6,
+      "lockWaitersObserved": 4,
       "uniqueEntries": 1,
       "status": "PASS"
     },
     {
       "operation": "refund",
       "sessions": 7,
+      "lockWaitersObserved": 1,
+      "uniqueEntries": 1,
+      "status": "PASS"
+    },
+    {
+      "operation": "transfer",
+      "sessions": 7,
       "lockWaitersObserved": 6,
+      "uniqueEntries": 1,
+      "status": "PASS"
+    },
+    {
+      "operation": "checkout",
+      "sessions": 7,
+      "lockWaitersObserved": 1,
+      "uniqueEntries": 1,
+      "status": "PASS"
+    },
+    {
+      "operation": "annul_with_stock",
+      "sessions": 7,
+      "lockWaitersObserved": 1,
+      "uniqueEntries": 1,
+      "status": "PASS"
+    },
+    {
+      "operation": "wallet_topup",
+      "sessions": 7,
+      "lockWaitersObserved": 6,
+      "uniqueEntries": 1,
+      "status": "PASS"
+    },
+    {
+      "operation": "wallet_checkout",
+      "sessions": 7,
+      "lockWaitersObserved": 3,
       "uniqueEntries": 1,
       "status": "PASS"
     }
   ],
   "stockUnchanged": true,
+  "fullSchemaStockRestored": true,
+  "walletCentsAfterRefund": 2000,
   "paymentExecuted": false
 }

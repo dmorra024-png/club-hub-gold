@@ -24,6 +24,7 @@ import {
 } from "lucide-react";
 import { parseOrderItems, transcribeAudio } from "@/lib/voice-agent.functions";
 import { formatPrice } from "@/lib/snoop";
+import { checkoutCents, checkoutDecimal, checkoutReceipt, checkoutRejection, checkoutWeight } from "@/lib/order-checkout";
 import { useAuth } from "@/hooks/useAuth";
 import { walletMemberStatus, walletCheckout } from "@/lib/wallet-management.functions";
 import {getClubMermaSettings} from "@/lib/club-merma.functions";
@@ -49,6 +50,7 @@ type Cart = {
   unit_price_cents: number;
   line_total_cents: number;
   merma: number;
+  mermaInput?: string;
 };
 
 function pickMime(): string | null {
@@ -66,6 +68,11 @@ async function blobToBase64(blob: Blob) {
 
 function PedidoPage() {
   const { id } = Route.useParams();
+  const { user, access } = useAuth();
+  return <OrderDraft key={JSON.stringify([id, user?.id, access.clubId])} id={id} />;
+}
+
+function OrderDraft({id}: {id: string}) {
   const nav = useNavigate();
   const [discardOpen, setDiscardOpen] = useState(false);
   const [member, setMember] = useState<{
@@ -99,12 +106,27 @@ function PedidoPage() {
     let active=true;
     setDispenserReady(false);setDispenserError(false);
     void (async()=>{
-      const {data,error}=await (supabase as any).from("snoop_stock_locations")
-        .select("product_id,quantity").eq("club_id",access.clubId).eq("location","dispensario").limit(1000);
-      if(!active)return;
-      if(error){setDispenserStock({});setDispenserError(true);}
-      else setDispenserStock(Object.fromEntries((data??[]).map((x:any)=>[x.product_id,Number(x.quantity)])));
-      setDispenserReady(true);
+      try {
+        const stock: Record<string,number> = {};
+        for(let offset=0; active; offset+=500) {
+          const {data,error}=await (supabase as any).from("snoop_stock_locations")
+            .select("product_id,quantity").eq("club_id",access.clubId).eq("location","dispensario")
+            .order("product_id").range(offset,offset+499);
+          if(!active)return;
+          if(error || !Array.isArray(data))throw new Error();
+          for(const row of data) {
+            if(!row.product_id || row.product_id in stock || !Number.isFinite(Number(row.quantity)) ||
+               row.quantity==null || Number(row.quantity)<0)throw new Error();
+            stock[row.product_id]=Number(row.quantity);
+          }
+          if(data.length<500)break;
+        }
+        if(active)setDispenserStock(stock);
+      } catch {
+        if(active){setDispenserStock({});setDispenserError(true);}
+      } finally {
+        if(active)setDispenserReady(true);
+      }
     })();
     return ()=>{active=false;};
   },[access.clubId,catalog?.data,catalogAllowed]);
@@ -122,6 +144,8 @@ function PedidoPage() {
   const walletMode = walletState?.clubEnabled === true;
   const formatCheckoutAmount = (cents:number) => walletMode ? `${(cents/100).toLocaleString("es-ES",{minimumFractionDigits:2,maximumFractionDigits:2})} créditos` : formatPrice(cents);
   const walletOperation = useRef<string|null>(null);
+  const paymentOperation = useRef<string|null>(null);
+  const posting = useRef(false);
   const [recording, setRecording] = useState(false);
   const [processing, setProcessing] = useState(false);
   const [notes, setNotes] = useState("");
@@ -139,8 +163,8 @@ function PedidoPage() {
   const [activeCat, setActiveCat] = useState<string>("all");
   // per-product input state for gr items: { [productId]: { qty, eur } }
   const [grInput, setGrInput] = useState<Record<string, { qty: string; eur: string; source?: "qty" | "eur" }>>({});
-  // raw text for merma input keyed by product_id (so user can type "0", "0.", "0,05")
-  const [mermaText, setMermaText] = useState<Record<string, string>>({});
+  // An explicit confirmation belongs only to the exact draft shown to the user.
+  useEffect(() => { setWalletConfirmed(false); }, [cart, notes]);
   const [mermaLimit,setMermaLimit]=useState<number|null>(null);
   const [mermaConfigError,setMermaConfigError]=useState(false);
   useEffect(()=>{
@@ -200,7 +224,7 @@ function PedidoPage() {
   useEffect(() => {
     if (authLoading || accessError || !access.clubId || !can("use_cash")) return;
     let active=true;
-    setWalletState(null);setWalletStatusError(false);setWalletConfirmed(false);setWalletUncertain(false);
+    setWalletState(null);setWalletStatusError(false);setWalletConfirmed(false);
     walletMemberStatus({data:{memberId:id}})
       .then(result=>{if(active){setWalletState(result);setPaymentChoice(result.clubEnabled?"wallet":"");}})
       .catch(()=>{if(active)setWalletStatusError(true);});
@@ -254,77 +278,54 @@ function PedidoPage() {
   function addToCart(productId: string, quantity: number, opts?: { autoTolerance?: boolean; exactAmountCents?: number }) {
     const p = products.find((x) => x.id === productId);
     if (!p) return;
-    if (quantity <= 0) return;
+    if (posting.current || walletUncertain || !Number.isFinite(quantity) || quantity <= 0) return;
+    if (p.unit_type === "unit" && !Number.isInteger(quantity))
+      return toast.error("Indica unidades enteras.");
     quantity = Math.round(quantity * 1000) / 1000;
     let billed = quantity;
     let autoMerma = 0;
-    if (p.unit_type === "gr" && opts?.autoTolerance) {
+    if (p.unit_type === "gr" && opts?.autoTolerance && opts.exactAmountCents === undefined) {
       if(mermaLimit===null)return toast.error("No se pudo verificar la merma permitida del club.");
       const s = splitGrTolerance(quantity);
       billed = s.billed;
       autoMerma = s.merma;
     }
-    if (billed + autoMerma > p.stock) {
-      toast.error(`Stock insuficiente de ${p.name} (disponible: ${p.stock})`);
-      return;
-    }
     const unitC = priceCents(p);
-    const line_total_cents = opts?.exactAmountCents ?? Math.round(unitC * billed);
+    const line_total_cents = opts?.exactAmountCents ?? checkoutCents(billed,unitC);
+    if (!line_total_cents || billed<=0) return toast.error("Cantidad o precio no válido.");
     setCart((prev) => {
-      const i = prev.findIndex((c) => c.product_id === productId);
-      if (i >= 0) {
-        const merged = [...prev];
-        const newQty = Math.round((merged[i].quantity + billed) * 1000) / 1000;
-        const newMerma = Math.round((merged[i].merma + autoMerma) * 1000) / 1000;
-        if (newMerma>newQty*(mermaLimit??0)+0.000001){toast.error("Merma superior al límite autorizado por el club.");return prev;}
-        if (newQty + newMerma > p.stock) {
-          toast.error(`Stock insuficiente de ${p.name}`);
-          return prev;
-        }
-        merged[i] = {
-          ...merged[i],
-          quantity: newQty,
-          merma: newMerma,
-          line_total_cents: merged[i].line_total_cents + line_total_cents,
-        };
-        if (autoMerma > 0) setMermaText((s) => ({ ...s, [productId]: String(newMerma) }));
-        return merged;
+      const current = prev.filter(c => c.product_id === p.id);
+      if (current.reduce((sum,c)=>sum+Math.round((c.quantity+c.merma)*1000),Math.round(quantity*1000)) >
+          Math.round(p.stock*1000)) {
+        toast.error(`Stock insuficiente de ${p.name} (disponible: ${p.stock})`);
+        return prev;
       }
-      if (autoMerma > 0) setMermaText((s) => ({ ...s, [productId]: String(autoMerma) }));
-      return [
-        ...prev,
-        {
-          product_id: p.id,
-          product_name: p.name,
-          unit_type: p.unit_type,
-          quantity: billed,
-          unit_price_cents: unitC,
-          line_total_cents,
-          merma: autoMerma,
-        },
-      ];
+      // Keep separately priced weights separate: merging rounded cents may
+      // change the amount confirmed by the operator.
+      if (p.unit_type === "unit" && current.length) return prev.map(c =>
+        c.product_id !== p.id ? c : {...c, quantity:c.quantity+billed,
+          line_total_cents:c.line_total_cents+line_total_cents});
+      if (prev.length>=100) {toast.error("Máximo 100 líneas por pedido.");return prev;}
+      return [...prev, {
+        product_id: p.id, product_name: p.name, unit_type: p.unit_type,
+        quantity: billed, unit_price_cents: unitC, line_total_cents, merma: autoMerma,
+      }];
     });
   }
 
-  function updateLine(idx: number, patch: Partial<Cart>) {
-    setCart((prev) => {
-      const next = [...prev];
-      const cur = { ...next[idx], ...patch };
-      const p = products.find((x) => x.id === cur.product_id);
-      if(cur.unit_type==="gr"&&cur.merma>cur.quantity*(mermaLimit??0)+0.000001){
-        toast.error("Merma superior al límite permitido por el club.");
-        return prev;
-      }
-      if (p && cur.quantity + (cur.merma || 0) > p.stock) {
-        toast.error(`Stock insuficiente de ${p.name}`);
-        return prev;
-      }
-      if (patch.quantity !== undefined || patch.unit_price_cents !== undefined) {
-        cur.line_total_cents = Math.round(cur.unit_price_cents * cur.quantity);
-      }
-      next[idx] = cur;
-      return next;
-    });
+  function updateMerma(idx: number, raw: string) {
+    const milli = raw.trim() === "" ? 0 : checkoutDecimal(raw,3);
+    setCart(prev => prev.map((c,i) => i===idx ?
+      {...c,mermaInput:raw,merma:milli===null ? 0 : milli/1000} : c));
+  }
+
+  function invalidMerma(cur: Cart) {
+    if(cur.mermaInput?.trim() && checkoutDecimal(cur.mermaInput,3)===null)return true;
+    if(cur.unit_type==="gr"&&cur.merma>cur.quantity*(mermaLimit??0)+0.000001)return true;
+    const available = products.find(p=>p.id===cur.product_id)?.stock;
+    const reserved = cart.filter(c=>c.product_id===cur.product_id)
+      .reduce((n,c)=>n+Math.round((c.quantity+c.merma)*1000),0);
+    return available===undefined || reserved>Math.round(available*1000);
   }
 
   /** Local fallback: match product names in transcript when AI returns nothing. */
@@ -524,39 +525,37 @@ function PedidoPage() {
 
   function handleGrAdd(p: Product) {
     const st = grInput[p.id] ?? { qty: "", eur: "" };
-    const qty = parseFloat(st.qty.replace(",", "."));
-    const eur = parseFloat(st.eur.replace(",", "."));
-    let q = 0;
-    const enteredEuros = st.source === "eur" && Number.isFinite(eur) && eur > 0;
-    if (enteredEuros && p.sell_price_eur > 0) q = eur / p.sell_price_eur;
-    else if (!isNaN(qty) && qty > 0) q = qty;
-    else if (!isNaN(eur) && eur > 0 && p.sell_price_eur > 0) q = eur / p.sell_price_eur;
-    if (q <= 0) {
-      toast.error("Indica gramos o euros");
-      return;
-    }
+    const cents = checkoutDecimal(st.eur,2);
+    const weight = checkoutDecimal(st.qty,3);
+    const enteredEuros = st.source === "eur";
+    const q = enteredEuros ? checkoutWeight(cents??0,priceCents(p)) : (weight??0)/1000;
+    if (!q) return toast.error("Indica gramos (hasta 3 decimales) o un importe válido (hasta 2).");
     addToCart(p.id, q, {
-      autoTolerance: true,
-      // The euro amount entered by the operator is authoritative; display rounding
-      // of the derived grams must not alter the sale price.
-      ...(enteredEuros ? { exactAmountCents: Math.round(eur * 100) } : {}),
+      autoTolerance: !enteredEuros,
+      ...(enteredEuros && cents ? { exactAmountCents: cents } : {}),
     });
     setGrInput((s) => ({ ...s, [p.id]: { qty: "", eur: "" } }));
   }
 
-  // Live €↔g conversion typing
   function setGrQty(pid: string, qty: string, price: number) {
-    const v = parseFloat(qty.replace(",", "."));
-    const eur = !isNaN(v) && v > 0 ? (v * price).toFixed(2) : "";
+    const grams = (checkoutDecimal(qty,3)??0)/1000;
+    const billed = mermaLimit===null ? grams : splitGrTolerance(grams).billed;
+    const cents = checkoutCents(billed,Math.round(price*100));
+    const eur = cents ? (cents/100).toFixed(2) : "";
     setGrInput((s) => ({ ...s, [pid]: { qty, eur, source: "qty" } }));
   }
   function setGrEur(pid: string, eur: string, price: number) {
-    const v = parseFloat(eur.replace(",", "."));
-    const qty = !isNaN(v) && v > 0 && price > 0 ? (v / price).toFixed(2) : "";
+    const grams = checkoutWeight(checkoutDecimal(eur,2)??0,Math.round(price*100));
+    const qty = grams ? String(grams) : "";
     setGrInput((s) => ({ ...s, [pid]: { qty, eur, source: "eur" } }));
   }
 
   async function confirmar() {
+    if(posting.current || busy)return;
+    if(cart.some(invalidMerma))return toast.error("Revisa las cantidades y la merma del pedido.");
+    if (!Number.isSafeInteger(total) || total > (walletMode ? 10000000 : 2147483647))
+      return toast.error("Importe fuera de los límites permitidos.");
+    const items = cart.map(({mermaInput: _input,...line}) => line);
     if (!cart.length) return toast.error("Carrito vacío");
     if(mermaLimit===null||mermaConfigError)return toast.error("No se puede verificar la merma permitida del club.");
     if(cart.some(c=>(c.unit_type!=="gr"&&c.merma!==0)||
@@ -576,12 +575,14 @@ function PedidoPage() {
       return toast.error("El Monedero de este socio no está disponible.");
     if (payingWallet && (!walletConfirmed || (walletState?.balanceCents??0)<total))
       return toast.error("Confirma el pago y comprueba el saldo del monedero.");
+    posting.current=true;
     setBusy(true);
+    let committed=false;
     try {
       if (payingWallet) {
         walletOperation.current??=crypto.randomUUID();
         const result=await walletCheckout({data:{
-          memberId:id,notes:notes||"",items:cart,
+          memberId:id,notes:notes||"",items,
           operationId:walletOperation.current,confirmed:true
         }});
         if(result.status==="rejected"){
@@ -591,22 +592,34 @@ function PedidoPage() {
           toast.error(result.reason);
           return;
         }
+        if(result.amountCents!==total)throw Error();
         walletOperation.current=null;
         toast.success(`Pedido pagado con Monedero · ${formatCheckoutAmount(result.amountCents)}`);
       } else {
-        const {error}=await (supabase.rpc as any)("create_order_with_items_and_payment",{
-          _member_id:id,_notes:notes||null,_items:cart,_payment_method:paymentChoice
+        paymentOperation.current??=crypto.randomUUID();
+        const {data,error}=await (supabase.rpc as any)("create_order_with_items_and_payment",{
+          _member_id:id,_notes:notes||null,_items:items,_payment_method:paymentChoice,
+          _request_id:paymentOperation.current
         });
-        if(error)throw error;
+        if(error) {
+          const rejection=checkoutRejection(error.code,error.message);
+          if(rejection) {paymentOperation.current=null;toast.error(rejection);return;}
+          throw error;
+        }
+        if(!checkoutReceipt(data))throw Error();
         toast.success(`Pedido cerrado · ${formatCheckoutAmount(total)}`);
       }
-      nav({to:"/soci/$id",params:{id}});
-    } catch(e:any){
+      committed=true;
+      void nav({to:"/soci/$id",params:{id}});
+    } catch{
       if(payingWallet){
         setWalletUncertain(true);
         toast.error("Resultado del pago no confirmado. Consulta el historial antes de otro pedido.");
-      }else toast.error(e?.message??"Error al guardar");
-    }finally{setBusy(false);}
+      }else{
+        setWalletUncertain(true);
+        toast.error("Resultado del pedido no confirmado. Consulta el historial antes de repetirlo.");
+      }
+    }finally{if(!committed){posting.current=false;setBusy(false);}}
   }
 
   return (
@@ -852,6 +865,7 @@ function PedidoPage() {
                               <div className="snoop-order-amounts mt-2">
                                 <input
                                   inputMode="decimal"
+                                  aria-label={`Gramos de ${p.name}`}
                                   value={st.qty}
                                   onChange={(e) => setGrQty(p.id, e.target.value, p.sell_price_eur)}
                                   placeholder="g"
@@ -861,6 +875,7 @@ function PedidoPage() {
                                 <span className="text-[10px] text-muted-foreground">↔</span>
                                 <input
                                   inputMode="decimal"
+                                  aria-label={`Importe de ${p.name}`}
                                   value={st.eur}
                                   onChange={(e) => setGrEur(p.id, e.target.value, p.sell_price_eur)}
                                   placeholder={walletMode?"créditos":"€"}
@@ -868,6 +883,7 @@ function PedidoPage() {
                                   className="w-full bg-input border border-border rounded px-2 py-1 text-xs focus:border-neon outline-none"
                                 />
                                 <button
+                                  aria-label={`Añadir ${p.name}`}
                                   onClick={() => handleGrAdd(p)}
                                   disabled={p.stock <= 0}
                                   className="px-2 py-1 rounded bg-neon/15 border border-neon text-neon text-xs disabled:opacity-40"
@@ -920,6 +936,8 @@ function PedidoPage() {
                         {formatCheckoutAmount(c.line_total_cents)}
                       </div>
                       <button
+                        aria-label={`Quitar ${c.product_name}`}
+                        disabled={busy||walletUncertain}
                         onClick={() => setCart((p) => p.filter((_, j) => j !== i))}
                         className="text-muted-foreground hover:text-destructive"
                       >
@@ -933,17 +951,11 @@ function PedidoPage() {
                         </label>
                         <input
                           inputMode="decimal"
-                          value={mermaText[c.product_id] ?? (c.merma ? String(c.merma) : "")}
-                          onChange={(e) => {
-                            const raw = e.target.value;
-                            setMermaText((s) => ({ ...s, [c.product_id]: raw }));
-                            if (raw.trim() === "") {
-                              updateLine(i, { merma: 0 });
-                              return;
-                            }
-                            const v = parseFloat(raw.replace(",", "."));
-                            if (!isNaN(v) && v >= 0) updateLine(i, { merma: v });
-                          }}
+                          aria-label={`Merma de ${c.product_name}`}
+                          aria-invalid={invalidMerma(c)}
+                          disabled={busy||walletUncertain}
+                          value={c.mermaInput ?? (c.merma ? String(c.merma) : "")}
+                          onChange={(e) => updateMerma(i,e.target.value)}
                           placeholder="0,05"
                           className="w-20 bg-input border border-border rounded px-2 py-1 text-xs focus:border-neon outline-none"
                         />
@@ -956,6 +968,9 @@ function PedidoPage() {
                 ))}
               </ul>
             )}
+            {cart.some(invalidMerma) && <p role="alert" className="mt-2 text-sm text-destructive">
+              Revisa el stock y la merma. Usa hasta tres decimales sin superar el máximo indicado.
+            </p>}
             <div className="flex items-center justify-between mt-4 pt-3 border-t border-neon/20">
               <div className="text-[10px] uppercase tracking-[0.3em] text-neon-dim">Total</div>
               <div className="font-display text-2xl text-neon">{formatCheckoutAmount(total)}</div>
@@ -1013,7 +1028,7 @@ function PedidoPage() {
           )}
           <button
             onClick={confirmar}
-            disabled={!cart.length || !walletState || walletStatusError || !paymentChoice || busy || walletUncertain || (walletMode && paymentChoice!=="wallet") || (paymentChoice==="wallet" &&
+            disabled={cart.some(invalidMerma) || !cart.length || !walletState || walletStatusError || !paymentChoice || busy || walletUncertain || (walletMode && paymentChoice!=="wallet") || (paymentChoice==="wallet" &&
               (!walletState || walletStatusError || walletUncertain || !walletState.clubEnabled ||
                !walletState.enabled || !walletConfirmed || (walletState.balanceCents??0)<total))}
             className="w-full bg-gradient-neon text-primary-foreground py-3 rounded-xl font-display font-semibold uppercase tracking-[0.2em] text-xs glow-neon disabled:opacity-50"
