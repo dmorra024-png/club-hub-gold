@@ -5,7 +5,8 @@ import { chromium, webkit, devices } from "playwright-core";
 import { fromJSON } from "seroval";
 const pendingResume = process.argv.includes("--pending-resume");
 const handoff = process.argv.includes("--handoff");
-const gervisDrafts = process.argv.includes("--gervis-drafts");
+const allDestinations = process.argv.includes("--all-destinations");
+const gervisDrafts = allDestinations || process.argv.includes("--gervis-drafts");
 const thirdExecutionId = "70000000-0000-4000-8000-000000000003";
 const secondExecutionId = "70000000-0000-4000-8000-000000000002";
 const executionUI = process.argv.includes("--execution-ui");
@@ -45,6 +46,8 @@ const statusId = await serverFunctionId("deepgramPilotStatus", "deepgram-pilot.f
   historyId = await serverFunctionId("getMemberOrderHistory", "member-order-history.functions-"),
   collaboratorListId = await serverFunctionId("listCollaborators", "platform.functions-"),
   walletStatusId = await serverFunctionId("walletMemberStatus", "wallet-management.functions-");
+const recentWalletId = allDestinations ? await serverFunctionId("getRecentWalletTopups", "cash-sessions.functions-") : null;
+const clubWalletId = allDestinations ? await serverFunctionId("getClubWalletSettings", "wallet-club-settings.functions-") : null;
 const accessSettingsId = await serverFunctionId(
     "getClubAccessControl",
     "club-access-control.functions-",
@@ -109,6 +112,7 @@ for (const [label, engine, device] of [
   let gateway;
   try {
     const context = await browser.newContext({ ...device, serviceWorkers: "block" });
+    let accessFeature = false;
     let accountRole = "admin",
       unavailable = false;
     let writes = 0,
@@ -375,7 +379,31 @@ for (const [label, engine, device] of [
           context: {},
         });
       }
+      if (recentWalletId && u.pathname.endsWith("/"+recentWalletId)) return json({result:[],context:{}});
+      if (clubWalletId && u.pathname.endsWith("/"+clubWalletId))
+        return json({result:{configured:true,clubEnabled:true,operationsReady:true},context:{}});
       if (u.origin === api.origin) {
+        if (allDestinations && req.method() === "POST") {
+          if (u.pathname === "/rest/v1/rpc/snoop_access_totals") {
+            assert.deepEqual(req.postDataJSON() ?? {}, {});
+            return json({ entries: 0, exits: 0, inside: 0 });
+          }
+          if (u.pathname === "/rest/v1/rpc/snoop_member_import" && req.postDataJSON()?.p_action === "history") {
+            assert.deepEqual(req.postDataJSON(), { p_action:"history", p_club:club, p_request:null,p_rows:null });
+            return json([]);
+          }
+          if (u.pathname === "/rest/v1/rpc/snoop_inventory_cost_report") {
+            const {p_day:day} = req.postDataJSON();
+            assert.deepEqual(req.postDataJSON(),{p_day:day});
+            assert.match(day,/^\d{4}-\d{2}-\d{2}$/);
+            return json({
+              day, start_at:day+"T00:00:00Z", end_at:day+"T23:59:59Z", cost_basis:"synthetic",
+              opening_eur:0,incoming_eur:0,outgoing_eur:0,closing_eur:0,opening_sale_eur:0,
+              incoming_sale_eur:0,outgoing_sale_eur:0,closing_sale_eur:0,closing_expected_profit_eur:0,
+              missing_sale_price:0,missing_cost:0,invalid_quantities:0,lines:[],
+            });
+          }
+        }
         if (gervisDrafts && req.method() === "POST" && u.pathname === "/rest/v1/rpc/snoop_member_import") {
           const payload = req.postDataJSON();
           assert.deepEqual(payload, { p_action:"check", p_club:club, p_request:null, p_rows:[payload.p_rows[0]] });
@@ -526,7 +554,7 @@ for (const [label, engine, device] of [
       if (u.pathname.includes(historyId))
         return json({ result: { orders: [], ownOnly: false, hasMore: false }, context: {} });
       if (u.pathname.includes(accessSettingsId))
-        return json({ result: { enabled: false }, context: {} });
+        return json({ result: { enabled: accessFeature }, context: {} });
       if (u.pathname.includes(mermaSettingsId))
         return json({ result: { maxMermaPerGram: 0.1 }, context: {} });
       if (u.pathname.includes("_serverFn")) {
@@ -1266,6 +1294,51 @@ for (const [label, engine, device] of [
         assert.deepEqual([...receipt.applied].sort(), [...keys].sort());
         assert.deepEqual(receipt.skipped, []);
       };
+      if (allDestinations) {
+        const {voiceDestinations} = await import("../src/lib/voice/destinations.ts");
+        const routes = [];
+        for (const [section, path] of Object.entries(voiceDestinations)) {
+          const result = await send(semantic("snoop_open", {section}, "Aprimi " + section.replaceAll("_"," ")));
+          assert.equal(result.status, "opened", section + " " + JSON.stringify(result));
+          if(section === "access_control") {
+            const input = page.getByPlaceholder("Nº de socio o SNOOP:0000123");
+            await input.waitFor();
+            assert(await input.isEnabled());
+          }
+          // Catch transient mounts followed by a redirect, not just a router notification.
+          await page.waitForTimeout(300);
+          assert.equal(new URL(page.url()).pathname,path,section);
+          assert(await panel.evaluate((bar) => {
+            const shell=document.querySelector(".premium-shell");
+            return shell && shell.getClientRects().length > 0 &&
+              bar.getBoundingClientRect().bottom <= shell.getBoundingClientRect().top &&
+              document.documentElement.scrollWidth <= innerWidth;
+          }), section + " overlaps the voice bar or exceeds the viewport");
+          await page.screenshot({path:".sandbox/deepgram/"+label+"-route-"+section+".png",scale:"css",animations:"disabled"});
+          routes.push(section);
+          if(section === "member_create") {
+            await assertApplied(draft({first_name:"Ana"}),["first_name"]);
+            const disabled = await send(semantic("snoop_open",{section:"access_control"},"Apri il controllo accessi"));
+            assert.equal(disabled.status,"rejected");
+            assert.equal(disabled.code,"ACCESS_DISABLED");
+            assert.equal(new URL(page.url()).pathname,path);
+            assert.equal(await page.getByLabel("Nombre *",{exact:true}).inputValue(),"Ana");
+            // Enable only the synthetic response for the authorized scenario.
+            accessFeature = true;
+          }
+        }
+        assert.equal(routes.length,Object.keys(voiceDestinations).length);
+        assert.equal(sockets,1);
+        assert.equal(writes,0,JSON.stringify(unexpected));
+        assert.deepEqual(unexpected,[]);
+        assert.deepEqual(errors,[]);
+        await send(semantic("snoop_stop",{},"Termina la conversazione."));
+        await panel.waitFor({state:"hidden"});
+        browserResults.push({browser:label,scenario:"routes",routes,disabledPreservedDraft:true,syntheticAudio:true,syntheticProvider:true,automaticWrites:writes,result:"PASS"});
+        console.log("PASS",label,routes.length,"verified routes, disabled control preserves the form, one socket, no writes");
+        await context.close();
+        continue;
+      }
       const opened = await send(
         semantic(
           "snoop_open",
@@ -2114,7 +2187,7 @@ for (const [label, engine, device] of [
 
 assert(browserResults.length > 0, "No selected browser scenarios ran");
 await writeFile(
-  executionUI
+  allDestinations ? ".sandbox/deepgram/routes-results.json" : executionUI
     ? ".sandbox/deepgram/execution-results.json"
     : gervisDrafts
       ? handoff

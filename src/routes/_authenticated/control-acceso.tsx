@@ -1,3 +1,4 @@
+import { useVoiceToolPort } from "@/hooks/useVoiceToolPort";
 import { createFileRoute, Link, Navigate } from "@tanstack/react-router";
 import { SnoopLayout } from "@/components/SnoopLayout";
 import { useEffect, useRef, useState } from "react";
@@ -70,6 +71,11 @@ function ControlAccesoPage() {
   const [outToday, setOutToday] = useState(0);
   const readerRef = useRef<Html5Qrcode | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
+  useVoiceToolPort("access.control", {
+    ready: () => !accessLoading && !accessError && !accessCheckFailed && canScan &&
+      accessControlEnabled === true && !!inputRef.current &&
+      !inputRef.current.disabled && !!inputRef.current.getClientRects().length,
+  });
   const lastScanRef = useRef<{ code: string; t: number }>({ code: "", t: 0 });
 
   async function refreshStats() {

@@ -90,6 +90,7 @@ jobs:
             node scripts/test-deepgram-app-worker.mjs --database --close-retry
             node scripts/test-deepgram-app.mjs --gervis-drafts
             node scripts/test-deepgram-app.mjs --gervis-drafts --handoff
+            node scripts/test-deepgram-app.mjs --all-destinations
             node scripts/test-deepgram-app.mjs --execution-ui
             node scripts/test-deepgram-app.mjs --startup-only --native-audio
             node scripts/test-deepgram-app.mjs --startup-only --pending-resume

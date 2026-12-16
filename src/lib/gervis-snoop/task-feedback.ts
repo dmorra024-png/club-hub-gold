@@ -25,6 +25,10 @@ export function gervisTaskFeedback(
   next_step?: string;
 } {
   if (!outcome.ok || outcome.status === "rejected") {
+    if (outcome.code === "ACCESS_DISABLED") return {
+      ...outcome,
+      next_step: "The club has disabled access control. The screen did not open. Keep the existing form and do not enable anything.",
+    };
     return {
       ...outcome,
       next_step:

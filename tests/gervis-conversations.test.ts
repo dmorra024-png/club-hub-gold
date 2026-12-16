@@ -509,3 +509,48 @@ test("only the correct request in the same turn can produce a receipt, private v
     s.bridge.dispose();
   }
 });
+
+test("access control checks the club before navigation and rejects stale or redirected screens", async () => {
+  const request = compileGervisAction("snoop_open", { section: "access_control" }, false);
+  assert(request.ok);
+  let page = "/soci/nuovo";
+  const options = {
+    access, owner, last: {}, verifyNavigation: true, current: () => true,
+    navigate: (url: string) => { page = url; },
+    path: () => page,
+    accessControlEnabled: async () => false,
+  };
+  await assert.rejects(applyDeepgramDraft(request.proposal, options), /SNOOP_ACCESS_DISABLED/);
+  assert.equal(page, "/soci/nuovo");
+  await assert.rejects(applyDeepgramDraft(request.proposal, {
+    ...options,
+    accessControlEnabled: async () => { page = "/caja"; return true; },
+  }), /SNOOP_STALE_PROPOSAL/);
+  assert.equal(page, "/caja");
+  await assert.rejects(applyDeepgramDraft(request.proposal, {
+    ...options,
+    accessControlEnabled: async () => true,
+    navigate: (url) => { page = url; setTimeout(() => { page = "/"; }, 5); },
+  }), /SNOOP_FORM_UNAVAILABLE/);
+  assert.equal(page, "/");
+});
+
+test("access control waits for the real input to be usable without registering an entry", async () => {
+  const request = compileGervisAction("snoop_open", { section: "access_control" }, false);
+  assert(request.ok);
+  let page = "/", polls = 0;
+  const detach = applicationPorts.register(owner, "access.control", {
+    ready: () => ++polls >= 2,
+    patch: () => assert.fail("Navigation cannot write"),
+  });
+  try {
+    await applyDeepgramDraft(request.proposal, {
+      access, owner, last: {}, verifyNavigation: true, current: () => true,
+      navigate: (url) => { page = url; },
+      path: () => page,
+      accessControlEnabled: async () => true,
+    });
+    assert.equal(page, "/control-acceso");
+    assert(polls >= 2);
+  } finally { detach(); }
+});

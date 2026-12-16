@@ -46,6 +46,7 @@ export async function applyDeepgramDraft(
     reportDay?: string;
     operatorWords?:string;
     verifyNavigation?: boolean;
+    accessControlEnabled?: () => Promise<boolean>;
   },
 ) {
   const parsed = ConversationProposal.safeParse(value);
@@ -55,6 +56,14 @@ export async function applyDeepgramDraft(
   if (!options.current()) throw Error("SNOOP_STALE_PROPOSAL");
   const from = options.path(),
     to = p.target ? targetPath[p.target] : null;
+  if (options.verifyNavigation && p.target === "access_control") {
+    // Preserve the operator's current form if the club has disabled check-in.
+    // The target also verifies the setting before it exposes the scanner.
+    const enabled = await options.accessControlEnabled?.();
+    if (!options.current() || options.path() !== from) throw Error("SNOOP_STALE_PROPOSAL");
+    if (enabled === false) throw Error("SNOOP_ACCESS_DISABLED");
+    if (enabled !== true) throw Error("SNOOP_FORM_UNAVAILABLE");
+  }
   if (to && to !== from) {
     await options.navigate(to);
     const until = performance.now() + 2500;
@@ -94,6 +103,7 @@ export async function applyDeepgramDraft(
       discounts.reveal?.(["discounts"])
     }
     if(p.target==="members")await port("members.search");
+    if(p.target==="access_control")await port("access.control");
   }
   let skipped: string[] = [];
   let applied: string[] = [];

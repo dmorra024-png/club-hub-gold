@@ -143,6 +143,11 @@ const messages = {
     "Campo disattivato dal club.",
     "Field disabled by the club.",
   ],
+  ACCESS_DISABLED: [
+    "El control de acceso está desactivado en el club.",
+    "Il controllo accessi è disattivato nel club.",
+    "Access control is disabled for this club.",
+  ],
   FORM_UNAVAILABLE: [
     "Formulario no disponible. Sin guardar.",
     "Modulo non disponibile. Nulla salvato.",

@@ -46,6 +46,7 @@ export const ActionReceipt = z
         "MANUAL_EDIT_PRESERVED",
         "STALE",
         "FORM_UNAVAILABLE",
+        "ACCESS_DISABLED",
         "FORM_NOT_APPLIED",
         "REFERENCE_NOT_FOUND",
         "AMBIGUOUS_REFERENCE",

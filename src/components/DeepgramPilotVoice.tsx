@@ -1,3 +1,4 @@
+import { getClubAccessControl } from "@/lib/club-access-control.functions";
 import { connectionNotice } from "@/lib/voice/connection-result";
 import { GervisGlossary } from "./GervisGlossary";
 import {
@@ -801,6 +802,7 @@ export function DeepgramPilotVoice({
                 reportDay: message.cashDay,
                 operatorWords: message.correctionText,
                 verifyNavigation: message.gervis === true,
+                accessControlEnabled: async () => (await getClubAccessControl()).enabled,
               });
               if (generation.current !== current) return;
               if (message.shortcut === true && message.id)
@@ -852,7 +854,9 @@ export function DeepgramPilotVoice({
               if (generation.current !== current) return;
               const reason = error instanceof Error ? error.message : "";
               const reference =
-                reason === "SNOOP_PRODUCT_NOT_FOUND" && message.gervis === true
+                reason === "SNOOP_ACCESS_DISABLED" && message.gervis === true
+                  ? "ACCESS_DISABLED"
+                  : reason === "SNOOP_PRODUCT_NOT_FOUND" && message.gervis === true
                   ? "PRODUCT_NOT_FOUND"
                   : reason === "SNOOP_PROPOSAL_NOT_AUTHORIZED" && message.gervis === true
                     ? "PERMISSION_DENIED"
