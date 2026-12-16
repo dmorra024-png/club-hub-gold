@@ -26,6 +26,10 @@ const capture = (name) =>
     scale: "css",
   });
 page.on("pageerror", (err) => errors.push(err.message));
+page.on("requestfailed", (request) => {
+  if (new URL(request.url()).pathname.endsWith("/rpc/snoop_access_context"))
+    errors.push("Club verification interrupted: " + request.failure()?.errorText);
+});
 page.on("request", (r) => {
   if (r.url().includes("/rpc/")) writes.push(r.url().split("/").pop());
 });
@@ -77,6 +81,7 @@ try {
   await page.getByText("Importación deshecha.").waitFor();
   assert.deepEqual(await members(identifier), []);
   console.log("PASS import, four exclusions, verified receipt and undo");
+  await page.waitForLoadState("networkidle");
   await visit("/soci/nuovo");
   const input = (label) => page.getByLabel(label).first();
   await input(/^Nombre \*/).fill("Sara");
@@ -102,6 +107,10 @@ try {
   await capture("confirmation");
   await dialog.getByRole("button", { name: "Confirmar aportación" }).click();
   await page.waitForURL(/\/soci\/[a-f0-9-]{36}$/);
+  // The SPA updates its URL before the member and club scope are loaded.
+  // Wait for the authorized card, then use the real navigation instead of
+  // aborting a WebKit document with an outstanding access-context request.
+  await page.getByRole("heading", { name: "Sara Torres", exact: true }).waitFor();
   const saved = await members("A" + identifier);
   assert.equal(saved.length, 1);
   assert.equal(saved[0].id, new URL(page.url()).pathname.split("/").pop());
@@ -115,7 +124,15 @@ try {
     [1200],
   );
   console.log("PASS registration, birth validation, explicit payment, one persisted receipt");
-  await visit("/control-acceso");
+  if (isPhone) await page.getByRole("button", { name: "Abrir menú", exact: true }).click();
+  await page.getByRole("link", { name: "Control acceso", exact: true }).click();
+  await page.waitForURL(
+    (url) =>
+      url.origin === origin &&
+      url.pathname === "/control-acceso" &&
+      (url.search === "" || url.search === "?scanner=false"),
+  );
+  await page.waitForLoadState("networkidle");
   const code = page.getByPlaceholder("Nº de socio o SNOOP:0000123");
   const access = async (document, raw) => {
     page.once("dialog", (d) => d.accept(document));
@@ -136,6 +153,7 @@ try {
     logs.map((row) => row.direction),
     ["in"],
   );
+  await page.getByText("✓ Entrada · Sara Torres", { exact: true }).first().waitFor();
   await capture("access");
   console.log("PASS denied identity mismatch then verified access recorded once");
   assert.deepEqual(errors, []);
