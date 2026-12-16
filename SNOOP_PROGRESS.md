@@ -34,7 +34,7 @@ Usare Node 24, Bun 1.3.12 e il lockfile bloccato. Le variabili sintetiche e i co
 | Verifica locale | Risultato |
 | --- | --- |
 | TypeScript applicazione e test, build Nitro, ricerca segreti di test | superati, 80 file pubblici esaminati |
-| Suite principale e app Socio | 731/731 e 102/102 |
+| Suite principale e app Socio | 733/733 e 102/102 |
 | Riconciliazione cassa e storni mirati | 18/18 inclusi nelle prove principali |
 | PostgreSQL 17.12 in Docker senza rete | [10 scenari concorrenti](docs/FINANCIAL_CONCURRENCY_RESULTS.json) superati. Sette sessioni GERVIS, una sola operazione, ricevuta e voce di audit |
 | Backup e ripristino PGlite | due club, 70 policy e 331 concessioni nel campione. Archivio alterato rifiutato |
@@ -47,6 +47,11 @@ Usare Node 24, Bun 1.3.12 e il lockfile bloccato. Le variabili sintetiche e i co
 ### Correzione finale della barra vocale
 
 Il controllo GERVIS della [seconda esecuzione](https://github.com/dmorra024-png/club-hub-gold/actions/runs/49748460339) su `fcca268` ha rilevato una sovrapposizione intermittente sul profilo Samsung. Riprodotta durante l'ingresso di una notifica Sonner nella scheda socio. La zona interattiva dell'animazione arrivava a 47,5 px dalla sommità, sopra il messaggio vocale a 52 px. La barra ora riserva quest'area anche durante la transizione. Conservata l'asserzione originaria e aggiunta l'analisi dei bersagli a ogni fotogramma. Nel nuovo collaudo locale, nessuna intercettazione su 520 fotogrammi, di cui 52 con notifica, nei quattro profili. Ricompilazione e scansione dei file pubblici superate.
+
+### Importazione e navigazione dopo la registrazione
+
+- Nella stessa esecuzione WebKit ha segnalato una verifica di autorizzazione interrotta. Il test apriva un nuovo documento al cambio di URL, prima che la scheda socio avesse finito di caricarsi. Ora richiede l'intestazione del socio effettivo, usa il menu del telefono o la sidebar, verifica che la fotocamera resti spenta e controlla sia la notifica di ingresso sia il record salvato. Una richiesta di autorizzazione interrotta fa fallire la prova.
+- Riprodotta e corretta la corruzione degli accenti nei CSV Windows e UTF-16. Il lettore ora distingue i file Excel binari e il testo. Prove su UTF-8 con e senza BOM, UTF-16 in entrambi gli ordini di byte, Windows-1252, XLS e XLSX. Il testo con caratteri di sostituzione è respinto. Confermata la grafia di Lucía anche rileggendo dal database temporaneo dopo l'importazione in WebKit. Build e suite locali ripetute con due prove in più.
 
 ## Ripresa e limiti del collaudo
 
