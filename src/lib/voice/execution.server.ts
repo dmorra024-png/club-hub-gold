@@ -1,3 +1,4 @@
+import { voiceDatabaseAllowed } from "./project.server.ts";
 import { ExecutionRequest, executionNames, executionResults } from "./execution-registry.ts";
 import { z } from "zod";
 const safeExecutionCodes = new Set([
@@ -65,7 +66,7 @@ export async function voiceAccessOperation(
   },
 ) {
   if (!options.enabled) throw Error("VOICE_EXECUTION_DISABLED");
-  if (options.url !== "https://bnwanxbmprbymbutoths.supabase.co")
+  if (!voiceDatabaseAllowed(options.url))
     throw Error("VOICE_EXECUTION_CONFIG");
   const id = z.string().uuid().parse(request.id);
   const response = await (options.fetch ?? fetch)(options.url + "/rest/v1/rpc/snoop_voice_access", {
@@ -104,7 +105,7 @@ export async function voiceAccessRead(options: {
   jwt: string;
   fetch?: typeof fetch;
 }) {
-  if (options.url !== "https://bnwanxbmprbymbutoths.supabase.co")
+  if (!voiceDatabaseAllowed(options.url))
     throw Error("VOICE_EXECUTION_CONFIG");
   const response = await (options.fetch ?? fetch)(
     options.url + "/rest/v1/rpc/snoop_get_club_access_control",
@@ -139,7 +140,7 @@ export async function voiceCommandOperation(
   },
 ) {
   if (!options.enabled && request.operation !== "status") throw Error("VOICE_EXECUTION_DISABLED");
-  if (options.url !== "https://bnwanxbmprbymbutoths.supabase.co")
+  if (!voiceDatabaseAllowed(options.url))
     throw Error("VOICE_EXECUTION_CONFIG");
   const id = z.string().uuid().parse(request.id);
   const prepared =

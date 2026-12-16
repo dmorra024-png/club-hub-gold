@@ -1,3 +1,4 @@
+import { voiceDatabaseAllowed, currentProject } from "./project.server.ts";
 import { z } from "zod";
 const Lease = z.object({
   session: z.string().uuid(),
@@ -13,6 +14,7 @@ const Lease = z.object({
 });
 export type VoiceUsage = z.infer<typeof Lease>;
 export class VoiceUsageLease {
+  private readonly project = currentProject();
   readonly id = crypto.randomUUID();
   private sequence = 0;
   private usage: VoiceUsage | null = null;
@@ -42,7 +44,7 @@ export class VoiceUsageLease {
     return (this.options.now ?? Date.now)();
   }
   private async call(operation: "start" | "extend" | "close", sequence: number, connectedMs = 0) {
-    if (this.options.url !== "https://bnwanxbmprbymbutoths.supabase.co" || !this.options.key)
+    if (!voiceDatabaseAllowed(this.options.url, this.project) || !this.options.key)
       throw Error("VOICE_USAGE_CONFIG_REQUIRED");
     const headers: Record<string, string> = {
       apikey: this.options.key,

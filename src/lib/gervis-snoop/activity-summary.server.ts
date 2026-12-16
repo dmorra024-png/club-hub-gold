@@ -1,3 +1,4 @@
+import { voiceDatabaseAllowed } from "../voice/project.server.ts";
 import { z } from "zod";
 import type { AccountAccess } from "../access-context.ts";
 import { clubDayRange } from "../cash-summary.ts";
@@ -57,7 +58,7 @@ export async function voiceActivitySummary(
   const { from, to } = resolveGervisCashPeriod(period, now);
   const source = metrics[metric];
   const { access, actor, key, jwt } = options;
-  if (options.url !== "https://bnwanxbmprbymbutoths.supabase.co" || !key || !jwt)
+  if (!voiceDatabaseAllowed(options.url) || !key || !jwt)
     throw Error("AUTH_CONFIG");
   if (
     !access.clubId ||

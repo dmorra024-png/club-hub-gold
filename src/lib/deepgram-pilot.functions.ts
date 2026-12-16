@@ -1,9 +1,30 @@
+import { pilotReadiness } from "./voice/readiness.server";
+import { snoopRequestRuntime } from "./workers-ai.server";
 import { createServerFn } from "@tanstack/react-start";
-import { setResponseHeader } from "@tanstack/react-start/server";
+import { getRequest, setResponseHeader } from "@tanstack/react-start/server";
 import { requireSupabaseClubAuth } from "@/integrations/supabase/auth-middleware";
 import { parseAccountAccess } from "./access-context";
 import { deepgramPilotAllowed, normalizedPilotNames } from "./deepgram-pilot-policy";
 
+function voiceEnvironment() {
+  const req = getRequest();
+  const env = (snoopRequestRuntime(req, undefined) ?? {}) as Record<string, unknown>;
+  return { url: new URL(req.url), env };
+}
+function pilotFlags() {
+  const { env } = voiceEnvironment();
+  return {
+    enabled: String(
+      env.SNOOP_DEEPGRAM_PILOT_ENABLED ?? process.env.SNOOP_DEEPGRAM_PILOT_ENABLED ?? "",
+    ),
+    allowedUserId: String(
+      env.SNOOP_DEEPGRAM_PILOT_USER_ID ?? process.env.SNOOP_DEEPGRAM_PILOT_USER_ID ?? "",
+    ),
+    allowedClubId: String(
+      env.SNOOP_DEEPGRAM_PILOT_CLUB_ID ?? process.env.SNOOP_DEEPGRAM_PILOT_CLUB_ID ?? "",
+    ),
+  };
+}
 /**
  * A safe first gate for the admin-only voice pilot.
  * This endpoint does NOT create a Deepgram session, expose provider tokens,
@@ -29,11 +50,7 @@ export const deepgramPilotCatalog = createServerFn({ method: "POST" })
     const access = parseAccountAccess(accessData);
     if (
       access.clubId !== context.clubId ||
-      !deepgramPilotAllowed(access, context.userId, {
-        enabled: process.env.SNOOP_DEEPGRAM_PILOT_ENABLED,
-        allowedUserId: process.env.SNOOP_DEEPGRAM_PILOT_USER_ID,
-        allowedClubId: process.env.SNOOP_DEEPGRAM_PILOT_CLUB_ID,
-      })
+      !deepgramPilotAllowed(access, context.userId, pilotFlags())
     )
       throw new Error("SNOOP_DEEPGRAM_NOT_AUTHORIZED");
 
@@ -70,29 +87,25 @@ export const deepgramPilotStatus = createServerFn({ method: "GET" })
   .middleware([requireSupabaseClubAuth])
   .handler(async ({ context }) => {
     setResponseHeader("Cache-Control", "no-store, private");
-    if (
-      process.env.SNOOP_DEEPGRAM_PILOT_ENABLED !== "true" ||
-      process.env.SNOOP_DEEPGRAM_PILOT_USER_ID !== context.userId ||
-      process.env.SNOOP_DEEPGRAM_PILOT_CLUB_ID !== context.clubId
-    )
-      return { enabled: false, unavailable: false };
-    if (!process.env.DEEPGRAM_API_KEY) return { enabled: false, unavailable: true };
+    const { url, env } = voiceEnvironment();
+    const reason = pilotReadiness(url, env, context.userId, context.clubId);
+    if (reason !== "ready") return { enabled: false, unavailable: true, reason };
     try {
       const { data, error } = await context.supabase.rpc("snoop_access_context");
-      if (error) return { enabled: false, unavailable: true };
+      if (error) throw Error("ACCESS_UNAVAILABLE");
       const access = parseAccountAccess(data);
+      if (
+        access.clubId !== context.clubId ||
+        !deepgramPilotAllowed(access, context.userId, pilotFlags())
+      )
+        return { enabled: false, unavailable: true, reason: "account" as const };
       return {
+        enabled: true,
         unavailable: false,
-        enabled:
-          access.clubId === context.clubId &&
-          !!process.env.DEEPGRAM_API_KEY &&
-          deepgramPilotAllowed(access, context.userId, {
-            enabled: process.env.SNOOP_DEEPGRAM_PILOT_ENABLED,
-            allowedUserId: process.env.SNOOP_DEEPGRAM_PILOT_USER_ID,
-            allowedClubId: process.env.SNOOP_DEEPGRAM_PILOT_CLUB_ID,
-          }),
+        engine: "gervis" as const,
+        reason: "ready" as const,
       };
     } catch {
-      return { enabled: false, unavailable: true };
+      return { enabled: false, unavailable: true, reason: "database" as const };
     }
   });

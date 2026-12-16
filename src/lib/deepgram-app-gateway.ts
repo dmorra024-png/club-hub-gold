@@ -1,3 +1,4 @@
+import { bindVoiceProject,configuredProject,voiceDatabaseAllowed } from "./voice/project.server.ts";
 import { voiceActivitySummary } from "./gervis-snoop/activity-summary.server.ts";
 import { voiceInspect } from "./voice/inspect.server.ts";
 import { voiceMemberRequirements } from "./voice/member-requirements.server.ts";
@@ -51,6 +52,7 @@ const SAFE_FAILURES = new Set([
   "AUTH_CONFIG",
   "AUTH_FAILED",
   "AUTH_FORBIDDEN",
+  "AUTH_UNAVAILABLE",
   "CATALOG_UNAVAILABLE",
   "VOICE_SESSION_BUSY",
   "VOICE_USAGE_CONFIG_REQUIRED",
@@ -73,10 +75,10 @@ async function verifySession(
   access: AccountAccess;
   catalog: CatalogVocabulary;
 }> {
-  const base = setting(env, "SUPABASE_URL").replace(/\/$/, "");
+  const base = setting(env, "SUPABASE_URL");
   const key = setting(env, "SUPABASE_PUBLISHABLE_KEY");
   if (
-    base !== "https://bnwanxbmprbymbutoths.supabase.co" ||
+    !voiceDatabaseAllowed(base) ||
     !key ||
     token.length > 5000 ||
     token.split(".").length !== 3
@@ -91,7 +93,7 @@ async function verifySession(
       redirect: "manual",
       signal,
     });
-    if (!res.ok) throw Error("AUTH_FAILED");
+    if (!res.ok) throw Error(res.status === 401 ? "AUTH_FAILED" : res.status === 403 ? "AUTH_FORBIDDEN" : "AUTH_UNAVAILABLE");
     return res.json();
   }
   const profile = await get("/auth/v1/user");
@@ -149,6 +151,11 @@ export async function deepgramAppSocket(
   const key = setting(env, "DEEPGRAM_API_KEY");
   if (!key || setting(env, "SNOOP_DEEPGRAM_PILOT_ENABLED") !== "true")
     return error("PILOT_OFF", 503);
+  if (setting(env, "GERVIS_SNOOP_EXPERIMENTAL") === "true" &&
+      !gervisOriginAllowed(url, "true", setting(env, "SNOOP_GERVIS_ORIGIN"))) return error("ORIGIN");
+  const project = configuredProject(env);
+  const onMessage = (ws:WebSocket,fn:(event:MessageEvent)=>Promise<unknown>) =>
+    ws.addEventListener("message",bindVoiceProject(project,fn));
   const Pair = (globalThis as any).WebSocketPair;
   if (!Pair) return error("SOCKET_UNAVAILABLE", 503);
   const p = new Pair(),
@@ -393,7 +400,7 @@ export async function deepgramAppSocket(
   deadline = setTimeout(() => close("AUTH_TIMEOUT"), 8000);
   server.addEventListener("close", () => close("CLIENT_CLOSED"));
   server.addEventListener("error", () => close("CLIENT_ERROR"));
-  server.addEventListener("message", async (e: MessageEvent) => {
+  onMessage(server, async (e: MessageEvent) => {
     if (ended) return;
     try {
       if (!handshakeStarted) {
@@ -409,6 +416,7 @@ export async function deepgramAppSocket(
           typeof a.token !== "string"
         )
           return close("AUTH_INVALID");
+        if (a.engine === "gervis" && !gervisMode) return close("GERVIS_UNAVAILABLE");
         const verified = await verifySession(a.token, env, authController.signal);
         verifiedSession = verified;
         verifiedToken = a.token;
@@ -505,7 +513,7 @@ export async function deepgramAppSocket(
         (upstream as any).accept();
         upstream.addEventListener("close", () => close("PROVIDER_CLOSED"));
         upstream.addEventListener("error", () => close("PROVIDER_ERROR"));
-        upstream.addEventListener("message", async (event: MessageEvent) => {
+        onMessage(upstream, async (event: MessageEvent) => {
           if (ended) return;
           if (typeof event.data !== "string") {
             lastInteraction = Date.now();

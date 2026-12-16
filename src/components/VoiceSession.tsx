@@ -17,9 +17,10 @@ export function VoiceSessionProvider({
   children: ReactNode;
 }) {
   const [phase, setPhase] = useState<DictationPhase>("idle");
-  const [selection, setSelection] = useState<"checking" | "legacy" | "deepgram" | "error">(
-    "checking",
-  );
+  const [selection, setSelection] = useState<
+    "checking" | "legacy" | "deepgram" | "gervis" | "error"
+  >("checking");
+  const [cause, setCause] = useState("");
   const [notice, setNotice] = useState(false);
   const [retry, setRetry] = useState(0);
   const selectionRef = useRef(selection);
@@ -42,6 +43,7 @@ export function VoiceSessionProvider({
       queued.current = false;
       ownerScope.current = scope;
     }
+    setCause("");
     setNotice(false);
     setPhase("idle");
     if (auth.user?.id && auth.access.role === "admin" && auth.access.status === "active") {
@@ -49,7 +51,11 @@ export function VoiceSessionProvider({
       checkRef
         .current()
         .then((r) => {
-          if (live) setSelection(r.unavailable ? "error" : r.enabled ? "deepgram" : "legacy");
+          if (!live) return;
+          setCause(r.reason || "");
+          setSelection(
+            !r.enabled || r.unavailable ? "error" : r.engine === "gervis" ? "gervis" : "deepgram",
+          );
         })
         .catch(() => {
           if (live) setSelection("error");
@@ -89,8 +95,13 @@ export function VoiceSessionProvider({
   return (
     <VoiceState.Provider value={allowed ? phase : "idle"}>
       {children}
-      {allowed && selection === "deepgram" ? (
-        <DeepgramPilotVoice key={scope} access={auth.access} onPhaseChange={setPhase} />
+      {allowed && (selection === "deepgram" || selection === "gervis") ? (
+        <DeepgramPilotVoice
+          requireGervis={selection === "gervis"}
+          key={scope}
+          access={auth.access}
+          onPhaseChange={setPhase}
+        />
       ) : allowed && selection === "legacy" ? (
         <VoiceAgent
           userId={auth.user!.id}
@@ -104,7 +115,25 @@ export function VoiceSessionProvider({
           role="alert"
           className="fixed bottom-24 left-4 right-4 z-50 rounded-xl border border-border bg-card p-4 text-sm"
         >
-          No se pudo verificar el asistente. Tus formularios siguen disponibles.{" "}
+          <strong>GERVIS · </strong>
+          {cause === "account"
+            ? "El piloto de voz no está autorizado para esta cuenta o club."
+            : cause === "disabled"
+              ? "La voz de GERVIS está desactivada en este entorno."
+              : cause === "provider"
+                ? "Falta la conexión con Deepgram."
+                : cause === "database"
+                  ? "No se pudo verificar la conexión del club."
+                  : cause === "origin"
+                    ? "Este origen no está autorizado para GERVIS."
+                    : cause === "meter"
+                      ? "No se pudo verificar el consumo de voz."
+                      : cause === "isolated"
+                        ? "Entorno aislado sin conexión a Deepgram."
+                        : "No se pudo verificar el asistente. Tus formularios siguen disponibles."}{" "}
+          <button type="button" className="mr-3 underline" onClick={() => setNotice(false)}>
+            Cerrar
+          </button>
           <button
             onClick={() => {
               queued.current = true;

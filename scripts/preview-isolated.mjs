@@ -214,6 +214,7 @@ const serverReads = {
   }),
   getMemberOrderHistory: async () => ({ rows: [], hasMore: false }),
   demoStatus: async () => ({ available: false }),
+  deepgramPilotStatus: async () => ({ enabled: false, unavailable:true, reason:"isolated" }),
 };
 async function read(req, url, reply) {
   const table = url.pathname.split("/").at(-1);

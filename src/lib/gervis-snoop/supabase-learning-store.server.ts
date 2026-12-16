@@ -1,3 +1,4 @@
+import { voiceDatabaseAllowed } from "../voice/project.server.ts";
 import { z } from "zod";
 import type { AccountAccess } from "../access-context.ts";
 import type { GervisLearningStore, GervisLearningRecord, GervisLearningEntryValue } from "./learning.ts";
@@ -27,7 +28,7 @@ export function createGervisSupabaseLearningStore(options: {
 }): GervisLearningStore {
   const { url, publishableKey, jwt, access, authenticatedUserId } = options;
   // Explicit project and club guard: no cross-club query can leave the Worker.
-  if (url !== "https://bnwanxbmprbymbutoths.supabase.co" ||
+  if (!voiceDatabaseAllowed(url) ||
       !z.string().uuid().safeParse(access.clubId).success ||
       !z.string().uuid().safeParse(authenticatedUserId).success ||
       access.status !== "active" || !publishableKey.startsWith("sb_publishable_") ||

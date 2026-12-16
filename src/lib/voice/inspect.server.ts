@@ -1,3 +1,4 @@
+import { voiceDatabaseAllowed } from "./project.server.ts";
 import { createClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import type { AccountAccess } from "../access-context.ts";
@@ -33,7 +34,7 @@ export async function voiceInspect(
   const args = VoiceInspection.parse(input),
     a = options.access;
   if (
-    options.url !== "https://bnwanxbmprbymbutoths.supabase.co" ||
+    !voiceDatabaseAllowed(options.url) ||
     a.status !== "active" ||
     !a.clubId ||
     !z.string().uuid().safeParse(options.actor).success

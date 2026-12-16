@@ -1,3 +1,4 @@
+import { voiceDatabaseAllowed } from "./project.server.ts";
 import { createClient } from "@supabase/supabase-js";
 import { loadCash } from "../cash-sessions.server.ts";
 import { cashDaySummary } from "../cash-sessions.ts";
@@ -62,7 +63,7 @@ export async function voiceCashDay(
   };
 }
 function voiceCashClient(url: string, key: string, token: string, fetcher?: typeof fetch) {
-  if (url !== "https://bnwanxbmprbymbutoths.supabase.co") throw Error("AUTH_CONFIG");
+  if (!voiceDatabaseAllowed(url)) throw Error("AUTH_CONFIG");
   const deadline = AbortSignal.timeout(6000);
   const boundedFetch: typeof fetch = async (input, init) => {
     const response = await (fetcher ?? fetch)(input, {

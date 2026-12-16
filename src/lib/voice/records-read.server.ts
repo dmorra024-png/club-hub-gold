@@ -1,3 +1,4 @@
+import { voiceDatabaseAllowed } from "./project.server.ts";
 import { z } from "zod";
 import type { AccountAccess } from "../access-context.ts";
 import { spokenMemberQuery } from "./member-query.ts";
@@ -76,7 +77,7 @@ export async function voiceRecordsRead(
     ((finance || collaborators) && access.role !== "admin")
   )
     throw Error("VOICE_READ_FORBIDDEN");
-  if (options.url !== "https://bnwanxbmprbymbutoths.supabase.co") throw Error("VOICE_READ_CONFIG");
+  if (!voiceDatabaseAllowed(options.url)) throw Error("VOICE_READ_CONFIG");
   if (query.kind === "wallet_topups") {
     if (
       !options.walletEnabled ||

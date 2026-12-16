@@ -1,3 +1,4 @@
+import { voiceDatabaseAllowed } from "./project.server.ts";
 import { z } from "zod";
 import type { AccountAccess } from "../access-context.ts";
 import { normalizedPilotNames } from "../deepgram-pilot-policy.ts";
@@ -23,7 +24,7 @@ export async function voiceCatalogSearch(
   signal?: AbortSignal,
 ) {
   const input = VoiceCatalogQuery.parse(args);
-  if (url !== "https://bnwanxbmprbymbutoths.supabase.co" || !key || !token)
+  if (!voiceDatabaseAllowed(url) || !key || !token)
     throw Error("AUTH_CONFIG");
   if (
     access.status !== "active" ||

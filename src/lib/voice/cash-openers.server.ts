@@ -1,3 +1,4 @@
+import { voiceDatabaseAllowed } from "./project.server.ts";
 import { createClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import type { AccountAccess } from "../access-context.ts";
@@ -19,7 +20,7 @@ export async function voiceCashOpenersToday(
 ) {
   const { access } = options;
   if (
-    options.url !== "https://bnwanxbmprbymbutoths.supabase.co" ||
+    !voiceDatabaseAllowed(options.url) ||
     !options.key ||
     !options.jwt ||
     !z.string().uuid().safeParse(options.actor).success ||

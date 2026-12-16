@@ -42,9 +42,11 @@ type AudioState = {
 };
 
 export function DeepgramPilotVoice({
+  requireGervis = false,
   onPhaseChange,
   access,
 }: {
+  requireGervis?: boolean;
   access: AccountAccess;
   onPhaseChange?: (phase: DictationPhase) => void;
 }) {
@@ -113,7 +115,7 @@ export function DeepgramPilotVoice({
   }, []);
   const [consent, setConsent] = useState(false);
   const [lines, setLines] = useState<Entry[]>([]);
-  const [gervisSession, setGervisSession] = useState(false);
+  const [gervisSession, setGervisSession] = useState(requireGervis);
   // Already-received session transcript only. No new storage or telemetry.
   const lastHeard = [...lines].reverse().find((line) => line.role === "user");
 
@@ -317,7 +319,7 @@ export function DeepgramPilotVoice({
       );
       setLines([]);
       setResultNotice("");
-      setGervisSession(false);
+      setGervisSession(requireGervis);
 
       setRunning(true);
       onPhaseChange?.("starting");
@@ -516,6 +518,10 @@ export function DeepgramPilotVoice({
                   : null,
               });
           } else if (message.type === "AppReady") {
+            if (requireGervis && message.gervis !== true) {
+              stop("GERVIS · " + t("invalidResponse"));
+              return;
+            }
             state.ready = true;
             setGervisSession(message.gervis === true);
             const oldRequest = pendingExecution(
@@ -817,6 +823,7 @@ export function DeepgramPilotVoice({
             token: data.session.access_token,
             consent: true,
             synthetic: true,
+            ...(requireGervis ? { engine: "gervis" } : {}),
             language,
             sampleRate: state.ctx.sampleRate,
           };

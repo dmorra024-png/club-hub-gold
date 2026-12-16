@@ -1,3 +1,4 @@
+import { voiceDatabaseAllowed } from "./project.server.ts";
 import { z } from "zod";
 import type { AccountAccess } from "../access-context.ts";
 import { MEMBER_FIELDS, mergeFieldConfig } from "../member-fields.ts";
@@ -12,7 +13,7 @@ export async function voiceMemberRequirements(options: {
 }) {
   const a = options.access;
   if (
-    options.url !== "https://bnwanxbmprbymbutoths.supabase.co" ||
+    !voiceDatabaseAllowed(options.url) ||
     a.status !== "active" ||
     !a.clubId ||
     !a.permissions.includes("manage_members")
