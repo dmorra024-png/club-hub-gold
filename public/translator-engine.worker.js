@@ -47,9 +47,12 @@ async function prepare(id,a,b){
   runtime.env.backends.onnx.wasm.wasmPaths=self.location.origin+"/translator-runtime/";
   stage="speech_model";
   asr??=await load(id,"automatic-speech-recognition","Xenova/whisper-base");
-  // Warm both directions for direct pairs; keep a bounded LRU for pivot pairs.
-  for(const key of [...models.keys()])if(!directions(a,b).includes(key)){await models.get(key).dispose();models.delete(key);}
-  for(const key of directions(a,b)){stage="translation_model_"+key;await getTranslator(id,key);}
+  // Prepare the reverse direction first. The two retained sessions then serve
+  // the displayed source → target pair without two redundant WASM reloads.
+  const keys=directions(a,b);
+  for(const key of [...models.keys()])if(!keys.includes(key)){await models.get(key).dispose();models.delete(key);}
+  const warm=keys.length===4?[...keys.slice(2),...keys.slice(0,2)]:keys;
+  for(const key of warm){stage="translation_model_"+key;await getTranslator(id,key);}
 
   preparedPair=pair(a,b);ready=true;
  }finally{preparing=false;}

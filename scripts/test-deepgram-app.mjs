@@ -1320,15 +1320,72 @@ for (const [label, engine, device] of [
           // Catch transient mounts followed by a redirect, not just a router notification.
           await page.waitForTimeout(300);
           assert.equal(new URL(page.url()).pathname,path,section);
-          assert(await panel.evaluate((bar) => {
+          const layout = await panel.evaluate((bar) => {
             const shell=document.querySelector(".premium-shell");
-            return shell && shell.getClientRects().length > 0 &&
-              bar.getBoundingClientRect().bottom <= shell.getBoundingClientRect().top &&
-              document.documentElement.scrollWidth <= innerWidth;
-          }), section + " overlaps the voice bar or exceeds the viewport");
+            return {
+              barBottom:bar.getBoundingClientRect().bottom,
+              shellTop:shell?.getClientRects().length ? shell.getBoundingClientRect().top : null,
+              scrollWidth:document.documentElement.scrollWidth,
+              innerWidth,
+              strip:document.body.style.getPropertyValue("--gervis-height"),
+              install:document.querySelector(".snoop-install-control")?.getClientRects().length || 0,
+            };
+          });
+          assert(layout.shellTop !== null && layout.barBottom <= layout.shellTop &&
+              layout.scrollWidth <= layout.innerWidth && layout.install === 0, section + " overlaps the voice bar or exceeds the viewport " + JSON.stringify(layout));
           await page.screenshot({path:".sandbox/deepgram/"+label+"-route-"+section+".png",scale:"css",animations:"disabled"});
           routes.push(section);
+          if (section==="home" && process.argv.includes("--dock")) {
+            const handle=panel.locator(".snoop-voice-handle");
+            const pos=await handle.boundingBox();
+            const viewport=page.viewportSize();
+            await page.mouse.move(pos.x+pos.width/2,pos.y+pos.height/2);
+            await page.mouse.down();
+            await page.mouse.move(viewport.width*.8,viewport.height*.47,{steps:10});
+            await page.mouse.up();
+            await page.waitForFunction(()=>document.querySelector('.gervis-panel')?.dataset.detached==="true");
+            const orb=await panel.boundingBox();
+            assert.equal(orb.width,60);
+            assert.equal(orb.height,60);
+            assert(await page.evaluate(()=>Object.keys(localStorage).some(k=>k.startsWith("snoop:voice-orb:"))));
+            await page.screenshot({path:".sandbox/deepgram/"+label+"-floating.png",scale:"css",animations:"disabled"});
+            // Simulate the visual viewport with focus, leaving keyboard
+            // detection entirely to the real application hook.
+            await page.evaluate(()=>{
+              const field=document.createElement("input");
+              field.id="keyboard-probe";
+              field.style.cssText="position:fixed;top:200px;left:100px;width:110px;font-size:16px";
+              document.body.append(field);
+              field.focus();
+            });
+            await page.setViewportSize({...viewport,height:viewport.height-290});
+            await page.waitForFunction(()=>document.body.dataset.snoopKeyboard==="true" && !document.querySelector('.gervis-panel')?.dataset.detached);
+            assert(await panel.evaluate(bar=>bar.getBoundingClientRect().bottom<=document.querySelector(".premium-shell").getBoundingClientRect().top));
+            await page.evaluate(()=>document.getElementById("keyboard-probe").remove());
+            await page.setViewportSize(viewport);
+            await page.waitForFunction(()=>document.body.dataset.snoopKeyboard==="false" && document.querySelector('.gervis-panel')?.dataset.detached==="true");
+            await handle.click();
+            await page.waitForFunction(()=>!document.querySelector('.gervis-panel')?.dataset.detached);
+            assert(!await page.evaluate(()=>Object.keys(localStorage).some(k=>k.startsWith("snoop:voice-orb:"))));
+            console.log("PASS",label,"drag, saved 60px core, keyboard avoidance, restore and re-dock");
+          }
           if(section === "member_create") {
+            if (process.argv.includes("--dock")) {
+              const view = page.viewportSize();
+              const field = page.getByLabel("Nombre *",{exact:true});
+              await field.focus();
+              await page.setViewportSize({...view,height:view.height-290});
+              await page.waitForFunction(()=>document.body.dataset.snoopKeyboard==="true");
+              await page.waitForFunction(()=> {
+                const f=document.activeElement.getBoundingClientRect();
+                const bar=document.querySelector(".gervis-panel").getBoundingClientRect();
+                return f.top>=bar.bottom && f.bottom<=visualViewport.height;
+              });
+              await page.screenshot({path:".sandbox/deepgram/"+label+"-keyboard.png",scale:"css",animations:"disabled"});
+              await field.blur();
+              await page.setViewportSize(view);
+              await page.waitForFunction(()=>document.body.dataset.snoopKeyboard==="false");
+            }
             await assertApplied(draft({first_name:"Ana"}),["first_name"]);
             const disabled = await send(semantic("snoop_open",{section:"access_control"},"Apri il controllo accessi"));
             assert.equal(disabled.status,"rejected");

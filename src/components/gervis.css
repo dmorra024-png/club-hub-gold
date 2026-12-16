@@ -355,27 +355,41 @@
 html:has(.gervis-panel) {
   overflow: hidden;
 }
+/* WebKit can deliver ResizeObserver after a route has already painted.
+   Reserve the maximum compact height synchronously for both transcript rows.
+   A detached core has no strip and keeps its collision-checked position. */
+body:has(.gervis-panel) {
+  --voice-reserved: var(--gervis-height, 116px);
+}
+body:has(.gervis-panel[data-compact="true"]:not([data-detached="true"])) {
+  --voice-reserved: calc(var(--voice-pan, 0px) + env(safe-area-inset-top, 0px) + 122px);
+}
+/* Installation is in the page footer. A fixed shell temporarily moves that
+   footer underneath the dock. Show the prompt again when voice is closed. */
+body:has(.gervis-panel) .snoop-install-control {
+  display: none;
+}
 body:has(.gervis-panel) .premium-shell {
   position: fixed;
-  inset: var(--gervis-height, 116px) 0 0;
+  inset: var(--voice-reserved, 116px) 0 0;
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior-y: contain;
   scroll-padding-block: 12px 110px;
 }
 body:has(.gervis-panel) :is(.premium-menu, .premium-menu-backdrop) {
-  top: var(--gervis-height, 116px);
+  top: var(--voice-reserved, 116px);
 }
 body:has(.gervis-panel) [data-sonner-toaster][data-y-position="top"] {
-  top: var(--gervis-height, 116px);
+  top: var(--voice-reserved, 116px);
   clip-path: inset(0 -100vw -100vh);
 }
 body.snoop-management-ui:has(.gervis-panel)
   .snoop-premium-dialog[data-state="open"]:is([role="dialog"], [role="alertdialog"]) {
   --voice-room: calc(
-    var(--voice-pan, 0px) + var(--voice-viewport, 100dvh) - var(--gervis-height, 116px)
+    var(--voice-pan, 0px) + var(--voice-viewport, 100dvh) - var(--voice-reserved, 116px)
   );
-  top: calc(var(--gervis-height, 116px) + var(--voice-room) / 2);
+  top: calc(var(--voice-reserved, 116px) + var(--voice-room) / 2);
   max-height: min(900px, calc(var(--voice-room) - 24px)) !important;
 }
 @media (min-width: 1024px) {
