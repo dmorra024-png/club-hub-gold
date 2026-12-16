@@ -1,0 +1,199 @@
+/* The compact assistant reserves its own horizontal strip. Scrollable
+   content is clipped to the remaining viewport, including focused fields. */
+.gervis-panel {
+  --voice-gold: var(--snoop-accent, #edc877);
+  --voice-edge: color-mix(in srgb, var(--voice-gold) 28%, #152443);
+  position: fixed;
+  inset: auto 12px calc(88px + env(safe-area-inset-bottom, 0px));
+  z-index: 100;
+  max-width: 460px;
+  max-height: min(660px, calc(100dvh - 112px));
+  overflow: auto;
+  overscroll-behavior: contain;
+  color: #f5f7fb;
+  background: linear-gradient(132deg, #142641, #0b172b);
+  border: 1px solid var(--voice-edge);
+  border-radius: 20px;
+  padding: 18px;
+  margin-inline: auto;
+  box-shadow: 0 16px 54px #0207176b;
+  font:
+    14px/1.45 Inter,
+    system-ui,
+    sans-serif;
+  overflow-wrap: anywhere;
+}
+.gervis-panel :is(button, select, summary) {
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  border-radius: 11px;
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 1px solid #ffffff25;
+  background: #192f4c;
+}
+.gervis-panel button:disabled {
+  opacity: 0.48;
+  cursor: default;
+}
+.gervis-panel button:focus-visible {
+  outline: 2px solid var(--voice-gold);
+  outline-offset: 2px;
+}
+.gervis-panel button:hover:not(:disabled) {
+  background: #284565;
+}
+.gervis-panel button.gervis-primary {
+  background: var(--voice-gold);
+  color: #101927;
+  font-weight: 650;
+  flex: 1;
+}
+.gervis-panel button.gervis-primary:hover:not(:disabled) {
+  background: #fad996;
+}
+.gervis-heading,
+.gervis-actions,
+.gervis-language {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.gervis-heading strong {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--voice-gold);
+  letter-spacing: 0.09em;
+  margin-right: auto;
+}
+.gervis-heading button,
+.gervis-actions button {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 6px;
+  min-width: 42px;
+}
+.gervis-heading button {
+  background: transparent;
+  padding: 6px;
+  border-color: transparent;
+}
+.gervis-language {
+  justify-content: space-between;
+  margin-block: 12px;
+}
+.gervis-panel label {
+  cursor: pointer;
+}
+.gervis-panel input[type="checkbox"] {
+  width: 20px;
+  height: 20px;
+  flex: none;
+  accent-color: var(--voice-gold);
+}
+.gervis-panel p {
+  margin-block: 10px;
+  color: #c8d3e2;
+}
+.gervis-panel [role="status"] {
+  color: #fff;
+  font-size: 13px;
+}
+.gervis-actions {
+  margin-top: 14px;
+  flex-wrap: wrap;
+}
+.gervis-panel details {
+  margin-top: 10px;
+}
+.gervis-panel dl > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin-block: 5px;
+}
+.gervis-panel dd {
+  font-weight: 600;
+  text-align: end;
+}
+.gervis-panel[data-compact="true"] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: 6px;
+  align-items: center;
+  top: calc(6px + env(safe-area-inset-top, 0px));
+  bottom: auto;
+  max-height: 110px;
+  border-radius: 16px;
+  padding: 5px 8px 8px;
+  box-shadow: 0 6px 16px #02071738;
+}
+.gervis-panel[data-compact="true"] .gervis-heading {
+  display: contents;
+}
+.gervis-panel[data-compact="true"] .gervis-heading strong {
+  font-size: 12px;
+  gap: 6px;
+  align-self: center;
+}
+.gervis-panel[data-compact="true"] .gervis-actions {
+  grid-column: 2;
+  grid-row: 1;
+  margin: 0;
+  gap: 4px;
+  flex-wrap: nowrap;
+}
+.gervis-panel[data-compact="true"] button {
+  min-width: 40px;
+  min-height: 40px;
+  padding: 5px;
+}
+.gervis-panel[data-compact="true"] [role="status"] {
+  grid-row: 2;
+  grid-column: 1/-1;
+  margin: 0 4px;
+  line-height: 1.35;
+  font-size: 12px;
+}
+.gervis-mode {
+  color: #c6d5e7;
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0;
+}
+html:has(.gervis-panel[data-compact="true"]) {
+  overflow: hidden;
+}
+body:has(.gervis-panel[data-compact="true"]) .premium-shell {
+  position: fixed;
+  inset: var(--gervis-height, 116px) 0 0;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  scroll-padding-block: 12px 110px;
+}
+@media (min-width: 1024px) {
+  .gervis-panel {
+    left: 250px;
+    bottom: 24px;
+  }
+  .gervis-panel[data-compact="true"] {
+    max-width: 640px;
+  }
+}
+@media (max-width: 370px) {
+  .gervis-panel {
+    inset-inline: 5px;
+    padding: 12px;
+  }
+  .gervis-panel[data-compact="true"] .gervis-heading strong {
+    font-size: 11px;
+    letter-spacing: 0.02em;
+  }
+  .gervis-panel[data-compact="true"] .gervis-heading strong svg {
+    display: none;
+  }
+}

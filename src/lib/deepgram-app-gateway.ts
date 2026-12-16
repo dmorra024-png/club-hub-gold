@@ -769,6 +769,7 @@ export async function deepgramAppSocket(
                       recordReferences.delete(recordReferences.keys().next().value!);
                     send({
                       type: "AppPrivateRecords",
+                      ...(gervisMode ? {gervis:true} : {}),
                       kind: data.kind,
                       rows,
                       truncated: data.truncated,

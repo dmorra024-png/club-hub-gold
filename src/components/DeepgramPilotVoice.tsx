@@ -1,3 +1,12 @@
+import { AudioLines, ChevronDown, Ellipsis, Headphones, Mic, Square, X } from "lucide-react";
+import {
+  voiceCopy,
+  voiceField,
+  voiceValue,
+  voiceRejection,
+  type VoiceLanguage,
+} from "@/lib/gervis-snoop/voice-copy";
+import "./gervis.css";
 import { pendingExecution } from "@/lib/voice/pending-execution";
 import { getClubTheme } from "@/lib/club-theme-storage";
 import {
@@ -21,9 +30,14 @@ import type { AccountAccess } from "@/lib/access-context";
 import { RECORDS_CHANGED } from "@/components/FinancialRecordDialog";
 import { voiceGeneticsSource } from "@/lib/voice/source-links";
 
-type Language = "it" | "es" | "en";
 type Entry = { role: "user" | "assistant"; content: string };
-type ProposalResult = { ok: boolean; proposal?: ConversationProposalValue; code?: string; reason?: "format" | "permission" | "declined"; fields?: Array<{field:string;code:string}> };
+type ProposalResult = {
+  ok: boolean;
+  proposal?: ConversationProposalValue;
+  code?: string;
+  reason?: "format" | "permission" | "declined";
+  fields?: Array<{ field: string; code: string }>;
+};
 type AudioState = {
   ctx: AudioContext;
   stream: MediaStream;
@@ -92,24 +106,26 @@ export function DeepgramPilotVoice({
     uncertain?: boolean;
     notice?: string;
   } | null>(null);
-  const [status, setStatus] = useState("Pronto");
-  const [formatDiagnostic,setFormatDiagnostic]=useState<string|null>(null);
-  const [language, setLanguage] = useState<Language>("es");
+  const [status, setStatus] = useState("");
+  const [resultNotice, setResultNotice] = useState("");
+  const panelRef = useRef<HTMLElement>(null);
+  const [formatDiagnostic, setFormatDiagnostic] = useState<string | null>(null);
+  const [language, setLanguage] = useState<VoiceLanguage>("es");
+  const t = (key: Parameters<typeof voiceCopy>[1]) => voiceCopy(language, key);
   // The new-member form uses the same voice-language preference; otherwise
   // selecting Spanish here can silently leave its local dictation in Italian.
   useEffect(() => {
     try {
       const selected = window.localStorage.getItem("snoop:voice-language");
-      if (selected === "es" || selected === "it" || selected === "en")
-        setLanguage(selected);
+      if (selected === "es" || selected === "it" || selected === "en") setLanguage(selected);
     } catch {}
   }, []);
   const [consent, setConsent] = useState(false);
   const [lines, setLines] = useState<Entry[]>([]);
-  const [gervisSession,setGervisSession]=useState(false);
+  const [gervisSession, setGervisSession] = useState(false);
   // Already-received session transcript only. No new storage or telemetry.
-  const lastHeard=[...lines].reverse().find(line=>line.role==="user");
-  const [proposal, setProposal] = useState<ConversationProposalValue | null>(null);
+  const lastHeard = [...lines].reverse().find((line) => line.role === "user");
+
   const [citations, setCitations] = useState<{ name: string; sources: string[] } | null>(null);
   const [verifiedCount, setVerifiedCount] = useState<number | null>(null);
 
@@ -117,11 +133,11 @@ export function DeepgramPilotVoice({
     const state = audio.current;
     if (!state) return;
     state.speaker.interrupt();
-    setStatus("Parla ora per interrompere SNOOP");
+    setStatus("");
   }, []);
 
   const stop = useCallback(
-    (reason = "Microfono spento", preserveContext = false) => {
+    (reason = "", preserveContext = false) => {
       generation.current++;
       starting.current = false;
       if (!preserveContext) {
@@ -131,7 +147,7 @@ export function DeepgramPilotVoice({
       setExpanded(false);
       setAudioDiagnostic(null);
       setLines([]);
-      setProposal(null);
+
       setFormatDiagnostic(null);
       setExecution(null);
       setPrivateRecords([]);
@@ -160,6 +176,7 @@ export function DeepgramPilotVoice({
         state.stream.getTracks().forEach((track) => track.stop());
         void state.ctx.close().catch(() => {});
       }
+      setResultNotice("");
       setStatus(reason);
       setRunning(false);
       setAudioSuspended(false);
@@ -175,9 +192,9 @@ export function DeepgramPilotVoice({
   }, []);
   useEffect(() => {
     const onHidden = () => {
-      if (document.hidden) stop("Micrófono pausado en segundo plano", true);
+      if (document.hidden) stop(voiceCopy(language, "paused"), true);
     };
-    const onPageHide = () => stop("Micrófono pausado", true);
+    const onPageHide = () => stop(voiceCopy(language, "paused"), true);
     document.addEventListener("visibilitychange", onHidden);
     window.addEventListener("pagehide", onPageHide);
     return () => {
@@ -185,7 +202,7 @@ export function DeepgramPilotVoice({
       window.removeEventListener("pagehide", onPageHide);
       stop();
     };
-  }, [stop]);
+  }, [stop, language]);
   useEffect(() => {
     if (!open && (audio.current || starting.current)) stop();
   }, [open, stop]);
@@ -199,6 +216,7 @@ export function DeepgramPilotVoice({
   const start = async () => {
     if (audio.current || starting.current || !consent) return;
     starting.current = true;
+    setStatus(t("checking"));
     setRunning(true);
     const current = ++generation.current;
     let ctx: AudioContext | undefined;
@@ -213,7 +231,7 @@ export function DeepgramPilotVoice({
       void ctx.resume().catch(() => {
         if (generation.current === current) {
           setAudioSuspended(true);
-          setStatus("Audio bloccato dal dispositivo. Tocca Riattiva audio.");
+          setStatus(t("resume"));
         }
       });
       ctx.onstatechange = () => {
@@ -221,7 +239,7 @@ export function DeepgramPilotVoice({
         const paused = ctx?.state === "suspended" || (ctx?.state as string) === "interrupted";
         setAudioSuspended(paused);
         audio.current?.speaker.contextChanged();
-        if (paused) setStatus("Audio sospeso dal dispositivo. Tocca Riattiva audio.");
+        if (paused) setStatus(t("resume"));
       };
       stream = await navigator.mediaDevices.getUserMedia({
         audio: {
@@ -237,7 +255,7 @@ export function DeepgramPilotVoice({
         void ctx.close().catch(() => {});
         return;
       }
-      setStatus("Verificando sessione SNOOP…");
+      setStatus(t("checking"));
       // This call also verifies current club scope and the consented vocabulary.
       const names = await catalog({ data: { consent: true } });
       if (generation.current !== current) {
@@ -252,9 +270,8 @@ export function DeepgramPilotVoice({
         void ctx.close().catch(() => {});
         return;
       }
-      if (!auth.session?.access_token) throw Error("Sessione scaduta");
-      if (![16000, 24000, 44100, 48000].includes(ctx.sampleRate))
-        throw Error("Frequenza audio non supportata");
+      if (!auth.session?.access_token) throw Error(t("expired"));
+      if (![16000, 24000, 44100, 48000].includes(ctx.sampleRate)) throw Error(t("unsupported"));
       const worklet =
         "class Capture extends AudioWorkletProcessor {process(inputs){const a=inputs[0]?.[0];if(a){this.v??=new Float32Array(2048);this.n??=0;for(const x of a){this.v[this.n++]=x;if(this.n===2048){const b=new ArrayBuffer(4096),d=new DataView(b);for(let i=0;i<2048;i++)d.setInt16(i*2,Math.max(-32768,Math.min(32767,this.v[i]*32768)),true);this.port.postMessage(b,[b]);this.n=0;}}}return true;}}registerProcessor('snoop-app-capture',Capture);";
       const blob = URL.createObjectURL(new Blob([worklet], { type: "application/javascript" }));
@@ -290,21 +307,12 @@ export function DeepgramPilotVoice({
           if (generation.current !== current) return;
           if (notice === "blocked") {
             setAudioSuspended(true);
-            setStatus("Audio sospeso dal dispositivo. Tocca Riattiva audio.");
+            setStatus(t("resume"));
           } else if (notice === "playing") {
             setAudioSuspended(false);
-            setStatus("SNOOP sta parlando");
-          } else if (notice === "idle") setStatus("SNOOP ti ascolta");
-          else
-            setStatus(
-              "Audio non riprodotto: " +
-                {
-                  overflow: "buffer pieno",
-                  invalid: "formato non valido",
-                  empty: "Deepgram non ha inviato audio",
-                  silent: "Deepgram ha inviato audio senza segnale",
-                }[notice],
-            );
+            setStatus(t("speaking"));
+          } else if (notice === "idle") setStatus(t("listening"));
+          else setStatus(t(notice === "empty" ? "noAudio" : notice));
         }),
         ready: false,
         captureHealth: new CaptureHealth(),
@@ -315,12 +323,13 @@ export function DeepgramPilotVoice({
       state.speaker.contextChanged();
       stream.getTracks().forEach((track) =>
         track.addEventListener("ended", () => {
-          if (generation.current === current) stop("Permesso microfono terminato");
+          if (generation.current === current) stop(t("micEnded"));
         }),
       );
       setLines([]);
+      setResultNotice("");
       setGervisSession(false);
-      setProposal(null);
+
       setRunning(true);
       onPhaseChange?.("starting");
       const supportsEchoCancellation =
@@ -340,40 +349,34 @@ export function DeepgramPilotVoice({
         try {
           if (message.type === "AppPrivateRecords" && Array.isArray(message.rows)) {
             setPrivateRecords(message.rows.slice(0, 6));
-            setExpanded(true);
-            setStatus(
-              message.rows.length
-                ? "Registros autorizados encontrados."
-                : "No hay registros coincidentes.",
-            );
+            if (message.gervis !== true) setExpanded(true);
+            setResultNotice(message.rows.length ? t("records") : t("empty"));
           } else if (
             message.type === "AppAccessControlStatus" &&
             typeof message.enabled === "boolean"
           ) {
-            setStatus(
-              message.enabled ? "Controllo entrate attivo." : "Controllo entrate disattivato.",
-            );
+            setResultNotice(t(message.enabled ? "accessOn" : "accessOff"));
           } else if (message.type === "AppInspectionResult") {
             if (message.kind === "stock_locations")
-              setStatus(
-                `Almacén: ${String(message.summary.almacen)} · Stock: ${String(message.summary.dispensario)} · Total: ${String(message.summary.total)} ${message.summary.unit_type === "gr" ? "g" : "uds."}`,
+              setResultNotice(
+                `${t("warehouse")} · ${String(message.summary.almacen)} · Stock · ${String(message.summary.dispensario)} · ${t("total")} · ${String(message.summary.total)} ${message.summary.unit_type === "gr" ? "g" : t("units")}`,
               );
             else if (message.kind === "wallet_balance")
-              setStatus(
+              setResultNotice(
                 message.summary?.enabled && Number.isSafeInteger(message.summary.balanceCents)
-                  ? `Saldo: ${new Intl.NumberFormat("es-ES", { style: "currency", currency: "EUR" }).format(message.summary.balanceCents / 100)}`
-                  : "Monedero no disponible para este socio.",
+                  ? `${t("balance")} · ${new Intl.NumberFormat(language, { style: "currency", currency: "EUR" }).format(message.summary.balanceCents / 100)}`
+                  : t("walletOff"),
               );
             else if (
               message.kind === "cash_session" &&
               Number.isSafeInteger(message.summary?.recordedCents)
             )
-              setStatus(
-                `Ingresos de la sesión: ${new Intl.NumberFormat("es-ES", { style: "currency", currency: "EUR" }).format(message.summary.recordedCents / 100)}. Fondo inicial separado.`,
+              setResultNotice(
+                `${t("income")} · ${new Intl.NumberFormat(language, { style: "currency", currency: "EUR" }).format(message.summary.recordedCents / 100)}`,
               );
             else
-              setStatus(
-                `Consulta verificada: ${Array.isArray(message.summary?.records) ? message.summary.records.length : (message.summary?.count ?? 0)} registros.`,
+              setResultNotice(
+                `${t("verified")} · ${Array.isArray(message.summary?.records) ? message.summary.records.length : (message.summary?.count ?? 0)}`,
               );
             if (
               message.kind === "member_history" &&
@@ -392,34 +395,9 @@ export function DeepgramPilotVoice({
               port.open?.("history");
             }
           } else if (message.type === "AppExecutionRejected") {
-            const notice =
-              (
-                {
-                  VOICE_RECEIPT_CONFIRMATION_REQUIRED:
-                    "Confirma que la recarga ya se ha cobrado antes de añadir créditos.",
-                  VOICE_HUMAN_DOCUMENTS_REQUIRED:
-                    "Completa documento y firma en el formulario existente. No se ha guardado nada.",
-                  VOICE_AVALADOR_REQUIRED: "Selecciona un socio avalador existente del club.",
-                  VOICE_DUAL_STOCK_REVIEW_REQUIRED:
-                    "La rectificación por ubicación requiere el flujo actual Almacén/Dispensario. No se ha modificado stock.",
-                  VOICE_LOCATION_CONFIRMATION_REQUIRED:
-                    "Indica Almacén o Dispensario para la ficha del producto.",
-                  VOICE_LEGACY_PRICE_UNSUPPORTED:
-                    "La función de catálogo necesita verificación de precios decimales. No se ha cambiado ningún precio.",
-                  VOICE_REQUIRED_FIELD: "Faltan campos obligatorios del club.",
-                  VOICE_STATE_CHANGED: "Los datos han cambiado. Revisa una nueva propuesta.",
-                  VOICE_REFERENCE_NOT_FOUND: "El registro no está disponible en este club.",
-                  VOICE_WALLET_UNAVAILABLE: "Monedero no habilitado o socio no autorizado.",
-                  VOICE_CASH_ALREADY_OPEN: "Ya tienes una caja abierta.",
-                  VOICE_WHOLE_UNITS_REQUIRED: "Este producto requiere unidades enteras.",
-                  VOICE_INSUFFICIENT_STOCK: "La rectificación dejaría existencias negativas.",
-                  VOICE_WALLET_CREDITS_USED:
-                    "Los créditos ya se han utilizado. Requiere conciliación administrativa.",
-                  VOICE_DUPLICATE_NAME: "Ya existe un registro con ese nombre.",
-                } as Record<string, string>
-              )[String(message.code)] ?? "Operación no disponible. No se ha guardado nada.";
-            setStatus(notice);
-            setExecution((current) => current ? { ...current, busy: false, notice } : null);
+            const notice = voiceRejection(language, message.code);
+            setResultNotice(notice);
+            setExecution((current) => (current ? { ...current, busy: false, notice } : null));
           } else if (message.type === "AppExecutionPrepared") {
             if (
               typeof message.id === "string" &&
@@ -437,17 +415,17 @@ export function DeepgramPilotVoice({
                 summary: message.summary,
               });
               setPrivateRecords([]);
-              setStatus("Revisa los cambios antes de confirmar.");
+              setResultNotice("");
               setExpanded(true);
             }
           } else if (message.type === "AppExecutionExpired") {
             setExecution(null);
-            setStatus("Conferma scaduta. Nessuna modifica eseguita.");
+            setResultNotice(t("reviewExpired"));
           } else if (message.type === "AppExecutionCancelRequested") {
             setExpanded(true);
-            const notice = "Premi Annulla proposta per cancellare la modifica non confermata.";
+            const notice = t("cancelFirst");
             setStatus(notice);
-            setExecution((current) => current ? { ...current, notice } : null);
+            setExecution((current) => (current ? { ...current, notice } : null));
           } else if (message.type === "AppExecutionResult") {
             if (
               ["completed", "cancelled"].includes(message.status) &&
@@ -457,13 +435,16 @@ export function DeepgramPilotVoice({
                 window.sessionStorage,
                 voiceOwner(auth.session!.user.id, accessRef.current.clubId!),
               ).clear(message.id);
-            const notice = message.status === "completed"
-                ? "Operazione completata e verificata dal server."
+            const notice = t(
+              message.status === "completed"
+                ? "confirmed"
                 : message.status === "cancelled"
-                  ? "Proposta annullata. Nessuna operazione eseguita."
+                  ? "cancelled"
                   : message.status === "confirmation_required"
-                    ? "Il server non registra un completamento. Richiedi una nuova conferma."
-                    : "Esito incerto. Non ripetere: verifica lo stato dell'operazione.";
+                    ? "unconfirmed"
+                    : "uncertain",
+            );
+            setResultNotice(notice);
             setStatus(notice);
             setExecution((current) =>
               ["completed", "confirmation_required", "cancelled"].includes(message.status)
@@ -488,7 +469,7 @@ export function DeepgramPilotVoice({
                       new CustomEvent("snoop:club-theme-changed", { detail: { clubId, themeId } }),
                     );
                 } catch {
-                  setStatus("Tema salvato. Aggiorna la vista per ricaricare la palette.");
+                  setResultNotice(t("savedRefresh"));
                 }
               }
               const port =
@@ -509,7 +490,7 @@ export function DeepgramPilotVoice({
                 try {
                   await applicationPorts.get(owner, port)?.refresh?.();
                 } catch {
-                  setStatus("Operazione salvata. Aggiorna la vista per leggere i dati.");
+                  setResultNotice(t("savedRefresh"));
                 }
               }
               if (
@@ -534,7 +515,7 @@ export function DeepgramPilotVoice({
               });
           } else if (message.type === "AppReady") {
             state.ready = true;
-            setGervisSession(message.gervis===true);
+            setGervisSession(message.gervis === true);
             const oldRequest = pendingExecution(
               window.sessionStorage,
               voiceOwner(auth.session!.user.id, accessRef.current.clubId!),
@@ -546,15 +527,7 @@ export function DeepgramPilotVoice({
               return;
             }
             onPhaseChange?.("recording");
-            setStatus(
-              message.gervis === true
-                ? (supportsEchoCancellation
-                    ? "GERVIS SNOOP · prova vocale attiva"
-                    : "GERVIS SNOOP · prova, usa Interrompi per parlare")
-                : (supportsEchoCancellation
-                    ? "SNOOP ti ascolta · interruzione vocale attiva"
-                    : "SNOOP ti ascolta · per interrompere usa Interrompi"),
-            );
+            setStatus(t("listening"));
           } else if (
             message.type === "ConversationText" &&
             ["user", "assistant"].includes(message.role)
@@ -573,39 +546,50 @@ export function DeepgramPilotVoice({
               ].slice(-8),
             );
           } else if (message.type === "UserStartedSpeaking") {
+            setResultNotice("");
+            setFormatDiagnostic(null);
             providerTurn.current = Number.isInteger(message.turn) ? message.turn : null;
             utterancePath.current = pathRef.current;
             interrupt();
-            setStatus("Ti ascolto…");
+            setStatus(t("listening"));
           } else if (message.type === "AgentStartedSpeaking") {
             // Deepgram can begin the next audio response without an AgentThinking event.
             // A previous interruption must suppress the old response, not all future speech.
             state.speaker.beginResponse();
             if (state.ctx.state !== "running") {
               setAudioSuspended(true);
-              setStatus("Audio sospeso dal dispositivo. Tocca Riattiva audio.");
+              setStatus(t("resume"));
             }
           } else if (message.type === "AgentThinking") {
             state.speaker.beginResponse();
-            setStatus("SNOOP sta elaborando…");
+            setStatus(t("thinking"));
           } else if (message.type === "AgentAudioDone") {
             state.speaker.finishResponse();
           } else if (message.type === "AppProposal") {
             const result = message.result as ProposalResult;
+            setPrivateRecords([]);
+            if (message.gervis === true) setExpanded(false);
             if (!result.ok || !result.proposal) {
-              if(message.gervis===true && result.reason==="format"){
-                const safe=(s:unknown)=>typeof s==="string" && /^[a-zA-Z0-9_.]{1,100}$/.test(s);
-                const details=Array.isArray(result.fields)?result.fields.slice(0,8).filter(x=>x && safe(x.field)&&safe(x.code)).map(x=>x.field+": "+x.code).join(" · "):"";
+              if (message.gervis === true && result.reason === "format") {
+                const safe = (s: unknown) =>
+                  typeof s === "string" && /^[a-zA-Z0-9_.]{1,100}$/.test(s);
+                const details = Array.isArray(result.fields)
+                  ? result.fields
+                      .slice(0, 8)
+                      .filter((x) => x && safe(x.field) && safe(x.code))
+                      .map((x) => x.field + ": " + x.code)
+                      .join(" · ")
+                  : "";
                 setFormatDiagnostic(details || "proposal: invalid_arguments");
               }
-              setStatus(
+              setResultNotice(
                 result.reason === "format"
-                  ? "Il comando vocale non è nel formato richiesto. Nessun dato modificato."
+                  ? t("format")
                   : result.reason === "permission"
-                    ? "Questa pagina non è autorizzata per il ruolo nel club. Nessun dato modificato."
+                    ? t("PERMISSION_DENIED")
                     : result.reason === "declined"
-                      ? "La richiesta include un dato opzionale già rifiutato. Nessun dato modificato."
-                      : "Comando vocale non eseguito. Nessun dato modificato.",
+                      ? t("declined")
+                      : t("technical"),
               );
               return;
             }
@@ -631,7 +615,7 @@ export function DeepgramPilotVoice({
                   applied: [],
                   skipped: [],
                 });
-              setStatus("Pagina cambiata. Ripeti il comando.");
+              setResultNotice(t("stale"));
               return;
             }
             applying.current = true;
@@ -668,51 +652,65 @@ export function DeepgramPilotVoice({
                         : "prepared",
                   applied: applied.applied,
                   skipped: applied.skipped,
-                  code: message.gervis === true && applied.searchOutcome === "multiple"
-                    ? "MEMBER_AMBIGUOUS"
-                    : applied.skipped.length
-                    ? "MANUAL_EDIT_PRESERVED"
-                    : applied.proposal.intent === "review"
-                      ? "CONFIRMATION_REQUIRED"
-                      : "OK",
+                  code:
+                    message.gervis === true && applied.searchOutcome === "multiple"
+                      ? applied.proposal.target === "members"
+                        ? "MEMBER_AMBIGUOUS"
+                        : "PRODUCT_AMBIGUOUS"
+                      : applied.skipped.length
+                        ? "MANUAL_EDIT_PRESERVED"
+                        : applied.proposal.intent === "review"
+                          ? "CONFIRMATION_REQUIRED"
+                          : "OK",
                 });
-              setProposal(applied.proposal);
-              if(message.gervis===true) setFormatDiagnostic(null);
-              setStatus(
-                applied.skipped.length
-                  ? "Conservo le modifiche manuali. Verifica la bozza."
-                  : applied.proposal.intent === "review"
-                    ? "Rivedi i dati e conferma dal modulo. Nessun dato salvato."
-                    : ["navigate", "search", "member_section"].includes(applied.proposal.intent)
-                      ? "Sezione aperta. Nessun dato salvato."
-                      : "Bozza compilata. Conferma con il pulsante del modulo: niente salvato.",
+
+              if (message.gervis === true) setFormatDiagnostic(null);
+              setResultNotice(
+                applied.searchOutcome === "multiple"
+                  ? t("select")
+                  : applied.skipped.length
+                    ? t("protected")
+                    : applied.proposal.intent === "review"
+                      ? t("review")
+                      : applied.proposal.intent === "stock_draft"
+                        ? t("preview")
+                        : ["navigate", "search", "member_section"].includes(applied.proposal.intent)
+                          ? t("opened")
+                          : t("draft"),
               );
             } catch (error) {
               const reason = error instanceof Error ? error.message : "";
               const reference =
-                reason === "SNOOP_FORM_FIELD_UNSUPPORTED" && message.gervis === true
-                  ? "FIELD_UNSUPPORTED"
-                  : reason === "SNOOP_FORM_FIELD_READ_ONLY" && message.gervis === true
-                  ? "FIELD_READ_ONLY"
-                  : reason === "SNOOP_FORM_NOT_APPLIED" && message.gervis === true
-                  ? "FORM_NOT_APPLIED"
-                  : reason === "SNOOP_STOCK_DRAFT_UNAVAILABLE" && message.gervis === true
-                  ? "STOCK_DRAFT_UNAVAILABLE"
-                  : reason === "SNOOP_MEMBER_NOT_FOUND" && message.gervis === true
-                  ? "MEMBER_NOT_FOUND"
-                  : reason === "SNOOP_MEMBER_SEARCH_UNAVAILABLE" && message.gervis === true
-                  ? "MEMBER_SEARCH_UNAVAILABLE"
-                  : reason === "SNOOP_SURNAME_SPELLING_UNCLEAR" && message.gervis === true
-                  ? "SURNAME_SPELLING_UNCLEAR"
-                  : reason === "SNOOP_EMAIL_CORRECTION_UNCLEAR" && message.gervis === true
-                  ? "EMAIL_CORRECTION_UNCLEAR"
-                  : reason === "SNOOP_MEMBERSHIP_FEE_NOT_FOUND"
-                  ? "REFERENCE_NOT_FOUND"
-                  : reason === "SNOOP_MEMBERSHIP_FEE_AMBIGUOUS"
-                    ? "AMBIGUOUS_REFERENCE"
-                    : reason === "SNOOP_MEMBER_FIELD_DISABLED"
-                      ? "FIELD_DISABLED"
-                      : "FORM_UNAVAILABLE";
+                reason === "SNOOP_PRODUCT_NOT_FOUND" && message.gervis === true
+                  ? "PRODUCT_NOT_FOUND"
+                  : reason === "SNOOP_PROPOSAL_NOT_AUTHORIZED" && message.gervis === true
+                    ? "PERMISSION_DENIED"
+                    : reason === "SNOOP_FORM_FIELD_UNSUPPORTED" && message.gervis === true
+                      ? "FIELD_UNSUPPORTED"
+                      : reason === "SNOOP_FORM_FIELD_READ_ONLY" && message.gervis === true
+                        ? "FIELD_READ_ONLY"
+                        : reason === "SNOOP_FORM_NOT_APPLIED" && message.gervis === true
+                          ? "FORM_NOT_APPLIED"
+                          : reason === "SNOOP_STOCK_DRAFT_UNAVAILABLE" && message.gervis === true
+                            ? "STOCK_DRAFT_UNAVAILABLE"
+                            : reason === "SNOOP_MEMBER_NOT_FOUND" && message.gervis === true
+                              ? "MEMBER_NOT_FOUND"
+                              : reason === "SNOOP_MEMBER_SEARCH_UNAVAILABLE" &&
+                                  message.gervis === true
+                                ? "MEMBER_SEARCH_UNAVAILABLE"
+                                : reason === "SNOOP_SURNAME_SPELLING_UNCLEAR" &&
+                                    message.gervis === true
+                                  ? "SURNAME_SPELLING_UNCLEAR"
+                                  : reason === "SNOOP_EMAIL_CORRECTION_UNCLEAR" &&
+                                      message.gervis === true
+                                    ? "EMAIL_CORRECTION_UNCLEAR"
+                                    : reason === "SNOOP_MEMBERSHIP_FEE_NOT_FOUND"
+                                      ? "REFERENCE_NOT_FOUND"
+                                      : reason === "SNOOP_MEMBERSHIP_FEE_AMBIGUOUS"
+                                        ? "AMBIGUOUS_REFERENCE"
+                                        : reason === "SNOOP_MEMBER_FIELD_DISABLED"
+                                          ? "FIELD_DISABLED"
+                                          : "FORM_UNAVAILABLE";
               if (message.shortcut === true && message.id)
                 state.transport.send({
                   type: "AppShortcutResult",
@@ -729,52 +727,55 @@ export function DeepgramPilotVoice({
                   skipped: [],
                   code: reference,
                 });
-              setStatus(
-                reference === "FIELD_UNSUPPORTED"
-                  ? "Ese campo no tiene una acción de dictado compatible. Los otros datos se conservan."
-                  : reference === "FIELD_READ_ONLY"
-                  ? "Ese campo está bloqueado para edición ahora. No he modificado los demás."
-                  : reference === "FORM_NOT_APPLIED"
-                  ? "El formulario no confirmó el cambio. Comprueba el campo antes de seguir; no se ha guardado nada."
-                  : reference === "STOCK_DRAFT_UNAVAILABLE"
-                  ? "No se pudo preparar el movimiento: comprueba el producto, la cantidad y el stock disponible. No se ha modificado nada."
-                  : reference === "MEMBER_NOT_FOUND"
-                  ? "No se encontró ese socio en el club. Comprueba nombre y apellidos."
-                  : reference === "MEMBER_SEARCH_UNAVAILABLE"
-                  ? "La búsqueda de socios no está disponible. No he confirmado ningún resultado."
-                  : reference === "SURNAME_SPELLING_UNCLEAR"
-                  ? "Non so ricostruire il cognome in modo sicuro. Dettalo lettera per lettera; mantengo gli altri dati."
-                  : reference === "EMAIL_CORRECTION_UNCLEAR"
-                  ? "Non so quale punto togliere dall’email. Dettala lettera per lettera: il resto del formulario resta invariato."
-                  : reference === "REFERENCE_NOT_FOUND"
-                  ? "Quota non trovata nel club. Indica il nome di una quota esistente. Nessun campo modificato."
-                  : reference === "AMBIGUOUS_REFERENCE"
-                    ? "Più quote hanno questo nome. Seleziona quella corretta nel modulo. Nessun campo modificato."
-                    : reference === "FIELD_DISABLED"
-                      ? "Il club ha disabilitato uno dei campi richiesti. Nessun campo modificato."
-                      : error instanceof Error &&
-                          error.message === "SNOOP_FORM_UNAVAILABLE_MEMBER_CARD"
-                        ? "Apri la scheda del socio prima di modificarla. Nessun dato salvato."
-                        : "Impossibile preparare il modulo. Nessun dato salvato.",
+              setResultNotice(
+                reason === "SNOOP_FORM_UNAVAILABLE_MEMBER_CARD" ? t("memberCard") : t(reference),
               );
             } finally {
               applying.current = false;
             }
-          } else if (message.type === "AppCashResult") {
-            if (Number.isSafeInteger(message.summary?.cents))
-              setStatus(
-                `${message.summary.day}: ${(message.summary.cents / 100).toFixed(2)} € · ${message.summary.scope === "club" ? "club" : "tu actividad"}`,
-              );
-          } else if (message.type === "AppCashPeriodResult") {
+          } else if (message.type === "AppReadFailure") {
+            setPrivateRecords([]);
+            setResultNotice(
+              message.reason === "permission"
+                ? t("PERMISSION_DENIED")
+                : message.reason === "format"
+                  ? t("format")
+                  : t("technical"),
+            );
+          } else if (message.type === "AppActivityResult") {
             const summary = message.summary;
             if (
-              Number.isSafeInteger(summary?.cents) &&
-              typeof summary.from === "string" &&
-              typeof summary.to === "string"
-            )
-              setStatus(
-                `${summary.from} – ${summary.to}: ${(summary.cents / 100).toFixed(2)} € · ${summary.scope === "club" ? "club" : summary.scope === "selected_collaborator" ? "colaborador seleccionado" : "tu actividad"}`,
+              Number.isSafeInteger(summary?.count) &&
+              summary.count >= 0 &&
+              [
+                "new_members",
+                "new_products",
+                "stock_movements",
+                "completed_orders",
+                "cancelled_orders",
+                "membership_receipts",
+              ].includes(summary.metric)
+            ) {
+              setResultNotice(
+                `${t(summary.metric)} · ${summary.count} · ${summary.scope === "own" ? t("own") : "Club"} · ${summary.from}${summary.from === summary.to ? "" : " – " + summary.to}`,
               );
+            }
+          } else if (message.type === "AppCashResult" || message.type === "AppCashPeriodResult") {
+            const summary = message.summary;
+            if (Number.isSafeInteger(summary?.cents)) {
+              const dates = summary.day ?? [summary.from, summary.to].join(" – ");
+              const amount = new Intl.NumberFormat(language, {
+                style: "currency",
+                currency: "EUR",
+              }).format(summary.cents / 100);
+              const scope =
+                summary.scope === "club"
+                  ? "Club"
+                  : summary.scope === "selected_collaborator"
+                    ? t("staff")
+                    : t("own");
+              setResultNotice(`${amount} · ${scope} · ${dates}`);
+            }
           } else if (
             message.type === "AppGeneticsResult" &&
             typeof message.name === "string" &&
@@ -791,10 +792,10 @@ export function DeepgramPilotVoice({
           } else if (message.type === "AppError") {
             stop("Deepgram: " + String(message.code || "PROVIDER_ERROR").slice(0, 80));
           } else if (message.type === "AppClosed") {
-            stop("Sessione terminata: " + String(message.code || "STOP"));
+            stop(t("closed") + " · " + String(message.code || "STOP"));
           }
         } catch {
-          stop("Risposta vocale non valida");
+          stop(t("invalidResponse"));
         }
       };
       transport = new VoiceTransport({
@@ -818,24 +819,24 @@ export function DeepgramPilotVoice({
         binary: play,
         message: (m) => {
           if ((m as any)?.type === "AppProposal")
-            actionQueue = actionQueue
-              .then(() => receive(m))
-              .catch(() => stop("Azione vocale interrotta"));
+            actionQueue = actionQueue.then(() => receive(m)).catch(() => stop(t("interrupted")));
           else void receive(m);
         },
         phase: (phase) => {
           if (generation.current !== current) return;
-          if (phase === "paused" || phase === "reconnecting")
+          if (phase === "paused" || phase === "reconnecting") {
+            setResultNotice("");
             setExecution((current) =>
               current ? { ...current, busy: false, uncertain: true } : null,
             );
+          }
           if (phase === "paused") {
             interrupt();
-            setStatus("SNOOP en espera · micrófono local · sin conexión de pago");
+            setStatus(t("paused"));
           }
           if (phase === "reconnecting") {
             state.speaker.interrupt();
-            setStatus("Reconectando SNOOP · conservo la conversación");
+            setStatus(t("reconnecting"));
           }
         },
         fatal: (code) => stop("SNOOP: " + code),
@@ -860,16 +861,14 @@ export function DeepgramPilotVoice({
         if (fault && fault !== previousFault) {
           setStatus(
             {
-              AUDIO_CONTEXT_BLOCKED: "Audio bloccato dal dispositivo. Tocca Riattiva audio.",
-              AUDIO_PROCESSOR_ERROR: "Acquisizione audio interrotta: il processore non risponde.",
-              MICROPHONE_MUTED: "Il sistema ha silenziato il microfono. Controlla il dispositivo.",
-              CAPTURE_NO_FRAMES: "Microfono aperto ma senza campioni audio. Riavvia il microfono.",
+              AUDIO_CONTEXT_BLOCKED: t("resume"),
+              AUDIO_PROCESSOR_ERROR: t("processor"),
+              MICROPHONE_MUTED: t("muted"),
+              CAPTURE_NO_FRAMES: t("noFrames"),
             }[fault],
           );
         } else if (!fault && previousFault)
-          setStatus(
-            state.speaker.snapshot().scheduledNodes ? "SNOOP sta parlando" : "SNOOP ti ascolta",
-          );
+          setStatus(state.speaker.snapshot().scheduledNodes ? t("speaking") : t("listening"));
         previousFault = fault;
         if (accessRef.current.role === "admin" && expandedRef.current)
           setAudioDiagnostic(diagnostic());
@@ -883,64 +882,81 @@ export function DeepgramPilotVoice({
         transport?.stop();
       }
       if (generation.current === current)
-        stop(error instanceof Error ? error.message : "Impossibile attivare SNOOP");
+        stop(
+          error instanceof DOMException &&
+            ["NotAllowedError", "NotFoundError", "NotReadableError"].includes(error.name)
+            ? t("micUnavailable")
+            : error instanceof Error &&
+                [t("expired"), t("unsupported")].some((notice) => notice === error.message)
+              ? error.message
+              : t("technical"),
+        );
     } finally {
       if (generation.current === current) starting.current = false;
     }
   };
 
-  const compact = running && !expanded;
+  const compact = running && !expanded && !execution;
+  // Reserve exactly the live bar's measured height in the management shell,
+  // including the safe-area inset and changes in language or text size.
+  useEffect(() => {
+    const element = panelRef.current;
+    if (!open || !compact || !element) return;
+    const update = () =>
+      document.body.style.setProperty(
+        "--gervis-height",
+        Math.ceil(element.getBoundingClientRect().bottom + 6) + "px",
+      );
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(element);
+    window.addEventListener("resize", update);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", update);
+      document.body.style.removeProperty("--gervis-height");
+    };
+  }, [open, compact]);
   return open ? (
     <section
+      ref={panelRef}
       role="dialog"
-      aria-label="SNOOP JARVIS 3"
-      style={{
-        position: "fixed",
-        left: 12,
-        right: 12,
-        top: compact ? "calc(env(safe-area-inset-top, 0px) + 8px)" : undefined,
-        bottom: compact ? undefined : 78,
-        zIndex: 100,
-        borderRadius: 18,
-        padding: compact ? 8 : running ? 12 : 18,
-        background: "#0e1933",
-        color: "#f7df9d",
-        border: "1px solid #a98b4c",
-        maxHeight: compact ? 120 : "70dvh",
-        overflowY: "auto",
-        width: compact ? "calc(100vw - 128px)" : undefined,
-        maxWidth: compact ? 320 : 520,
-        margin: "0 auto",
-        boxShadow: "0 14px 50px #0008",
-      }}
+      aria-label="SNOOP Voice"
+      className="gervis-panel"
+      data-compact={compact}
+      lang={language}
     >
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-        <strong style={{ fontSize: running ? 13 : undefined }}>
-          {compact ? "● SNOOP" : "SNOOP · JARVIS 3"}
+      <div className="gervis-heading">
+        <strong>
+          <AudioLines aria-hidden="true" size={18} />
+          {gervisSession ? "GERVIS" : "SNOOP"}
+          {running && <span className="gervis-mode">{language.toUpperCase()}</span>}
         </strong>
-        {running && (
+        {!compact && running && !execution && (
           <button
             type="button"
-            aria-label={compact ? "Dettagli SNOOP" : "Riduci SNOOP"}
-            aria-expanded={expanded}
-            onClick={() => setExpanded((value) => !value)}
+            aria-label={t("compact")}
+            aria-expanded={true}
+            onClick={() => setExpanded(false)}
           >
-            ⋯
+            <ChevronDown size={18} />
           </button>
         )}
-        <button
-          type="button"
-          onClick={() => {
-            stop();
-            setOpen(false);
-          }}
-          aria-label="Chiudi assistente"
-        >
-          ✕
-        </button>
+        {!compact && (
+          <button
+            type="button"
+            onClick={() => {
+              stop();
+              setOpen(false);
+            }}
+            aria-label={t("close")}
+          >
+            <X size={18} />
+          </button>
+        )}
       </div>
       {!!privateRecords.length && expanded && (
-        <section aria-label="Registros autorizados">
+        <section aria-label={t("authorized")}>
           <ol>
             {privateRecords.map((row, index) => (
               <li key={String(row.ref)}>
@@ -950,20 +966,20 @@ export function DeepgramPilotVoice({
                     row.description ??
                     row.reference ??
                     (row.opened_at
-                      ? `Caja · ${String(row.opened_at)} · ${String(row.status)}`
+                      ? `${t("register")} · ${String(row.opened_at)} · ${String(row.status)}`
                       : [row.first_name, row.last_name].filter(Boolean).join(" ")),
                 )}
                 {row.stock !== undefined
-                  ? ` · ${row.stock_scope === "total" ? "Total inventario" : "Stock"}: ${String(row.stock)} ${row.unit_type === "gr" ? "g" : row.unit_type === "unit" ? "uds." : "(unidad no verificada)"}`
+                  ? ` · ${row.stock_scope === "total" ? t("inventory") : "Stock"}: ${String(row.stock)} ${row.unit_type === "gr" ? "g" : row.unit_type === "unit" ? t("units") : t("unitUnknown")}`
                   : ""}
                 {row.amount_cents !== undefined
-                  ? ` · ${new Intl.NumberFormat("es-ES", { style: "currency", currency: "EUR" }).format(Number(row.amount_cents) / 100)}`
+                  ? ` · ${new Intl.NumberFormat(language, { style: "currency", currency: "EUR" }).format(Number(row.amount_cents) / 100)}`
                   : ""}
                 {row.created_at
-                  ? ` · ${new Date(String(row.created_at)).toLocaleString("es-ES", { timeZone: "Europe/Madrid" })}`
+                  ? ` · ${new Date(String(row.created_at)).toLocaleString(language, { timeZone: "Europe/Madrid" })}`
                   : ""}
                 {row.price_cents !== undefined
-                  ? ` · ${new Intl.NumberFormat("es-ES", { style: "currency", currency: "EUR" }).format(Number(row.price_cents) / 100)}`
+                  ? ` · ${new Intl.NumberFormat(language, { style: "currency", currency: "EUR" }).format(Number(row.price_cents) / 100)}`
                   : ""}
               </li>
             ))}
@@ -971,119 +987,30 @@ export function DeepgramPilotVoice({
         </section>
       )}
       {execution && (
-        <section aria-label="Conferma operazione">
+        <section aria-label={t("reviewTitle")}>
           {execution.summary ? (
             <>
               <strong>{String(execution.summary.label)}</strong>
               <dl>
-                {Object.entries(execution.summary)
-                  .filter(([key]) => key !== "label" && key !== "changes" && key !== "attestation")
-                  .map(([key, value]) => (
-                    <div key={key}>
-                      <dt>
-                        {(
-                          {
-                            name: "Registro",
-                            category: "Categoría",
-                            discount: "Descuento",
-                            unit_type: "Unidad",
-                            opened_at: "Apertura",
-                            member_name: "Socio",
-                            plan: "Cuota",
-                            amount_cents: "Importe",
-                            duration_days: "Duración (días)",
-                            method: "Pago",
-                            enabled: "Control de acceso",
-                          } as Record<string, string>
-                        )[key] ?? key}
-                      </dt>
-                      <dd>
-                        {(key === "amount_cents" ||
-                          key.endsWith("_cash_cents") ||
-                          key === "price_cents") &&
-                        typeof value === "number"
-                          ? new Intl.NumberFormat("es-ES", {
-                              style: "currency",
-                              currency: "EUR",
-                            }).format(value / 100)
-                          : key === "percentage_basis_points" && typeof value === "number"
-                            ? new Intl.NumberFormat("es-ES", {
-                                style: "percent",
-                                maximumFractionDigits: 2,
-                              }).format(value / 10000)
-                            : key === "method" && typeof value === "string"
-                              ? ((
-                                  {
-                                    cash: "Efectivo",
-                                    card: "Tarjeta",
-                                    transfer: "Transferencia",
-                                    other: "Otro",
-                                  } as Record<string, string>
-                                )[value] ?? value)
-                              : typeof value === "boolean"
-                                ? value
-                                  ? "Sí"
-                                  : "No"
-                                : String(value ?? "")}
-                      </dd>
-                    </div>
-                  ))}
-                {execution.summary.changes && typeof execution.summary.changes === "object"
-                  ? Object.entries(execution.summary.changes).map(([key, value]) => (
-                      <div key={key}>
-                        <dt>
-                          {(
-                            {
-                              name: "Nombre",
-                              buy_price_cents: "Importe adquisición",
-                              sell_price_cents: "Importe catálogo",
-                              delta: "Variación de inventario verificada",
-                              description: "Descripción",
-                              archived: "Archivado",
-                              first_name: "Nombre",
-                              last_name: "Apellidos",
-                              birth_date: "Nacimiento",
-                              city: "Ciudad",
-                              phone: "Teléfono",
-                              email: "Email",
-                              unit_type: "Unidad",
-                              is_smokeable: "Categoría fumable",
-                              price_cents: "Importe",
-                              duration_days: "Duración (días)",
-                              percentage_basis_points: "Descuento",
-                              active: "Activo",
-                              valid_from: "Desde",
-                              valid_until: "Hasta",
-                              opening_cash_cents: "Fondo inicial",
-                              closing_cash_cents: "Contante contado",
-                              notes: "Notas",
-                            } as Record<string, string>
-                          )[key] ?? key}
-                        </dt>
-                        <dd>
-                          {key.endsWith("_cents") && typeof value === "number"
-                            ? new Intl.NumberFormat("es-ES", {
-                                style: "currency",
-                                currency: "EUR",
-                              }).format(value / 100)
-                            : key === "percentage_basis_points" && typeof value === "number"
-                              ? new Intl.NumberFormat("es-ES", {
-                                  style: "percent",
-                                  maximumFractionDigits: 2,
-                                }).format(value / 10000)
-                              : typeof value === "boolean"
-                                ? value
-                                  ? "Sí"
-                                  : "No"
-                                : String(value ?? "")}
-                        </dd>
-                      </div>
-                    ))
-                  : null}
+                {[
+                  ...Object.entries(execution.summary).filter(
+                    ([key]) => !["label", "changes", "attestation"].includes(key),
+                  ),
+                  ...Object.entries(
+                    execution.summary.changes && typeof execution.summary.changes === "object"
+                      ? execution.summary.changes
+                      : {},
+                  ),
+                ].map(([key, value], index) => (
+                  <div key={index + "-" + key}>
+                    <dt>{voiceField(language, key)}</dt>
+                    <dd>{voiceValue(language, key, value)}</dd>
+                  </div>
+                ))}
               </dl>
             </>
           ) : (
-            <p>{execution.enabled ? "Attivare" : "Disattivare"} il controllo entrate del club?</p>
+            <p>{t(execution.enabled ? "enableControl" : "disableControl")}</p>
           )}
           {typeof execution.summary?.attestation === "string" && !execution.uncertain && (
             <label>
@@ -1098,78 +1025,89 @@ export function DeepgramPilotVoice({
             </label>
           )}
           <div className="mt-3 flex flex-wrap gap-2">
-          <button
-            type="button"
-            className="min-h-11 rounded-xl border border-neon/60 bg-neon/10 px-3 text-sm disabled:opacity-50"
-            disabled={
-              execution.busy ||
-              (!execution.uncertain &&
-                typeof execution.summary?.attestation === "string" &&
-                !execution.attested)
-            }
-            onClick={() => {
-              if (!audio.current) return;
-              setExecution({ ...execution, busy: true, notice: execution.uncertain ? "Verifica dello stato in corso…" : "Conferma inviata. Attendo il risultato del server…" });
-              audio.current.transport.send(
-                execution.uncertain
-                  ? { type: "AppExecutionCheck", id: execution.id }
-                  : {
-                      type: "AppExecutionConfirm",
-                      id: execution.id,
-                      token: execution.token,
-                      confirmed: true,
-                      ...(execution.attested ? { receiptConfirmed: true } : {}),
-                    },
-              );
-            }}
-          >
-            {execution.uncertain ? "Verifica esito" : "Conferma modifica"}
-          </button>
-          <button
-            type="button"
-            className="min-h-11 rounded-xl border border-border px-3 text-sm disabled:opacity-50"
-            disabled={execution.busy || execution.uncertain}
-            onClick={() => {
-              if (!audio.current) return;
-              setExecution({ ...execution, busy: true, notice: "Annullamento della proposta in corso…" });
-              audio.current.transport.send({
-                type: "AppExecutionCancel",
-                id: execution.id,
-                token: execution.token,
-              });
-            }}
-          >
-            Annulla proposta
-          </button>
+            <button
+              type="button"
+              className="min-h-11 rounded-xl border border-neon/60 bg-neon/10 px-3 text-sm disabled:opacity-50"
+              disabled={
+                execution.busy ||
+                (!execution.uncertain &&
+                  typeof execution.summary?.attestation === "string" &&
+                  !execution.attested)
+              }
+              onClick={() => {
+                if (!audio.current) return;
+                setExecution({
+                  ...execution,
+                  busy: true,
+                  notice: execution.uncertain ? t("checkingResult") : t("sending"),
+                });
+                audio.current.transport.send(
+                  execution.uncertain
+                    ? { type: "AppExecutionCheck", id: execution.id }
+                    : {
+                        type: "AppExecutionConfirm",
+                        id: execution.id,
+                        token: execution.token,
+                        confirmed: true,
+                        ...(execution.attested ? { receiptConfirmed: true } : {}),
+                      },
+                );
+              }}
+            >
+              {execution.uncertain ? t("check") : t("confirm")}
+            </button>
+            <button
+              type="button"
+              className="min-h-11 rounded-xl border border-border px-3 text-sm disabled:opacity-50"
+              disabled={execution.busy || execution.uncertain}
+              onClick={() => {
+                if (!audio.current) return;
+                setExecution({ ...execution, busy: true, notice: t("cancelling") });
+                audio.current.transport.send({
+                  type: "AppExecutionCancel",
+                  id: execution.id,
+                  token: execution.token,
+                });
+              }}
+            >
+              {t("cancel")}
+            </button>
           </div>
         </section>
       )}
-      <p
-        role="status"
-        style={
-          running
-            ? {
-                fontSize: 12,
-                margin: "4px 0",
-                lineHeight: 1.3,
-                ...(compact ? { maxHeight: 32, overflow: "hidden" } : {}),
-              }
-            : undefined
-        }
-      >
-        {execution ? (execution.notice ?? "Revisa los cambios antes de confirmar.") : status}
-        {formatDiagnostic && <span className="block text-xs text-muted-foreground break-words" data-testid="gervis-format-diagnostic">{language==="es"?"Error técnico: ":language==="it"?"Errore tecnico: ":"Technical error: "}{formatDiagnostic}</span>}
+      <p role="status">
+        {execution
+          ? (execution.notice ?? t("reviewFirst"))
+          : audioSuspended && !resultNotice
+            ? t("resume")
+            : resultNotice || status || (running ? t("listening") : t("ready"))}
+        {formatDiagnostic && !compact && (
+          <span
+            className="block text-xs text-muted-foreground break-words"
+            data-testid="gervis-format-diagnostic"
+          >
+            {language === "es"
+              ? "Error técnico: "
+              : language === "it"
+                ? "Errore tecnico: "
+                : "Technical error: "}
+            {formatDiagnostic}
+          </span>
+        )}
       </p>
       <div hidden={running}>
-        <label>
-          Lingua{" "}
+        <label className="gervis-language">
+          {t("language")}
           <select
             value={language}
             disabled={running}
             onChange={(event) => {
-              const selected = event.target.value as Language;
+              const selected = event.target.value as VoiceLanguage;
               setLanguage(selected);
-              try { window.localStorage.setItem("snoop:voice-language", selected); } catch {}
+              setStatus("");
+              try {
+                window.localStorage.setItem("snoop:voice-language", selected);
+              } catch {}
             }}
           >
             <option value="es">Español</option>
@@ -1177,10 +1115,7 @@ export function DeepgramPilotVoice({
             <option value="en">English</option>
           </select>
         </label>
-        <p style={{ fontSize: 12 }}>
-          Deepgram procesa tu voz. No dictes datos personales reales sin la aprobación de
-          privacidad. Los cambios se revisan antes de guardar.
-        </p>
+        <p style={{ fontSize: 12 }}>{t("privacy")}</p>
         <label style={{ display: "flex", gap: 8 }}>
           <input
             type="checkbox"
@@ -1188,25 +1123,14 @@ export function DeepgramPilotVoice({
             disabled={running}
             onChange={(e) => setConsent(e.target.checked)}
           />
-          Acepto el procesamiento de voz; uso datos ficticios al tratar datos de personas.
+          {t("consent")}
         </label>
       </div>
-      {running && !compact && (
-        <p style={{ fontSize: 11, margin: "4px 0" }}>
-          Revisión antes de guardar · pausa automática cuando no se utiliza
-        </p>
-      )}
-      <div
-        style={{
-          display: "flex",
-          gap: 10,
-          marginTop: compact ? 4 : 12,
-          fontSize: compact ? 11 : undefined,
-        }}
-      >
+      <div className="gervis-actions">
         {running && audioSuspended && (
           <button
             type="button"
+            aria-label={t("resume")}
             onClick={() => {
               const state = audio.current;
               if (!state) return;
@@ -1217,30 +1141,65 @@ export function DeepgramPilotVoice({
                   const paused = state.ctx.state !== "running";
                   setAudioSuspended(paused);
                   state.speaker.contextChanged();
-                  if (paused) setStatus("Audio ancora bloccato dal dispositivo.");
-                  else if (!state.speaker.snapshot().scheduledNodes) setStatus("SNOOP ti ascolta");
+                  if (paused) setStatus(t("resume"));
+                  else if (!state.speaker.snapshot().scheduledNodes) setStatus(t("listening"));
                 })
-                .catch(() => setStatus("Audio bloccato dal dispositivo. Riprova Riattiva audio."));
+                .catch(() => setStatus(t("resume")));
             }}
           >
-            Riattiva audio
+            <Headphones size={17} />
+            {!compact && t("resume")}
           </button>
         )}
         {!running && (
-          <button type="button" disabled={!consent} onClick={() => void start()}>
-            Avvia JARVIS
+          <button
+            type="button"
+            className="gervis-primary"
+            disabled={!consent}
+            onClick={() => void start()}
+          >
+            <Mic size={17} />
+            {t("start")}
           </button>
         )}
-        <button type="button" disabled={!running} onClick={() => stop()}>
-          Ferma
-        </button>
-        <button type="button" disabled={!running} onClick={interrupt}>
-          Interrompi
-        </button>
+        {running && (
+          <>
+            {compact && (
+              <button
+                type="button"
+                aria-label={t("details")}
+                aria-expanded={false}
+                onClick={() => setExpanded(true)}
+              >
+                <Ellipsis size={18} />
+              </button>
+            )}
+            <button type="button" aria-label={t("interrupt")} onClick={interrupt}>
+              <Mic size={17} />
+              {!compact && t("interrupt")}
+            </button>
+            <button type="button" aria-label={t("stop")} onClick={() => stop(t("stopped"))}>
+              <Square size={14} fill="currentColor" />
+              {!compact && t("stop")}
+            </button>
+            {compact && (
+              <button
+                type="button"
+                aria-label={t("close")}
+                onClick={() => {
+                  stop();
+                  setOpen(false);
+                }}
+              >
+                <X size={18} />
+              </button>
+            )}
+          </>
+        )}
       </div>
       {access.role === "admin" && running && !compact && (
         <details>
-          <summary>Diagnostica audio privata</summary>
+          <summary>{t("privateAudio")}</summary>
           <button
             type="button"
             onClick={() => {
@@ -1261,27 +1220,29 @@ export function DeepgramPilotVoice({
               );
             }}
           >
-            Aggiorna diagnostica audio
+            {t("refreshAudio")}
           </button>
           {audioDiagnostic && (
             <pre style={{ fontSize: 10, whiteSpace: "pre-wrap" }}>
               {JSON.stringify(audioDiagnostic, null, 2)}
             </pre>
           )}
-          <small>Solo contatori in memoria: nessun audio, testo o identificativo.</small>
+          <small>{t("diagnosticPrivacy")}</small>
         </details>
       )}
       {usage && !compact && (
         <p style={{ fontSize: 11 }}>
-          Voz disponible: {(usage.remainingSeconds / 60).toFixed(1)} min ·{" "}
+          {t("minutesLeft")} · {(usage.remainingSeconds / 60).toFixed(1)} min ·{" "}
           {usage.estimatedMicrousd === null
-            ? "coste pendiente de tarifa verificada"
-            : `estimación ${(usage.estimatedMicrousd / 1000000).toFixed(2)} USD`}
+            ? t("pendingCost")
+            : `${t("estimate")} ${(usage.estimatedMicrousd / 1000000).toFixed(2)} USD`}
         </p>
       )}
       {citations && !compact && (
         <details style={{ fontSize: 11, marginTop: 4 }}>
-          <summary>Fuentes · {citations.name}</summary>
+          <summary>
+            {t("sources")} · {citations.name}
+          </summary>
           {citations.sources.length ? (
             citations.sources.map((source) => (
               <a
@@ -1295,14 +1256,24 @@ export function DeepgramPilotVoice({
               </a>
             ))
           ) : (
-            <p>No hay fuentes verificadas disponibles.</p>
+            <p>{t("noSources")}</p>
           )}
         </details>
       )}
-      {!running && verifiedCount !== null && <p>Categorie verificate: {verifiedCount}</p>}
+      {!running && verifiedCount !== null && (
+        <p>
+          {t("verifiedCategories")} · {verifiedCount}
+        </p>
+      )}
       {gervisSession && running && !compact && lastHeard && (
-        <p data-testid="gervis-last-heard" style={{fontSize:12,margin:"4px 0",overflowWrap:"anywhere"}}>
-          <b>{language==="es"?"Te he oído:":language==="it"?"Ho sentito:":"I heard:"}</b> {lastHeard.content}
+        <p
+          data-testid="gervis-last-heard"
+          style={{ fontSize: 12, margin: "4px 0", overflowWrap: "anywhere" }}
+        >
+          <b>
+            {language === "es" ? "Te he oído:" : language === "it" ? "Ho sentito:" : "I heard:"}
+          </b>{" "}
+          {lastHeard.content}
         </p>
       )}
       <div
@@ -1312,22 +1283,10 @@ export function DeepgramPilotVoice({
       >
         {(running ? lines.slice(-1) : lines).map((line, i) => (
           <p key={i} style={{ fontSize: 13, margin: running ? 0 : undefined }}>
-            <b>{line.role === "user" ? "Tu" : "SNOOP"}:</b> {line.content}
+            <b>{line.role === "user" ? t("you") : "SNOOP"}:</b> {line.content}
           </p>
         ))}
       </div>
-      {proposal && !running && (
-        <div>
-          <p>
-            Bozza proposta (nessun dato salvato):{" "}
-            {proposal.product?.name ||
-              proposal.member?.first_name ||
-              proposal.question ||
-              proposal.target}
-          </p>
-          <small>Le modifiche rimangono nel modulo. Nessun salvataggio automatico.</small>
-        </div>
-      )}
     </section>
   ) : null;
 }
