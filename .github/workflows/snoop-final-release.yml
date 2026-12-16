@@ -1,0 +1,131 @@
+name: SNOOP final release checks
+on:
+  push:
+    branches: [snoop-final-release]
+  workflow_dispatch:
+    inputs:
+      offline_translation:
+        description: Download public models and check offline ES and EN with synthetic speech
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: snoop-final-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  CI: "true"
+  VITE_SUPABASE_URL: https://snoop-browser-test.invalid
+  SUPABASE_URL: https://snoop-browser-test.invalid
+  TEST_SUPABASE_URL: https://snoop-browser-test.invalid
+  VITE_SUPABASE_PROJECT_ID: snoop-browser-test
+  SUPABASE_PROJECT_ID: snoop-browser-test
+  VITE_SUPABASE_PUBLISHABLE_KEY: sb_publishable_synthetic_browser_fixture
+  SUPABASE_PUBLISHABLE_KEY: sb_publishable_synthetic_browser_fixture
+  TEST_BASE_URL: http://127.0.0.1:3016
+  TEST_ENTERPRISE_DESIGN: "true"
+  VITE_SNOOP_DESIGN_PREVIEW: "true"
+  TEST_WEBKIT: "true"
+  WRANGLER_SEND_METRICS: "false"
+jobs:
+  verify:
+    name: ${{ matrix.area }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        area: [Integrity, Operations, Screens, GERVIS]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.3.12"
+      - run: bun install --frozen-lockfile
+      - name: Types, boundaries, database and recovery
+        if: matrix.area == 'Integrity'
+        run: |
+          npm run typecheck
+          npm test
+          node apps/socio/check.mjs
+          node --test --experimental-test-isolation=none apps/socio/*.test.mjs
+          node apps/socio/build-public.mjs
+          node scripts/test-security-backup-restore.mjs
+          npm run test:annulment:concurrency
+          node scripts/test-voice-execution-concurrency.mjs
+          bun audit --prod
+      - name: Chromium and WebKit
+        if: matrix.area != 'Integrity'
+        run: |
+          sudo --preserve-env=GITHUB_ACTIONS "$(command -v node)" scripts/prepare-ci-ubuntu-mirrors.mjs
+          node_modules/.bin/playwright-core install --with-deps chromium webkit
+      - name: Production build with synthetic endpoints
+        if: matrix.area == 'Operations' || matrix.area == 'GERVIS'
+        run: |
+          npm run build
+          printf '%s\n' 'SUPABASE_URL=http://127.0.0.1:54321' 'SUPABASE_SERVICE_ROLE_KEY=synthetic-local-server-secret' > .env.sandbox.local
+          npm run test:security:bundle
+      - name: Membership, authorization, cash, inventory and voice
+        if: matrix.area == 'Operations' || matrix.area == 'GERVIS'
+        run: |
+          set -euo pipefail
+          NITRO_PORT=3016 NITRO_HOST=127.0.0.1 node .output/server/index.mjs > "$RUNNER_TEMP/snoop.log" 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          curl --retry 20 --retry-connrefused --retry-delay 1 -fsS "$TEST_BASE_URL/auth" -o /dev/null
+          if [[ "${{ matrix.area }}" == Operations ]]; then
+            for suite in account-links critical-stabilization member-administration administrative-records member-discounts read-only-catalog cash-sessions cash-consistency financial-annulment pwa-update-consent pwa-resume pwa; do
+              node "scripts/test-$suite.mjs"
+            done
+            TEST_WEBKIT=false node scripts/test-member-administration.mjs
+            node --test tests/enterprise-finance.test.browser.mjs
+          else
+            node scripts/test-deepgram-app-worker.mjs --gervis --close-retry
+            node scripts/test-deepgram-app.mjs --gervis-drafts
+            node scripts/test-deepgram-app.mjs --execution-ui
+            node scripts/test-deepgram-app.mjs --startup-only --native-audio
+            node scripts/test-deepgram-app.mjs --startup-only --pending-resume
+            node scripts/test-voice-forms.mjs
+            node scripts/test-voice-capture-browser.mjs
+            node scripts/test-voice-pcm-browser.mjs
+            node scripts/test-premium-home.mjs
+          fi
+      - name: UI with a disposable in-memory database
+        if: matrix.area == 'Screens'
+        run: |
+          set -euo pipefail
+          node apps/socio/browser-acceptance.mjs
+          node scripts/prepare-translator-runtime.mjs
+          node scripts/build-isolated-preview.mjs
+          SNOOP_PREVIEW_ROLES=true node scripts/preview-isolated.mjs > "$RUNNER_TEMP/preview.log" 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          curl --retry 60 --retry-connrefused --retry-delay 1 -fsS http://127.0.0.1:3000/auth -o /dev/null
+          node scripts/test-release-screens.mjs
+          node scripts/test-release-members.mjs chromium
+          node scripts/test-release-members.mjs webkit
+      - name: Offline speech with public models
+        if: matrix.area == 'Screens' && inputs.offline_translation
+        run: |
+          sudo apt-get install -y espeak-ng
+          node scripts/test-translator-local.mjs
+      - name: Save synthetic evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: snoop-${{ matrix.area }}-${{ github.run_attempt }}
+          retention-days: 7
+          include-hidden-files: true
+          if-no-files-found: warn
+          path: |
+            .sandbox/screenshots/
+            .sandbox/socio-browser/
+            .sandbox/deepgram/
+            .sandbox/PREMIUM_HOME_RESULTS.json
+            docs/FINANCIAL_CONCURRENCY_RESULTS.json
+            docs/JARVIS_EXECUTION_CONCURRENCY_RESULTS.json
