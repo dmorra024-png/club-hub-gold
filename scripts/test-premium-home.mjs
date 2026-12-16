@@ -92,6 +92,7 @@ if (process.env.TEST_WEBKIT === "true")
       { ...devices["iPhone 13 Pro Max"], viewport: { width: 430, height: 932 } },
     ],
   );
+if(process.env.TEST_ENTERPRISE_DESIGN==="true")runs.push(["desktop",chromium,{viewport:{width:1440,height:900},deviceScaleFactor:1}]);
 const results = [];
 for (const [label, engine, device] of runs) {
   const browser = await engine.launch({
@@ -263,6 +264,11 @@ for (const [label, engine, device] of runs) {
       await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
       "No horizontal scrolling",
     );
+    if(process.env.TEST_ENTERPRISE_DESIGN==="true"){
+      assert.equal(await page.locator(".snoop-enterprise-preview").count(),1);
+      assert.equal(await page.getByRole("heading",{name:"Accesos rápidos",exact:true}).count(),1);
+      assert.ok(await page.locator(".snoop-approved-cash strong").evaluate(el=>el.scrollWidth<=el.clientWidth+1),"Cash total must fit");
+    }
     await page.evaluate(() => document.fonts.ready);
     await mkdir(".sandbox/screenshots/premium", { recursive: true });
     const geometry = await page.evaluate(() =>
@@ -293,6 +299,13 @@ for (const [label, engine, device] of runs) {
       scale: "css",
     });
 
+    if(label==="desktop"){
+      assert.ok(await page.locator(".snoop-desktop-rail").isVisible());
+      assert.ok(await page.locator(".premium-dock-voice").isVisible());
+      assert.deepEqual(errors,[]);
+      results.push({device:label,result:"PASS",physical:false,fixtures:"synthetic",screenshot:".sandbox/screenshots/premium/desktop.png"});
+      await context.close();continue;
+    }
     await page.getByRole("link", { name: /Ver todas/ }).click();
     await page.getByRole("heading", { name: "Historial", exact: true }).waitFor();
     await page.waitForFunction(() => document.querySelectorAll(".premium-activity").length === 7);
