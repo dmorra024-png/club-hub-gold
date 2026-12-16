@@ -683,6 +683,7 @@ function Stock({
     candidates: Product[];
   } | null>(null);
   const stockReview = useRef<HTMLDivElement>(null);
+  const stockSearch = useRef<HTMLInputElement>(null);
   const adjusting = useRef(false);
   const [savingAdjustment, setSavingAdjustment] = useState(false);
   useEffect(() => {
@@ -844,6 +845,10 @@ function Stock({
       if (!term) return "not_found";
       setFilter("all");
       setSearch(query);
+      requestAnimationFrame(() => {
+        if (!stockReview.current && stockSearch.current?.value === query)
+          stockSearch.current.scrollIntoView({ block: "center", behavior: "instant" });
+      });
       const count = prods.filter((product) => norm(product.name).includes(term)).length;
       return count === 0 ? "not_found" : count === 1 ? "opened" : "multiple";
     },
@@ -1087,13 +1092,16 @@ function Stock({
       <div className="flex items-center gap-2 bg-input/40 border border-border rounded-lg px-3 py-2 focus-within:border-neon">
         <Search className="w-4 h-4 text-muted-foreground" />
         <input
+          ref={stockSearch}
           value={search}
           onChange={(e) => setSearch(e.target.value)}
+          aria-label="Buscar en todos los productos"
           placeholder="Buscar en todos los productos…"
           className="flex-1 bg-transparent outline-none text-sm placeholder:text-muted-foreground"
         />
         {search && (
           <button
+            aria-label="Borrar búsqueda de productos"
             onClick={() => setSearch("")}
             className="text-muted-foreground hover:text-foreground"
           >
