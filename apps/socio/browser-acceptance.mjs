@@ -34,6 +34,7 @@ function qrPreview(club){
 async function setupApi(page){
  let loggedIn=false;
  let secondClubLinked=false;
+ let failNextMovement=false;
  let holdNextClubAWallet=false,releaseHeldWallet=null,heldWalletReached=null;
  const heldWalletHit=new Promise(resolve=>{heldWalletReached=resolve;});
  const hits=[];
@@ -50,7 +51,11 @@ async function setupApi(page){
   }
   if(path==='/auth/logout'){loggedIn=false;return response({signedOut:true});}
   if(path==='/auth/refresh')return response({authenticated:false},401);
-  if(path==='/auth/signup')return response({message:'Signup de prueba deshabilitado'},503);
+  if(path==='/auth/signup'&&method==='POST'){
+   const input=JSON.parse(request.postData()||'{}');
+   return input.email===testEmail&&input.password===testPassword ?
+    response({verificationPending:true},202):response({message:'Registro de prueba no válido'},400);
+  }
   if(!loggedIn)return response({message:'Not authorized'},401);
   if(path==='/me')return response({authenticated:true,email:testEmail,emailVerified:true});
   if(path==='/memberships/sync')return response({synced:true,linkedCount:1});
@@ -79,6 +84,10 @@ async function setupApi(page){
    }
    return response({balanceCents:club===idA?2575:6000});
   }
+  if(action==='wallet/movements'&&failNextMovement){
+   failNextMovement=false;
+   return response({message:'Incidencia del monedero.'},500);
+  }
   if(action==='wallet/movements')return response({items:[{
    deltaCents:club===idA?-825:6000,
    balanceCents:club===idA?2575:6000,
@@ -87,21 +96,57 @@ async function setupApi(page){
   }]});
   return response({},404);
  });
- return {hits,heldWalletHit,holdNextWallet:()=>{holdNextClubAWallet=true;},releaseWallet:()=>{releaseHeldWallet?.();}};
+ return {hits,heldWalletHit,failMovement:()=>{failNextMovement=true;},holdNextWallet:()=>{holdNextClubAWallet=true;},releaseWallet:()=>{releaseHeldWallet?.();}};
 }
 async function runBrowser(browserType,deviceName,options){
  const browser=await browserType.launch({headless:true});
  const context=await browser.newContext({
   viewport:options.viewport,deviceScaleFactor:2,isMobile:options.mobile,
-  hasTouch:true,serviceWorkers:'block',locale:'es-ES'
+  hasTouch:options.mobile,serviceWorkers:'block',locale:'es-ES'
  });
  const page=await context.newPage();
  const errors=[];page.on('pageerror',e=>errors.push(e.message));
  const fixture=await setupApi(page),hits=fixture.hits;
  const port=server.address().port;
+ const capture=async (name)=>{
+  await mkdir(screenshotDir,{recursive:true});
+  const issues=await page.evaluate(()=>{
+   const errors=[];
+   if(document.documentElement.scrollWidth>innerWidth)errors.push('horizontal scroll');
+   const dock=document.querySelector('.socio-dock');
+   if(dock){
+    const r=dock.getBoundingClientRect(),content=document.querySelector('.content').getBoundingClientRect();
+    if(r.left<0 || r.right>innerWidth+1 || r.bottom>innerHeight+1)errors.push('navigation outside viewport');
+    if(r.left===0 && r.width<innerWidth && r.right>content.left)errors.push('rail overlaps content');
+    if(r.width===innerWidth && content.bottom-document.documentElement.scrollHeight+innerHeight>r.top+1)
+      errors.push('bottom of content not reachable');
+   }
+   for(const button of document.querySelectorAll('button')){
+    const {width,height}=button.getBoundingClientRect();
+    if(width<44||height<44)errors.push('small tap target '+button.dataset.action);
+   }
+   return errors;
+  });
+  assert.deepEqual(issues,[],deviceName+' '+name+' '+issues.join(', '));
+  await page.screenshot({path:join(screenshotDir,deviceName+'-'+name+'.png'),fullPage:true,scale:'css',animations:'disabled'});
+ };
  try{
+  const sessionCheck=page.waitForResponse(response=>response.url().endsWith('/api/socio/auth/refresh'));
   await page.goto('http://127.0.0.1:'+port+'/',{waitUntil:'domcontentloaded'});
+  assert.equal((await sessionCheck).status(),401);
   await page.getByRole('heading',{name:'Bienvenido'}).waitFor({timeout:15000});
+  await capture('login');
+  await page.getByRole('button',{name:'Crear una cuenta'}).click();
+  await page.getByRole('heading',{name:'Crea tu cuenta'}).waitFor();
+  await capture('register');
+  await page.locator('input[name="email"]').fill(testEmail);
+  await page.locator('input[name="password"]').fill(testPassword);
+  await page.locator('input[name="confirm"]').fill(testPassword);
+  await page.getByRole('button',{name:'Registrarme'}).click();
+  await page.getByRole('heading',{name:'Confirma tu dirección'}).waitFor();
+  assert.equal(await page.locator('.socio-dock, .carnet').count(),0);
+  await capture('confirm');
+  await page.getByRole('button',{name:'Ir al inicio de sesión'}).click();
   // Incorrect password must not expose any club or member data.
   await page.locator('input[name="email"]').fill(testEmail);
   await page.locator('input[name="password"]').fill('wrong-password');
@@ -115,18 +160,46 @@ async function runBrowser(browserType,deviceName,options){
   await page.getByText('Socio Nº 00124').waitFor();
   await page.getByText('25,75 €').waitFor();
   await page.locator('img[alt="QR temporal de socio"]').waitFor();
-  await mkdir(screenshotDir,{recursive:true});
-  await page.screenshot({path:join(screenshotDir,deviceName+'-carnet.png'),fullPage:true});
+  await capture('carnet');
+  // Simulate page history events and verify that the previous QR is gone
+  // before requesting a fresh one. Physical device lock is a separate test.
+  const oldUrl=await page.locator('.qr-frame img').getAttribute('src');
+  await page.evaluate(()=>window.dispatchEvent(new PageTransitionEvent('pagehide',{persisted:true})));
+  assert.equal(await page.locator('.qr-frame img').count(),0);
+  await page.evaluate(()=>window.dispatchEvent(new PageTransitionEvent('pageshow',{persisted:true})));
+  await page.locator('.qr-frame img').waitFor();
+  assert.notEqual(await page.locator('.qr-frame img').getAttribute('src'),oldUrl);
+  await page.getByRole('button',{name:'Menú'}).click();
+  await page.getByRole('navigation',{name:'Menú de socio'}).waitFor();
+  await page.keyboard.press('Escape');
+  assert.ok(await page.getByRole('button',{name:'Menú'}).evaluate(el=>el===document.activeElement));
+  const dock=page.getByRole('navigation',{name:'Navegación del socio'});
+  await dock.getByRole('button',{name:'Perfil'}).click();
+  await page.getByRole('heading',{name:'Mi cuenta'}).waitFor();
+  await page.getByText('Correo verificado',{exact:true}).waitFor();
+  assert.equal(await page.locator('.qr-frame').count(),0);
+  await capture('profile');
+  await dock.getByRole('button',{name:'Carnet'}).click();
+  await page.locator('img[alt="QR temporal de socio"]').waitFor();
   // Financial readings must be limited to the currently selected club.
+  fixture.failMovement();
   await page.getByRole('button',{name:'Movimientos'}).click();
+  await page.getByText('Incidencia del monedero.').waitFor();
+  assert.equal(await page.getByText('No hay movimientos registrados.').count(),0);
+  await capture('wallet-error');
+  await page.getByRole('button',{name:'Reintentar'}).click();
   await page.getByText('Aportación Palma').waitFor();
+  await page.getByText(/17 nov.*2026.*19:35/).waitFor();
   assert.equal(await page.getByText('Recarga Madrid').count(),0);
   await page.getByRole('button',{name:'Volver al carnet'}).click();
   await page.getByRole('button',{name:'Mis clubes'}).click();
   await page.getByRole('heading',{name:'Mis clubes'}).waitFor();
+  assert.equal(await page.getByText('Activo',{exact:true}).count(),1);
+  await capture('clubs');
   assert.equal(await page.getByText('SNOOP Club Demo Madrid').count(),0,'Unlinked club must remain hidden');
   await page.getByRole('button',{name:'Vincular otro club'}).click();
   await page.getByRole('heading',{name:'Vincula tu carnet'}).waitFor();
+  await capture('link');
   await page.locator('input[name="code"]').fill('c'.repeat(48));
   await page.getByRole('button',{name:'Vincular mi carnet'}).click();
   await page.getByRole('heading',{name:'SNOOP Club Demo Palma'}).waitFor();
@@ -139,7 +212,7 @@ async function runBrowser(browserType,deviceName,options){
   await page.getByRole('button',{name:'Movimientos'}).click();
   await page.getByText('Recarga Madrid').waitFor();
   assert.equal(await page.getByText('Aportación Palma').count(),0);
-  await page.screenshot({path:join(screenshotDir,deviceName+'-wallet.png'),fullPage:true});
+  await capture('wallet');
   await page.getByRole('button',{name:'Volver al carnet'}).click();
   await page.getByRole('button',{name:'Mis clubes'}).click();
   fixture.holdNextWallet();
@@ -167,9 +240,10 @@ async function runBrowser(browserType,deviceName,options){
   // Every route is intercepted; no live project endpoints can be contacted.
   assert(hits.some(h=>h==='GET /clubs/'+idB+'/wallet'));
   assert(hits.some(h=>h==='POST /link/claim'));
+  assert(hits.some(h=>h==='POST /auth/signup'));
   assert(hits.some(h=>h==='GET /clubs/'+idA+'/wallet'));
   assert.equal(errors.length,0,'Browser JS errors: '+errors.join('; '));
-  console.log('PASS',deviceName,'login, 2 clubs, QR, wallet, movements, logout; network mocked');
+  console.log('PASS',deviceName,'signup, login, profile, 2 clubs, QR, wallet, movements, logout; network mocked');
  }finally{await browser.close();}
 }
 async function testUnavailableBackend(browserType,deviceName){
@@ -194,6 +268,8 @@ const port=await listen();
 try{
  await runBrowser(chromium,'android-chromium',{viewport:{width:390,height:844},mobile:true});
  await runBrowser(webkit,'iphone-webkit',{viewport:{width:375,height:812},mobile:true});
+ await runBrowser(webkit,'tablet-webkit',{viewport:{width:820,height:1180},mobile:true});
+ await runBrowser(chromium,'desktop-chromium',{viewport:{width:1440,height:900},mobile:false});
  await testUnavailableBackend(chromium,'android-chromium');
  await testUnavailableBackend(webkit,'iphone-webkit');
 }finally{await close();}
