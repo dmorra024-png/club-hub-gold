@@ -160,6 +160,12 @@ for (const [label, engine, device] of [
       page.on("pageerror", (e) => errors.push(e.message));
       if (mode === "admin") {
         await page.goto(base + "/ajustes/generales");
+        await page.getByRole("button", { name: "Nuevo descuento", exact: true }).waitFor();
+        assert.ok(await page.evaluate(() => {
+          const settings = Array.from(document.querySelectorAll("section.snoop-settings-card"));
+          return settings.length === 2 && settings.every(panel => panel.scrollWidth <= panel.clientWidth + 1)
+            && document.documentElement.scrollWidth <= window.innerWidth;
+        }), label + " access and stock settings must fit their containers");
         await page.getByRole("button", { name: "Nuevo descuento", exact: true }).click();
         await page.getByLabel("Nombre", { exact: true }).fill("Participación");
         await page.getByLabel("Porcentaje (%)", { exact: true }).fill("12,50");

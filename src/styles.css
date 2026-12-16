@@ -238,6 +238,7 @@ button,a { transition:color .16s,background-color .16s,border-color .16s,box-sha
   background:var(--snoop-panel);
   color:var(--snoop-accent);
 }
+.premium-skip:not(:focus) { clip-path:inset(50%); pointer-events:none }
 .premium-skip:focus { top:12px }
 .premium-topbar {
   position:relative;
@@ -323,6 +324,7 @@ button,a { transition:color .16s,background-color .16s,border-color .16s,box-sha
 
 /* Navigation. Keep the same actions mounted during rotation and voice capture. */
 body:has(.premium-menu,.snoop-translator-overlay) { overflow:hidden }
+.premium-shell[data-menu-open="true"] :is(.premium-header-brand,.snoop-rail-logo) { visibility:hidden }
 .premium-menu-backdrop { position:fixed; inset:0; z-index:45; background:#020812b3 }
 .premium-menu {
   position:fixed;
@@ -648,7 +650,7 @@ body:has(.premium-menu,.snoop-translator-overlay) { overflow:hidden }
 .premium-activity-amount { font-size:14px; font-weight:600 }
 .premium-activity:hover .premium-activity-copy > span:first-child { color:var(--snoop-accent) }
 @media(hover:hover){
-  .snoop-approved-shortcuts a:hover,.snoop-settings-card:hover {
+  .snoop-approved-shortcuts a:hover,a.snoop-settings-card:hover {
     background:var(--snoop-elevated);
     border-color:var(--snoop-edge-glow);
     transform:translateY(-2px);
@@ -757,6 +759,27 @@ body:has(.premium-menu,.snoop-translator-overlay) { overflow:hidden }
   min-height:42px;
 }
 .premium-main :is(h2,h3).uppercase { font:600 16px/1.35 var(--font-display); letter-spacing:-.01em; text-transform:none }
+.snoop-product-row { container-type:inline-size }
+.snoop-product-info {
+  display:grid;
+  grid-template-columns:56px minmax(0,1fr) auto;
+  gap:12px;
+  align-items:start;
+}
+.snoop-product-name { margin-bottom:5px; line-height:1.35 }
+.snoop-product-actions button {
+  display:grid;
+  place-items:center;
+  min-width:44px;
+  min-height:44px;
+  border-radius:9px;
+}
+.snoop-product-actions button:hover { background:var(--snoop-surface-glow) }
+@container (max-width:440px){
+  .snoop-product-info { grid-template-columns:56px minmax(0,1fr) }
+  .snoop-product-actions { grid-column:1/-1; border-top:1px solid var(--snoop-ui-edge); padding-top:6px }
+  .snoop-product-actions button { flex:1 }
+}
 .snoop-product-tabs,.snoop-caja-switch {
   display:flex;
   align-items:stretch;
@@ -799,8 +822,6 @@ body:has(.premium-menu,.snoop-translator-overlay) { overflow:hidden }
   max-width:none;
 }
 .snoop-settings-card {
-  display:flex;
-  align-items:center;
   min-height:100px;
   padding:20px;
   gap:16px;
@@ -808,6 +829,11 @@ body:has(.premium-menu,.snoop-translator-overlay) { overflow:hidden }
   border-radius:var(--snoop-radius);
   background:var(--snoop-ui-surface);
   transition:transform .15s,background .15s,border-color .15s;
+}
+a.snoop-settings-card { display:flex; align-items:center }
+@media(max-width:500px){
+  section.snoop-settings-card > .flex:has([role="switch"]) { display:grid; grid-template-columns:auto 1fr; gap:10px }
+  section.snoop-settings-card label:has([role="switch"]) { grid-column:1/-1; min-height:44px }
 }
 .snoop-settings-icon {
   display:grid;

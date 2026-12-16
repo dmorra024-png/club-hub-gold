@@ -131,11 +131,12 @@ for (const [label, engine, device] of runs) {
   try {
     const context = await browser.newContext({ ...device, serviceWorkers: "block" });
     await context.addInitScript(
-      ({ auth, key }) => {
+      ({ auth, key, origin }) => {
+        if (window.location.origin !== origin) return;
         if (!sessionStorage.getItem("snoop-test-signed-out"))
           localStorage.setItem(key, JSON.stringify(auth));
       },
-      { auth, key: `sb-${api.hostname.split(".")[0]}-auth-token` },
+      { auth, key: `sb-${api.hostname.split(".")[0]}-auth-token`, origin:new URL(base).origin },
     );
     await context.route("**/*", async (route) => {
       const request = route.request(),
@@ -406,6 +407,9 @@ for (const [label, engine, device] of runs) {
         .evaluate((el) => el === document.activeElement),
     );
     // Server access changes are checked on fresh page loads; no cached permission bypass.
+    // Close the previous document before switching the RPC fixture. A WebKit
+    // focus event can otherwise start a final refresh with the previous role.
+    await page.goto("about:blank");
     role = "collaborator";
     permissions = ["manage_products"];
     privateRequests = [];
@@ -418,11 +422,15 @@ for (const [label, engine, device] of runs) {
     assert.equal(await page.locator(".premium-membership-chart").count(), 0);
     assert.equal(await page.locator(".snoop-timeline,.snoop-cash-breakdown").count(), 0);
     assert.equal(await page.locator(".snoop-new-member").count(), 0);
+    await page.getByText("Producto actualizado", { exact: true }).waitFor();
+    await page.getByText("Movimiento de inventario", { exact: true }).waitFor();
+    assert.ok(privateRequests.includes("products") && privateRequests.includes("stock_movements"));
+    assert.equal(await page.getByText("Nuevo socio registrado", { exact: true }).count(), 0);
+    await page.goto("about:blank");
     assert.ok(
       privateRequests.every((name) => ["products", "stock_movements"].includes(name)),
       "No member/cash read without permission",
     );
-    assert.equal(await page.getByText("Nuevo socio registrado", { exact: true }).count(), 0);
     permissions = ["view_reports"];
     privateRequests = [];
     await page.goto(base + "/", { waitUntil: "networkidle" });
@@ -430,6 +438,9 @@ for (const [label, engine, device] of runs) {
       .locator(".snoop-approved-cash-info strong")
       .getByText(/170,00/)
       .waitFor();
+    await page.waitForFunction(() => document.querySelectorAll(".premium-activity").length === 3);
+    assert.ok(privateRequests.includes("orders") && privateRequests.includes("membership_receipts"));
+    await page.goto("about:blank");
     assert.ok(
       privateRequests.every((name) => ["orders", "membership_receipts"].includes(name)),
       "Report-only access never reads member/catalog tables",

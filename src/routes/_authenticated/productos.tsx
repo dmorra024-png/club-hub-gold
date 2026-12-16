@@ -1415,9 +1415,9 @@ function ProductRow({ p, cat, onChange, locations, onLocationsChanged }: {
 
   if (!edit) {
     return (
-      <div className="rounded-lg bg-input/40 p-3 space-y-3">
+      <div className="snoop-product-row rounded-lg bg-input/40 p-3 space-y-3">
         {proposalView}
-        <div className="flex items-start gap-3">
+        <div className="snoop-product-info">
           <div className="w-14 h-14 rounded-md bg-background/60 border border-border overflow-hidden flex items-center justify-center shrink-0">
             {p.image_url ? (
               <img
@@ -1431,7 +1431,7 @@ function ProductRow({ p, cat, onChange, locations, onLocationsChanged }: {
             )}
           </div>
           <div className="min-w-0 flex-1">
-            <div className="text-sm text-foreground truncate">
+            <div className="snoop-product-name text-sm text-foreground font-medium">
               {p.name}
               {p.strain && (
                 <span className="ml-2 text-[10px] uppercase tracking-widest text-neon-dim">
@@ -1469,10 +1469,11 @@ function ProductRow({ p, cat, onChange, locations, onLocationsChanged }: {
               </div>
             )}
           </div>
-          <div className="flex gap-1 shrink-0">
+          <div className="snoop-product-actions flex gap-1 shrink-0">
             <button
               onClick={runEnrich}
               disabled={enriching}
+              aria-label={`Proponer descripción e imágenes de ${p.name}`}
               className="p-2 text-muted-foreground hover:text-neon disabled:opacity-50"
               title="Proponer descripción e imágenes con licencia"
             >
@@ -1484,6 +1485,7 @@ function ProductRow({ p, cat, onChange, locations, onLocationsChanged }: {
             </button>
             <button
               aria-label={`Editar ${p.name}`}
+              title="Editar producto"
               onClick={() => { setShowLocations(false); setEdit(true); }}
               className="p-2 text-muted-foreground hover:text-neon"
             >
@@ -1491,6 +1493,7 @@ function ProductRow({ p, cat, onChange, locations, onLocationsChanged }: {
             </button>
             <button
               aria-label={`Archivar ${p.name}`}
+              title="Archivar producto"
               onClick={remove}
               className="p-2 text-muted-foreground hover:text-destructive"
             >
@@ -1498,7 +1501,7 @@ function ProductRow({ p, cat, onChange, locations, onLocationsChanged }: {
             </button>
           </div>
         </div>
-        <button type="button" aria-expanded={showLocations} onClick={() => setShowLocations((v) => !v)} className="w-full rounded-lg border border-neon/30 p-2 text-xs text-neon">
+        <button type="button" aria-expanded={showLocations} onClick={() => setShowLocations((v) => !v)} className="w-full min-h-11 rounded-lg border border-neon/30 p-2 text-sm text-neon">
           {showLocations ? "Ocultar ubicaciones" : "Almacén / Dispensario"}
         </button>
         {showLocations && <WarehousePanel key={p.id} products={[p]} categories={[cat]} fixedProductId={p.id} onLocationsChanged={onLocationsChanged} />}
