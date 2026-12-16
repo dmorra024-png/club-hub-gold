@@ -517,6 +517,7 @@ export type Database = {
       }
       orders: {
         Row: {
+          payment_method: string | null
           cash_session_id: string | null
           club_id: string
           created_at: string

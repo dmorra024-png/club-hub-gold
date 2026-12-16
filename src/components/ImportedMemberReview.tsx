@@ -33,7 +33,7 @@ export function ImportedMemberReview({ club, member, onVerified }: Props) {
       const path = `clubs/${club}/members/${member.id}`;
       await uploadToSnoopDocs(image, `${path}/dni.jpg`);
       await uploadToSnoopDocs(signature, `${path}/signature.png`);
-      const { data, error } = await (supabase as any).rpc("snoop_confirm_import", {
+      const { data, error } = await supabase.rpc("snoop_confirm_import", {
         p_member: member.id,
         p_birth: member.birth_date,
         p_document: member.dni_number,

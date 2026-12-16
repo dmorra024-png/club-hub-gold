@@ -218,3 +218,29 @@ test("only missing receipt snapshot columns permit a legacy read and scope canno
     }
   }
 });
+
+test("a reversal of an older order keeps its snapshot even when its actor is unknown", async () => {
+  const records = cashDataset();
+  const reversal = {
+    id: "rev-old",
+    club_id: club,
+    order_id: "order-outside-period",
+    recorded_at: "2026-11-10T12:00:00Z",
+    original_at: "2026-08-03T09:00:00Z",
+    original_actor: null,
+    original_actor_name: "Sin identificar",
+    original_cents: 320,
+    delta_cents: -320,
+  };
+  records.financial_order_reversals.push(reversal);
+  const read = () =>
+    loadCash(cashBackend(records, { admin: true }), { userId: actor, clubId: club }, day);
+  const report = await read();
+  const row = report.auditRecords.find((entry) => entry.id === reversal.order_id);
+  assert.equal(row.by, null);
+  assert.equal(row.operator, reversal.original_actor_name);
+  assert.equal(row.at, reversal.original_at);
+  assert.equal(row.cents, 320);
+  reversal.original_cents = null;
+  await assert.rejects(read(), /datos originales/);
+});

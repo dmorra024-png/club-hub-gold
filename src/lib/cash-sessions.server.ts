@@ -140,13 +140,18 @@ export async function loadCash(client: any, scope: CashScope, day: string, now =
     .map((id) => {
       const original = cancelled.find((o: any) => o.id === id),
         reversal = reversals.find((r: any) => r.order_id === id);
+      // A reversal today can refer to an older order outside the ledger window.
+      const at = reversal?.original_at ?? original?.created_at;
+      const cents = reversal?.original_cents ?? original?.total_cents;
+      if (typeof at !== "string" || !Number.isSafeInteger(cents) || cents < 0)
+        throw new Error("No se pudieron verificar los datos originales de la anulación");
       return {
         id,
         reference: `REG-${id.replaceAll("-", "").slice(-12).toUpperCase()}`,
         status: "cancelled",
-        at: reversal?.original_at ?? original.created_at,
-        cents: reversal?.original_cents ?? original.total_cents,
-        by: reversal?.original_actor ?? original.created_by,
+        at,
+        cents,
+        by: reversal?.original_actor ?? original?.created_by ?? null,
         operator: reversal?.original_actor_name ?? null,
         reversal: reversalDetail(reversal),
       };

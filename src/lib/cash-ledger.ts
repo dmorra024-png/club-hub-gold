@@ -1,3 +1,5 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
+import type { Database } from "../integrations/supabase/types.ts";
 import { calendarDate } from "./member-administration.ts";
 import { uniqueLedgerRows } from "./cash-summary.ts";
 /** Explicit UTC/offset timestamps only. Never interpret ledger times in device local time. */
@@ -36,18 +38,27 @@ export function cashRange(start: string, end: string) {
   return { from, until };
 }
 class MissingReceiptSession extends Error {}
-export async function cashRows(query: any) {
+type Page<Row> = PromiseLike<{
+  data: Row[] | null;
+  error: { code: string; message: string } | null;
+}> & {
+  setHeader?: (name: string, value: string) => unknown;
+};
+type Range<Row> = {
+  order: (key: "id") => { range: (from: number, to: number) => Page<Row> };
+};
+export async function cashRows<Row>(query: Page<Row>) {
   const { data, error } = await query;
   if (
-    ["42703", "PGRST204"].includes(error?.code) &&
+    ["42703", "PGRST204"].includes(error?.code ?? "") &&
     /\b(cash_session_id|session_captured)\b/.test(error?.message ?? "")
   )
     throw new MissingReceiptSession("No se pudo cargar la caja");
   if (error || !Array.isArray(data)) throw new Error("No se pudo cargar la caja");
   return data;
 }
-export async function cashPages(make: () => any) {
-  const result: any[] = [];
+export async function cashPages<Row extends { id: string }>(make: () => Range<Row>) {
+  const result: Row[] = [];
   for (let n = 0; ; n += 1000) {
     const query = make()
       .order("id")
@@ -61,14 +72,13 @@ export async function cashPages(make: () => any) {
   }
 }
 export async function readCashLedger(
-  client: any,
+  client: Pick<SupabaseClient<Database>, "from">,
   scope: { clubId: string; userId: string; admin: boolean },
   start: string,
   end: string,
   includeCancelled = false,
 ) {
   cashRange(start, end);
-  const own = (query: any, key: string) => (scope.admin ? query : query.eq(key, scope.userId));
   const orders = await cashPages(() => {
     let q = client
       .from("orders")
@@ -77,24 +87,31 @@ export async function readCashLedger(
       .gte("created_at", start)
       .lt("created_at", end);
     if (!includeCancelled) q = q.eq("status", "completed");
-    return own(q, "created_by");
+    return scope.admin ? q : q.eq("created_by", scope.userId);
   });
   const legacyFields = "id,amount_cents,recorded_by,recorded_at,payment_method";
-  const receipts = (fields: string) =>
-    cashPages(() =>
-      own(
-        client
-          .from("membership_receipts")
-          .select(fields)
-          .eq("club_id", scope.clubId)
-          .gte("recorded_at", start)
-          .lt("recorded_at", end),
-        "recorded_by",
-      ),
-    );
+  const snapshotFields =
+    "id,amount_cents,recorded_by,recorded_at,payment_method,cash_session_id,session_captured";
+  type Receipt = Database["public"]["Tables"]["membership_receipts"]["Row"];
+  type Fee = Pick<
+    Receipt,
+    "id" | "amount_cents" | "recorded_by" | "recorded_at" | "payment_method"
+  > &
+    Partial<Pick<Receipt, "cash_session_id" | "session_captured">>;
+  const receipts = (fields: typeof legacyFields | typeof snapshotFields) =>
+    cashPages<Fee>(() => {
+      const table = client.from("membership_receipts");
+      const selected =
+        fields === legacyFields ? table.select(legacyFields) : table.select(snapshotFields);
+      const q = selected
+        .eq("club_id", scope.clubId)
+        .gte("recorded_at", start)
+        .lt("recorded_at", end);
+      return scope.admin ? q : q.eq("recorded_by", scope.userId);
+    });
   // Only pre-migration databases have no drawer snapshot. Keep the same club,
   // user, dates and paging for them. Never retry a denial or a transport error.
-  const fees = await receipts(legacyFields + ",cash_session_id,session_captured").catch((error) => {
+  const fees = await receipts(snapshotFields).catch((error) => {
     if (!(error instanceof MissingReceiptSession)) throw error;
     return receipts(legacyFields);
   });
