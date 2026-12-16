@@ -56,10 +56,10 @@ async function fixture(t, files) {
 }
 
 test("checkout migration accepts the baseline without optional wallet or reversal modules", async (t) => {
-  const { pay, read } = await fixture(t, [
-    ...accountingSchemaFiles.slice(0, 4),
-    ...accountingSchemaFiles.slice(-3),
-  ]);
+  const { pay, read } = await fixture(
+    t,
+    accountingSchemaFiles.filter((file) => file.startsWith("supabase/migrations/")),
+  );
   const id = await pay([gramLine]);
   assert.equal(await pay([gramLine]), id);
   assert.deepEqual(await read("select payment_method,total_cents from orders"), [

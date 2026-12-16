@@ -327,7 +327,7 @@ try {
     await Promise.race([
       locked,
       first.then(() => {
-        throw Error("Session lock not acquired");
+        throw Error("Test row lock not acquired");
       }),
     ]);
     const others = contenders.map((sql) => full(admin + sql + "COMMIT;"));
@@ -346,7 +346,7 @@ try {
     }
     const replies = await complete;
     for (const result of replies) if (result.status === "rejected") throw result.reason;
-    assert.equal(waiters, contenders.length, "every contender must wait on the cash session");
+    assert.equal(waiters, contenders.length, "every contender must wait on the held lock");
     return { sessions: replies.length, lockWaitersObserved: waiters };
   }
   const walletCentsAfterRefund = await balance();
@@ -373,6 +373,35 @@ try {
   );
   cases.push({ operation: "topup_during_void", ...rechargeRace, uniqueEntries: 2, status: "PASS" });
 
+  // A membership renewal locks the member before posting a receipt. A topup
+  // retry for that member must wait without holding the drawer itself.
+  const plan = uid(410);
+  await full(`insert into membership_plans(id,club_id,name,price_cents,duration_days)
+    values('${plan}','${club}','Renovación sintética',500,30);`);
+  const renewalRace = await race(
+    `select id from members where id='${member}' for update;`,
+    `select confirm_membership_with_receipt(jsonb_build_object('id','${member}'),'${plan}',
+      'card','${uid(852)}',true,'2099-12-31',500);`,
+    [
+      `select socio_wallet_topup_with_method('${club}','${member}','${cashSession}','${uid(850)}',2000,'card');`,
+    ],
+  );
+  assert.equal(await balance(), 2000);
+  assert.equal(await countRows("socio_wallet_ledger"), 5);
+  assert.equal(
+    (
+      await full(`select r.amount_cents,r.payment_method,r.cash_session_id='${cashSession}',m.expires_at
+    from membership_receipts r join members m on m.id=r.member_id where r.request_id='${uid(852)}';`)
+    ).trim(),
+    "500|card|t|2100-01-30",
+  );
+  cases.push({
+    operation: "renewal_during_topup_retry",
+    ...renewalRace,
+    uniqueEntries: 1,
+    status: "PASS",
+  });
+
   await full(`${admin}select socio_wallet_set_club_enabled(false,true);COMMIT;`);
   const closeRace = await race(
     `update cash_sessions set status='closed', closing_cash_cents=2500 where id='${cashSession}';`,
@@ -391,7 +420,7 @@ try {
   ).trim();
   assert.equal(tied, "t|t|t|closed|2500|t|t|t");
   assert.equal(await countRows("orders"), 3);
-  assert.equal(await countRows("membership_receipts"), 1);
+  assert.equal(await countRows("membership_receipts"), 2);
   cases.push({
     operation: "close_during_checkout_and_fee",
     ...closeRace,

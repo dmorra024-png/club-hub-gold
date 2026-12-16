@@ -9,14 +9,14 @@
     {
       "operation": "annul",
       "sessions": 7,
-      "lockWaitersObserved": 5,
+      "lockWaitersObserved": 4,
       "uniqueEntries": 1,
       "status": "PASS"
     },
     {
       "operation": "refund",
       "sessions": 7,
-      "lockWaitersObserved": 6,
+      "lockWaitersObserved": 4,
       "uniqueEntries": 1,
       "status": "PASS"
     },
@@ -30,28 +30,28 @@
     {
       "operation": "checkout",
       "sessions": 7,
-      "lockWaitersObserved": 4,
+      "lockWaitersObserved": 6,
       "uniqueEntries": 1,
       "status": "PASS"
     },
     {
       "operation": "annul_with_stock",
       "sessions": 7,
-      "lockWaitersObserved": 4,
+      "lockWaitersObserved": 6,
       "uniqueEntries": 1,
       "status": "PASS"
     },
     {
       "operation": "wallet_topup",
       "sessions": 7,
-      "lockWaitersObserved": 6,
+      "lockWaitersObserved": 5,
       "uniqueEntries": 1,
       "status": "PASS"
     },
     {
       "operation": "wallet_checkout",
       "sessions": 7,
-      "lockWaitersObserved": 6,
+      "lockWaitersObserved": 3,
       "uniqueEntries": 1,
       "status": "PASS"
     },
@@ -60,6 +60,13 @@
       "sessions": 2,
       "lockWaitersObserved": 1,
       "uniqueEntries": 2,
+      "status": "PASS"
+    },
+    {
+      "operation": "renewal_during_topup_retry",
+      "sessions": 2,
+      "lockWaitersObserved": 1,
+      "uniqueEntries": 1,
       "status": "PASS"
     },
     {

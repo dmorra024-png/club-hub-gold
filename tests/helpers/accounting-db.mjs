@@ -33,6 +33,7 @@ export const accountingSchemaFiles = [
   "supabase/migrations/20261216065235_accounting_integrity.sql",
   "supabase/migrations/20261216070746_stock_precision_and_ledger_scope.sql",
   "supabase/migrations/20261216072102_cash_session_consistency.sql",
+  "supabase/migrations/20261216072641_wallet_member_lock_order.sql",
 ];
 export async function accountingFixtureSql(files = accountingSchemaFiles) {
   const sources = await Promise.all(files.map((file) => readFile(file, "utf8")));

@@ -1,5 +1,24 @@
 # SNOOP — revisione annullamenti contabili e rimborsi dichiarati
 
+## Aggiornamento del branch snoop-final-release
+
+Il verbale di novembre riportato più avanti descrive la prima versione degli annullamenti. I nuovi ordini conservano il metodo di pagamento e un identificativo che impedisce di registrare due volte la stessa richiesta. Le operazioni storiche senza metodo verificabile restano da riconciliare.
+
+Nel database di prova completo, l’annullamento di un ordine ripristina le quantità effettivamente movimentate, compresa la merma. Il reso sul Monedero riaccredita il saldo e impedisce un altro rimborso dell’ordine in denaro. Il contante di un ordine annullato resta nella cassa originale fino alla registrazione del rimborso in contanti. L’uscita appartiene alla cassa che registra la restituzione. Il sistema non esegue pagamenti bancari o rimborsi esterni.
+
+Le nuove quote conservano il riferimento alla cassa aperta al momento dell’incasso, anche quando si registra una quota fuori turno. Per le ricevute storiche il report utilizza l’operatore e l’intervallo temporale soltanto se individua un unico turno.
+
+Su PostgreSQL 17.12 sono passati dieci scenari concorrenti. Sette simulano un invio ripetuto da sette connessioni. Gli altri verificano ricarica durante uno storno, rinnovo durante la ripetizione di una ricarica e chiusura cassa durante un ordine e un incasso di quota. Le prime due combinazioni hanno riprodotto blocchi reciproci prima della correzione dell’ordine di acquisizione dei lock.
+
+### Ripetere le verifiche isolate
+
+- Eseguire `node --test --experimental-test-isolation=none tests/accounting-transactions.test.mjs tests/cash-reconciliation.test.ts tests/cash-read-consistency.test.mjs` per i controlli contabili e di isolamento.
+- Eseguire `npm run test:annulment:concurrency` con Docker locale. Il test usa PostgreSQL 17 senza rete, senza porte pubblicate e con soli dati sintetici. Il file [FINANCIAL_CONCURRENCY_RESULTS.json](FINANCIAL_CONCURRENCY_RESULTS.json) riporta i risultati dell’ultima esecuzione. Il numero di attese osservate può variare in base al carico.
+- Il primo schema verifica la compatibilità con il solo registro delle rettifiche. Il secondo include i moduli facoltativi nell’ordine elencato in [accounting-db.mjs](../tests/helpers/accounting-db.mjs). Gli script di inizializzazione sono destinati a database di prova vuoti.
+
+## Verbale storico del novembre 2026
+
+
 **Stato: implementazione amministrativa verificata; richiesta complessiva NON completata.** Il ripristino automatico delle scorte di cannabis e l'annullamento automatico generico delle altre attività non sono implementati. I PASS sotto riguardano esclusivamente le funzionalità indicate, non l'intero flusso vendita–stock richiesto.
 
 ## Funzioni effettivamente implementate
