@@ -963,7 +963,7 @@ export async function deepgramAppSocket(
                           }
                         : (() => {
                             const input = z
-                              .object({ action: z.string(), arguments: z.record(z.unknown()) })
+                              .object({ action: z.string(), arguments: z.record(z.string(), z.unknown()) })
                               .strict()
                               .parse(JSON.parse(f.arguments));
                             return ExecutionRequest.parse({
