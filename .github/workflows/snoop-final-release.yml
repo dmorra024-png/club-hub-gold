@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       offline_translation:
-        description: Download public models and check offline ES and EN with synthetic speech
+        description: Download public models and check offline ES, EN and IT with synthetic speech
         type: boolean
         default: false
 permissions:
@@ -118,6 +118,7 @@ jobs:
         run: |
           sudo apt-get install -y espeak-ng
           node scripts/test-translator-local.mjs
+          node scripts/test-translator-local.mjs --italian
       - name: Save synthetic evidence
         if: always()
         uses: actions/upload-artifact@v4

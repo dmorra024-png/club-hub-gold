@@ -16,7 +16,10 @@ self.fetch=async (input,init)=>{
  if(cached)return cached;
  if(!preparing)throw Error("OFFLINE_MODEL_MISSING");
  const response=await nativeFetch(key,{credentials:"omit",referrerPolicy:"no-referrer",redirect:"follow"});
- if(response.ok)await cache.put(key,response.clone());
+ if(response.ok){
+   try{await cache.put(key,response.clone());}
+   catch(error){if(error?.name==="QuotaExceededError")throw Error("MODEL_STORAGE_FULL");throw error;}
+ }
  return response;
 };
 const pair=(a,b)=>a+"-"+b;
@@ -35,7 +38,9 @@ async function prepare(id,a,b){
   stage="runtime_import";
   runtime??=await import("/translator-runtime/transformers.min.js");
   stage="runtime_configuration";
-  runtime.env.allowLocalModels=false;runtime.env.useBrowserCache=true;
+  // self.fetch already owns the offline cache, including the WASM runtime.
+  // Caching a second copy through Transformers exhausts smaller browser quotas.
+  runtime.env.allowLocalModels=false;runtime.env.useBrowserCache=false;
   runtime.env.backends.onnx.wasm.numThreads=1;
   runtime.env.backends.onnx.wasm.proxy=false;
   runtime.env.backends.onnx.wasm.wasmPaths=self.location.origin+"/translator-runtime/";
@@ -89,7 +94,11 @@ async function translateStep(id,text,a,b){
  return value;
 }
 async function recognize(audio,a,b,forced){
- const features=await asr.processor(audio),model=asr.model;
+ // Short utterances can start on the very first feature frame.
+ // Preserve every sample and give the encoder a short noise-floor prefix.
+ const prepared=new Float32Array(audio.length+4000);
+ prepared.set(audio,4000);
+ const features=await asr.processor(prepared),model=asr.model;
  let encoder,output;
  try{
   // Version-pinned upstream 3.8.1 supports reuse of encoder_outputs.
@@ -105,8 +114,28 @@ async function recognize(audio,a,b,forced){
   return {source,original};
  }finally{output?.dispose?.();encoder?.dispose?.();features.input_features.dispose?.();}
 }
+// Normalize punctuation only in the translation copy of speech. Leave the displayed
+// transcript and operator-corrected text alone. Do not treat "como estas fotos" as a question.
+function spokenPunctuation(text,language){
+ if(language==="es"){
+   const question=/^(?:(hola|buen(?:os d[ií]as|as tardes|as noches))[,!.]?\s+)?¿?c[oó]mo (est[aá]s|est[aá]|est[aá]n|os va|te va|le va|se encuentra|te encuentras)[.?!]*$/iu.exec(text);
+   if(question)return (question[1]?question[1]+". ":"")+"¿Cómo "+question[2]+"?";
+ }
+ return text;
+}
 async function translateText(id,text,source,target){
- return source==="en"||target==="en"?await translateStep(id,text,source,target):await translateStep(id,await translateStep(id,text,source,"en"),"en",target);
+ // Short independent sentences occasionally disappear when fed to a pivot
+ // model together. Translate each sentence in both directions in order.
+ const sentences=typeof Intl.Segmenter==="function"
+   ?Array.from(new Intl.Segmenter(source,{granularity:"sentence"}).segment(text),item=>item.segment.trim()).filter(Boolean):[text];
+ const pieces=sentences.length>12?[text]:sentences;
+ const render=async(from,to,parts)=>{
+  const translated=[];
+  for(const sentence of parts)translated.push(await translateStep(id,sentence,from,to));
+  return translated;
+ };
+ const translated=source==="en"||target==="en"?await render(source,target,pieces):await render("en",target,await render(source,"en",pieces));
+ return translated.join(" ");
 }
 self.onmessage=async({data:m})=>{
  if(busy){emit(m.id,"error",{code:"ENGINE_BUSY"});return;}busy=true;
@@ -128,7 +157,7 @@ self.onmessage=async({data:m})=>{
   const recognized=performance.now();
   emit(m.id,"transcript",{value:{source,target,original}});
   stage="text_translation";
-  const translated=await translateText(m.id,original,source,target);
+  const translated=await translateText(m.id,spokenPunctuation(original,source),source,target);
   emit(m.id,"result",{value:{source,target,original,translated,timing:{recognitionMs:Math.round(recognized-started),translationMs:Math.round(performance.now()-recognized)}}});
  }catch(e){const code=String(e?.message||"");const safe=/^[A-Z_]{3,48}$/.test(code)?code:"LOCAL_ENGINE_FAILED";emit(m.id,"error",{code:safe,stage});
  // Only public runtime/model preparation diagnostics, never conversation values.

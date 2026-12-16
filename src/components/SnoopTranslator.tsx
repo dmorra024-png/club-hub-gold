@@ -23,7 +23,15 @@ import {
 import { createLocalEngine } from "@/lib/translator/local-engine";
 import type { TranslatorPair } from "@/lib/translator/handoff";
 type Status =
-  "idle" | "loading" | "ready" | "starting" | "listening" | "processing" | "speaking" | "error";
+  | "idle"
+  | "loading"
+  | "ready"
+  | "starting"
+  | "listening"
+  | "processing"
+  | "choosing"
+  | "speaking"
+  | "error";
 type Capture = {
   ctx: AudioContext;
   stream: MediaStream;
@@ -66,7 +74,23 @@ export default function SnoopTranslator({
   const cancelSpeech = useRef<(() => void) | null>(null);
   const activationTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const [voiceVersion, setVoiceVersion] = useState(0);
+  const finishChoice = useRef<((source?: Language) => void) | null>(null);
+  function chooseSource() {
+    setStatus("choosing");
+    setInfo(
+      "Micrófono en pausa. Elige el idioma de la última frase antes de que se borre en 20 segundos.",
+    );
+    return new Promise<Language | undefined>((resolve) => {
+      const timeout = setTimeout(() => finishChoice.current?.(), 20_000);
+      finishChoice.current = (source) => {
+        clearTimeout(timeout);
+        finishChoice.current = null;
+        resolve(source);
+      };
+    });
+  }
   function releaseCapture() {
+    finishChoice.current?.();
     clearTimeout(activationTimer.current);
     const c = capture.current,
       pending = startingContext.current;
@@ -174,11 +198,13 @@ export default function SnoopTranslator({
         setStatus("ready");
         setInfo("Modelos preparados. Inicia la conversación.");
       }
-    } catch {
+    } catch (error) {
       if (id === epoch.current && !closed.current) {
         setStatus("error");
         setInfo(
-          "No se pudieron preparar los modelos. Comprueba conexión, almacenamiento y compatibilidad.",
+          error instanceof Error && error.message === "MODEL_STORAGE_FULL"
+            ? "Falta espacio para los idiomas. Libera almacenamiento del navegador y vuelve a prepararlos."
+            : "No se pudieron preparar los modelos. Comprueba conexión, almacenamiento y compatibilidad.",
         );
       }
     }
@@ -308,33 +334,69 @@ export default function SnoopTranslator({
         setResult(null);
         setStatus("processing");
         setInfo("Reconociendo voz…");
+        let pcm: Float32Array | undefined;
         try {
-          const translated = await engine.current!.translate(
-            resample16k(audio, rate),
-            a,
-            b,
-            forcedRef.current,
-            (t) => {
+          const local = engine.current;
+          if (!local) throw Error("ENGINE_CLOSED");
+          pcm = resample16k(audio, rate);
+          const input = pcm;
+          const recognize = (language?: Language) =>
+            local.translate(input.slice(), a, b, language, (t) => {
               if (id === epoch.current && !closed.current) {
                 setPartial(t);
                 setInfo("Traduciendo…");
               }
-            },
-          );
+            });
+          let translated: Translation;
+          let review = false;
+          const requested = forcedRef.current;
+          try {
+            translated = await recognize(requested);
+          } catch (error) {
+            if (id !== epoch.current || closed.current) return;
+            if (requested || !(error instanceof Error) || error.message !== "LANGUAGE_UNCERTAIN")
+              throw error;
+            // Keep only this utterance in RAM and let the operator name its language.
+            // Never guess a language, retry unattended, or forward audio to GERVIS.
+            for (const track of capture.current?.stream.getAudioTracks() ?? [])
+              track.enabled = false;
+            const source = await chooseSource();
+            if (id !== epoch.current || closed.current) return;
+            if (!source) {
+              setInfo("Frase descartada. Escuchando.");
+              return;
+            }
+            setStatus("processing");
+            setInfo("Reconociendo la última frase…");
+            review = true;
+            translated = await recognize(source);
+          }
           if (id !== epoch.current || closed.current) return;
           setResult(translated);
           setPartial(null);
+          if (review) {
+            setInfo("Revisa el original. Puedes corregirlo o escuchar la traducción.");
+            return;
+          }
           await speak(translated, id);
           if (id === epoch.current && !closed.current)
             setInfo("Escuchando. Habla en cualquiera de los dos idiomas.");
         } catch (error) {
           if (id === epoch.current && !closed.current) {
-            if (error instanceof Error && error.message === "LANGUAGE_UNCERTAIN")
-              setInfo("Idioma no identificado. Elige quién habla y repite.");
-            else setInfo("No se pudo traducir la frase. Repite o reinicia si el error continúa.");
+            if (
+              error instanceof Error &&
+              ["LOCAL_TIMEOUT", "ENGINE_CLOSED", "LOCAL_ENGINE_UNAVAILABLE"].includes(error.message)
+            ) {
+              stop();
+              setInfo("El motor local se detuvo. Prepara los idiomas de nuevo.");
+            } else setInfo("No se pudo traducir la frase. Repite o reinicia si el error continúa.");
           }
         } finally {
+          pcm?.fill(0);
+          audio.fill(0);
           if (id === epoch.current && !closed.current) {
+            for (const track of capture.current?.stream.getAudioTracks() ?? [])
+              track.enabled = true;
             working.current = false;
             setStatus("listening");
             reset();
@@ -391,21 +453,24 @@ export default function SnoopTranslator({
       setInfo("No se pudo acceder al micrófono.");
     }
   }
-  const active = ["starting", "listening", "processing", "speaking"].includes(status),
+  const active = ["starting", "listening", "processing", "choosing", "speaking"].includes(status),
     loading = status === "loading";
   const busy = loading || status === "starting" || status === "processing" || status === "speaking";
   const visible = result ?? partial;
-  const badge = active
-    ? status === "listening"
-      ? "Escuchando"
-      : status === "speaking"
-        ? "Reproduciendo"
-        : "Procesando"
-    : status === "ready"
-      ? "Listo"
-      : loading
-        ? "Preparando"
-        : "Local";
+  const badge =
+    status === "choosing"
+      ? "Elige el idioma"
+      : active
+        ? status === "listening"
+          ? "Escuchando"
+          : status === "speaking"
+            ? "Reproduciendo"
+            : "Procesando"
+        : status === "ready"
+          ? "Listo"
+          : loading
+            ? "Preparando"
+            : "Local";
   async function correct() {
     if (!result || !engine.current || working.current || !draft.trim()) return;
     working.current = true;
@@ -505,18 +570,39 @@ export default function SnoopTranslator({
           </label>
         </div>
         <div className="translator-mode" aria-label="Idioma de entrada">
-          <button aria-pressed={!forced} disabled={busy} onClick={() => setForced(undefined)}>
+          <button
+            aria-pressed={!forced}
+            disabled={busy || status === "choosing"}
+            onClick={() => setForced(undefined)}
+          >
             Auto
           </button>
-          <button aria-pressed={forced === a} disabled={busy} onClick={() => setForced(a)}>
+          <button
+            aria-pressed={forced === a}
+            disabled={busy || status === "choosing"}
+            onClick={() => setForced(a)}
+          >
             {languages[a]}
           </button>
-          <button aria-pressed={forced === b} disabled={busy} onClick={() => setForced(b)}>
+          <button
+            aria-pressed={forced === b}
+            disabled={busy || status === "choosing"}
+            onClick={() => setForced(b)}
+          >
             {languages[b]}
           </button>
         </div>
         <div className="translator-conversation" aria-live="polite">
-          {visible ? (
+          {status === "choosing" ? (
+            <div className="translator-empty">
+              <strong>¿En qué idioma se ha hablado?</strong>
+              <div className="translator-mode" role="group" aria-label="Última frase">
+                <button onClick={() => finishChoice.current?.(a)}>{languages[a]}</button>
+                <button onClick={() => finishChoice.current?.(b)}>{languages[b]}</button>
+                <button onClick={() => finishChoice.current?.()}>Descartar</button>
+              </div>
+            </div>
+          ) : visible ? (
             <>
               <div className="translator-original">
                 <small>{languages[visible.source]} · Original</small>
