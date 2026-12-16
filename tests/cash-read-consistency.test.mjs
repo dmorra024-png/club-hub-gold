@@ -239,7 +239,15 @@ test("a reversal of an older order keeps its snapshot even when its actor is unk
   const row = report.auditRecords.find((entry) => entry.id === reversal.order_id);
   assert.equal(row.by, null);
   assert.equal(row.operator, reversal.original_actor_name);
-  assert.equal(row.at, reversal.original_at);
+  assert.equal(row.at, new Date(reversal.original_at).toISOString());
+  reversal.original_at = new Date(reversal.original_at);
+  assert.equal(
+    (await read()).auditRecords.find((entry) => entry.id === reversal.order_id).at,
+    row.at,
+  );
+  reversal.original_at = "2026-02-30T00:00:00Z";
+  await assert.rejects(read(), /Fecha contable/);
+  reversal.original_at = row.at;
   assert.equal(row.cents, 320);
   reversal.original_cents = null;
   await assert.rejects(read(), /datos originales/);
