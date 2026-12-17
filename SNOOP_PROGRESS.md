@@ -69,3 +69,7 @@ Il controllo GERVIS della [seconda esecuzione](https://github.com/dmorra024-png/
 
 ## SNOOP voce · 16 dicembre 2026
 - Aggiornamento del solo Worker amministrativo da fc6c015 sul branch integration/snoop-preserve-20261216-f0f500b. Nessuna migrazione. La pubblicazione verifica il commit candidato, la versione attiva, le configurazioni e i file del traduttore. Per gli identificativi effettivi consultare i log di Publish verified SNOOP voice. Per i collaudi vedere GERVIS_PROGRESS.md.
+
+## SNOOP · 17 dicembre 2026 · IA adattiva in collaudo
+- Branch feature/snoop-adaptive-ai-20261217, base f032c35 e codice 5e16cc2. Versione attiva ricostruita dalla pubblicazione 49915355218 e dagli asset. Nessuna pubblicazione o modifica a Supabase. L’archivio verificato del 16 dicembre è parziale. Mancano ancora un ripristino completo di Auth e dei binari Storage e una verifica aggiornata di integrità.
+- Esito locale di 1.279 test, TypeScript, build isolata Worker e dry run positivi. Vedere GERVIS_PROGRESS.md per ripresa, prove e arresto.
