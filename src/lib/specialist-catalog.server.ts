@@ -544,3 +544,36 @@ export async function searchSpecialistCatalog(
             : "No se encontró una ficha verificable con ese nombre.",
   };
 }
+
+/** One explicit informational source, for comparing independent references
+ * without falling through to the same publisher twice. The caller never
+ * supplies a URL and receives neither page prose nor images. */
+export async function botanicalReference(
+  source: "leafly" | "strainpedia" | "seedfinder" | "allbud",
+  name: string,
+  request: typeof fetch,
+  signal: AbortSignal,
+  breeder?: string,
+) {
+  const slug = normalizeGenetics(name).replaceAll(" ", "-");
+  const breederSlug = normalizeGenetics(breeder ?? "").replaceAll(" ", "-");
+  if (
+    slug.length < 3 ||
+    slug.length > 100 ||
+    (breeder && (!breederSlug || source !== "seedfinder"))
+  )
+    throw Error("INVALID_PUBLIC_NAME");
+  const urls = {
+    leafly: "https://www.leafly.com/strains/" + slug,
+    strainpedia: "https://www.strainpedia.com/" + slug + "/",
+    seedfinder:
+      "https://seedfinder.eu/en/strain-info/" + slug + (breederSlug ? "/" + breederSlug : ""),
+    allbud: "https://www.allbud.com/marijuana-strains/hybrid/" + slug,
+  };
+  const page = await fromPublisher(urls[source], name, request, signal, 3900);
+  return {
+    status: page.status,
+    url: page.status === "verified" ? page.entry.source : page.evidence,
+    facts: page.status === "verified" ? page.facts : [],
+  };
+}
