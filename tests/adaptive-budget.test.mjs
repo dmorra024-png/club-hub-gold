@@ -224,3 +224,57 @@ test("inactive subscription, stale month, missing configuration or tariff overru
   assert.deepEqual(await reserveCost(quote(91, 1), server), denied);
   assert.equal(await readMode(other, server), "F");
 });
+test("adaptive turn with simulated provider timeout cannot spend twice or escape mode S", async (t) => {
+  const { beginTurn } = await import("../src/lib/adaptive/charge.server.ts");
+  const { db, server } = await fixture(t);
+  await db.exec(configure);
+  const start = () => beginTurn(server, { clubId, userId }, uid(306), "F", { turn: 25, web: 5 });
+  const turn = await start();
+  assert.equal(turn.mode, "F");
+  await assert.rejects(start(), /AI_LOCAL/);
+  let attempts = 0;
+  const provider = async () => {
+    attempts++;
+    throw Error("offline");
+  };
+  await assert.rejects(
+    turn.charge({ kind: "stt", maximum: 75, restricted: false }, provider),
+    /offline/,
+  );
+  assert.equal(turn.mode, "S");
+  await assert.rejects(
+    turn.charge({ kind: "terra", maximum: 1, restricted: true }, provider),
+    /AI_SAVING/,
+  );
+  await assert.rejects(turn.web(provider), /AI_SAVING/);
+  await assert.rejects(
+    turn.charge({ kind: "luna", maximum: 300001, restricted: false }, provider),
+    /AI_LOCAL/,
+  );
+  assert.equal(attempts, 1);
+  assert.equal(
+    await turn.charge({ kind: "luna", maximum: 10, restricted: false }, async () => ({
+      value: "usable",
+      actual: 3,
+      usage: { inputTokens: 9, outputTokens: 1, requests: 1 },
+    })),
+    "usable",
+  );
+  assert.deepEqual(
+    (
+      await db.query(
+        "SELECT kind,maximum,actual::int,state FROM public.snoop_ai_charge ORDER BY kind",
+      )
+    ).rows,
+    [
+      { kind: "luna", maximum: 10, actual: 3, state: "settled" },
+      { kind: "stt", maximum: 75, actual: null, state: "unknown" },
+      { kind: "worker", maximum: 25, actual: 25, state: "settled" },
+    ],
+  );
+  assert.equal(
+    (await db.query("SELECT exposure FROM public.snoop_ai_month WHERE club_id=$1", [clubId]))
+      .rows[0].exposure,
+    103,
+  );
+});
