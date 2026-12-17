@@ -1,0 +1,66 @@
+name: SNOOP adaptive AI offline checks
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      AI_EXTERNAL_PROCESSING_ENABLED: "false"
+      SNOOP_PREPARE_ADAPTIVE: "1"
+      WRANGLER_SEND_METRICS: "false"
+      VITE_SUPABASE_URL: https://snoop-browser-test.invalid
+      SUPABASE_URL: https://snoop-browser-test.invalid
+      VITE_SUPABASE_PUBLISHABLE_KEY: sb_publishable_synthetic_browser_fixture
+      SUPABASE_PUBLISHABLE_KEY: sb_publishable_synthetic_browser_fixture
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.3.12"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Dependencies for isolated tests
+        run: |
+          bun install --frozen-lockfile
+          python -m pip install openpyxl==3.1.5
+          npm install --prefix "$RUNNER_TEMP/ai" --ignore-scripts --no-audit js-tiktoken@1.0.21
+      - name: Types, authorizations, numeric values and regression
+        run: |
+          npm run typecheck
+          npm test
+      - name: Disposable PostgreSQL, concurrent reservations
+        run: |
+          docker pull postgres:17-alpine
+          node scripts/test-adaptive-budget-concurrency.mjs
+      - name: Fixed 300 scenarios on A, F and S without paid inference
+        run: NODE_PATH="$RUNNER_TEMP/ai/node_modules" python scripts/adaptive-benchmark.py "$RUNNER_TEMP/results"
+      - name: Synthetic audio and mounted forms
+        run: |
+          set -euo pipefail
+          sudo --preserve-env=GITHUB_ACTIONS "$(command -v node)" scripts/prepare-ci-ubuntu-mirrors.mjs
+          node_modules/.bin/playwright-core install --with-deps chromium webkit
+          sudo apt-get install -y --no-install-recommends ffmpeg
+          node scripts/prepare-translator-runtime.mjs
+          node scripts/test-adaptive-audio.mjs
+          node scripts/build-isolated-preview.mjs
+          SNOOP_PREVIEW_ADAPTIVE=local node scripts/preview-isolated.mjs &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          curl --retry 30 --retry-connrefused --retry-delay 1 -fsS http://127.0.0.1:3000/auth -o /dev/null
+          node scripts/test-adaptive-session.mjs
+          cp .sandbox/adaptive-browser.json "$RUNNER_TEMP/results/"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: snoop-offline-measurements
+          path: ${{ runner.temp }}/results
+          retention-days: 7
