@@ -258,11 +258,12 @@ function uncertainVowels(query: string, candidate: string) {
     query.length > 64 ||
     !/^[a-z]{3,}(?: [a-z]{3,}){1,3}$/.test(query) ||
     query.replace(/[aeiou]/g, "_") !== candidate.replace(/[aeiou]/g, "_")
-  ) return false;
+  )
+    return false;
   const terms = candidate.split(" ");
-  return query.split(" ").every((word, i) =>
-    terms[i][0] === word[0] && catalogDistance(word, terms[i], 1) <= 1
-  );
+  return query
+    .split(" ")
+    .every((word, i) => terms[i][0] === word[0] && catalogDistance(word, terms[i], 1) <= 1);
 }
 
 /** These labels are hints only. Resolve them against authorized live rows. */
@@ -320,12 +321,14 @@ export function matchCatalog<T extends { name: string }>(
     const suggestion = family && name.split(" ").some((term) => family.has(term));
     return { item, name, score: direct || (suggestion ? 0.7 : 0) };
   });
-  const eligible = ranked
-    .filter((x) => x.score > 0)
-    .sort((a, b) => b.score - a.score);
+  const eligible = ranked.filter((x) => x.score > 0).sort((a, b) => b.score - a.score);
   if (!eligible.length) {
     const close = ranked.filter((x) => uncertainVowels(desired, x.name));
-    return choose(close.map((x) => x.item), 0.65, false);
+    return choose(
+      close.map((x) => x.item),
+      0.65,
+      false,
+    );
   }
   const best = eligible[0].score;
   // Only a unique literal label, or a scoped approved alias, can settle
