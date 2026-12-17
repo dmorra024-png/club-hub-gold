@@ -1,3 +1,4 @@
+import { legacyOnly } from "./adaptive/policy.server.ts";
 import { addressesSnoop, conversationContext, languageDirective } from "./gervis-snoop/speech-language.ts";
 import { approvedCatalogAliases } from "./voice/catalog-match.ts";
 import { CatalogAliasList } from "./voice/catalog-aliases.ts";
@@ -116,6 +117,7 @@ async function verifySession(
     })
   )
     throw Error("AUTH_FORBIDDEN");
+  legacyOnly(access.clubId!,env);
   if(knownCatalog)return {user:profile.id,access,catalog:knownCatalog};
   const club = encodeURIComponent(access.clubId!);
   const [cats, products] = await Promise.all([

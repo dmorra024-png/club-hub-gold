@@ -28,6 +28,7 @@ export const transcribeAudio = createServerFn({ method: "POST" })
   .middleware([requireSupabaseClubAuth])
   .validator((d: unknown) => TranscribeInput.parse(d))
   .handler(async ({ data, context }) => {
+    (await import("./adaptive/policy.server")).legacyOnly(context.clubId);
     const { transcribeAdministrativeAudio } = await import("./administrative-ai.server");
     // The product-name list never leaves the server except as a bounded Whisper
     // glossary, and only when separate catalog processing consent is configured.
@@ -67,7 +68,8 @@ const TTSInput = z.object({
 export const synthesizeSpeech = createServerFn({ method: "POST" })
   .middleware([requireSupabaseClubAuth])
   .validator((d: unknown) => TTSInput.parse(d))
-  .handler(async ({ data }) => {
+  .handler(async ({ data, context }) => {
+    (await import("./adaptive/policy.server")).legacyOnly(context.clubId);
     const { administrativeSpeech } = await import("./administrative-ai.server");
     return administrativeSpeech(data.text);
   });
@@ -104,10 +106,10 @@ type MemberFields = z.infer<typeof FieldsSchema>;
 export const extractMemberFields = createServerFn({ method: "POST" })
   .middleware([requireClubMemberAuth])
   .validator((d: unknown) => ExtractInput.parse(d))
-  .handler(async ({ data }) => {
+  .handler(async ({ data, context }) => {
     const { administrativeModel } = await import("./administrative-ai.server");
     const deterministic = parseAdministrativeDictation(data.transcript, data.available_plans);
-    if (process.env.AI_PROVIDER === "cloudflare" && process.env.AI_VOICE_ONLY === "true") {
+    if ((await import("./adaptive/policy.server")).assignmentFor(context.clubId) || (process.env.AI_PROVIDER === "cloudflare" && process.env.AI_VOICE_ONLY === "true")) {
       return {
         fields: {
           ...data.current,
@@ -196,7 +198,8 @@ const DniFieldsSchema = z.object({
 export const extractMemberFieldsFromImages = createServerFn({ method: "POST" })
   .middleware([requireClubMemberAuth])
   .validator((d: unknown) => DniImagesInput.parse(d))
-  .handler(async ({ data }) => {
+  .handler(async ({ data, context }) => {
+    (await import("./adaptive/policy.server")).legacyOnly(context.clubId);
     const { administrativeModel } = await import("./administrative-ai.server");
 
     const system = `Eres un OCR para documentos de identidad (DNI/NIE español, pasaporte o similar).
@@ -260,6 +263,7 @@ export const agentRespond = createServerFn({ method: "POST" })
   .middleware([requireSupabaseClubAuth])
   .validator((d: unknown) => AgentInput.parse(d))
   .handler(async ({ data, context }) => {
+    (await import("./adaptive/policy.server")).legacyOnly(context.clubId);
     const { administrativeModel } = await import("./administrative-ai.server");
     if (process.env.AI_PROVIDER === "cloudflare" && process.env.AI_VOICE_ONLY === "true") {
       const { privateVoiceCommand } = await import("./private-voice.ts");
@@ -464,6 +468,7 @@ export const parseOrderItems = createServerFn({ method: "POST" })
   .middleware([requireClubCashAuth])
   .validator((d: unknown) => ParseOrderInput.parse(d))
   .handler(async ({ data, context }) => {
+    (await import("./adaptive/policy.server")).legacyOnly(context.clubId);
     try {
       const model = administrativeModel();
       const { DictatedCatalogItems, resolveCatalogOrder } = await import("./voice/catalog-order");
@@ -513,6 +518,7 @@ export const suggestVoiceNavigation = createServerFn({ method: "POST" })
       .parse(data),
   )
   .handler(async ({ data, context }) => {
+    (await import("./adaptive/policy.server")).legacyOnly(context.clubId);
     const { proposeVoiceCommand, proposeSnoopSketch, snoopAiFailure } =
       await import("./voice-command-ai.server");
     try {

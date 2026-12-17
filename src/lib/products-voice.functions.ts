@@ -64,7 +64,8 @@ function extractJSON(raw: string): unknown {
 export const parseProductCommand = createServerFn({ method: "POST" })
   .middleware([requireClubCatalogAuth])
   .validator((d: unknown) => Input.parse(d))
-  .handler(async ({ data }): Promise<ParsedCommand> => {
+  .handler(async ({ data, context }): Promise<ParsedCommand> => {
+    (await import("./adaptive/policy.server")).legacyOnly(context.clubId);
     if (process.env.AI_PROVIDER === "cloudflare" && process.env.AI_VOICE_ONLY === "true") {
       const { privateCatalogCommand } = await import("./private-voice.ts");
       return privateCatalogCommand(data.transcript, data.categories);

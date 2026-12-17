@@ -29,7 +29,8 @@ function verifyImage(image: z.infer<typeof ImageSchema>) {
 export const scanMemberIdentityWithQwen = createServerFn({ method: "POST" })
   .middleware([requireClubMemberAuth])
   .validator((d: unknown) => Input.parse(d))
-  .handler(async ({ data }) => {
+  .handler(async ({ data, context }) => {
+    (await import("./adaptive/policy.server")).legacyOnly(context.clubId);
     // Dedicated privacy gate, independent of JARVIS.
     if (process.env.SNOOP_RESOURCE_NAMESPACE !== "snoop-pilot")
       throw new Error("Escáner IA no autorizado en este entorno");

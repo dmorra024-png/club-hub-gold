@@ -26,6 +26,7 @@ export const interpretSnoopConversation = createServerFn({ method: "POST" })
     return parsed.data;
   })
   .handler(async ({ data, context }) => {
+    (await import("./adaptive/policy.server")).legacyOnly(context.clubId);
     setResponseHeader("Cache-Control", "no-store, private");
     const { interpretConversation } = await import("./snoop-conversation.server");
     const { snoopAiFailure } = await import("./voice-command-ai.server");

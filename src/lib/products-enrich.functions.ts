@@ -25,7 +25,8 @@ export type EnrichResult = {
 export const enrichProduct = createServerFn({ method: "POST" })
   .middleware([requireClubCatalogAuth])
   .validator((d: unknown) => Input.parse(d))
-  .handler(async ({ data }): Promise<EnrichResult> => {
+  .handler(async ({ data, context }): Promise<EnrichResult> => {
+    (await import("./adaptive/policy.server")).legacyOnly(context.clubId);
     if (process.env.AI_PROVIDER !== "cloudflare")
       throw new Error(
         "Configura el binding gratuito SNOOP_AI. No se utiliza un proveedor de pago.",

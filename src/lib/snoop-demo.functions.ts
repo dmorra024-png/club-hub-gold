@@ -37,6 +37,7 @@ export const interpretSnoopDemo = createServerFn({ method: "POST" })
   .middleware([requireSupabaseClubAuth])
   .validator((raw: unknown) => DemoTurn.parse(raw))
   .handler(async ({ data, context }) => {
+    (await import("./adaptive/policy.server")).legacyOnly(context.clubId);
     setResponseHeader("Cache-Control", "no-store, private");
     const access = await demoAccess(context);
     if (data.owner.userId !== context.userId || data.owner.clubId !== context.clubId)
@@ -64,6 +65,7 @@ export const transcribeSnoopDemo = createServerFn({ method: "POST" })
   .middleware([requireSupabaseClubAuth])
   .validator((raw: unknown) => DemoTranscription.parse(raw))
   .handler(async ({ data, context }) => {
+    (await import("./adaptive/policy.server")).legacyOnly(context.clubId);
     setResponseHeader("Cache-Control", "no-store, private");
     await demoAccess(context);
     const { transcribeAdministrativeAudio } = await import("./administrative-ai.server");

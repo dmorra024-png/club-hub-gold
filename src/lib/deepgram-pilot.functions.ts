@@ -89,6 +89,18 @@ export const deepgramPilotStatus = createServerFn({ method: "GET" })
   .handler(async ({ context }) => {
     setResponseHeader("Cache-Control", "no-store, private");
     const { url, env } = voiceEnvironment();
+    const { adaptiveAccess, assignmentFor } = await import("./adaptive/policy.server");
+    try {
+      if (assignmentFor(context.clubId,env)) {
+        const { data,error } = await context.supabase.rpc("snoop_access_context");
+        if(error) throw Error("ACCESS_UNAVAILABLE");
+        const mode=adaptiveAccess(env,url,parseAccountAccess(data),context.clubId,context.userId);
+        return {enabled:true,unavailable:false,engine:"adaptive" as const,mode,
+          glossary:(env.GERVIS_LEARNING_ENABLED ?? process.env.GERVIS_LEARNING_ENABLED)==="true",reason:"ready" as const};
+      }
+    } catch (e) {
+      return {enabled:false, unavailable:true, reason:e instanceof Error&&e.message==="AI_PERMISSION"?"account":"database"};
+    }
     const reason = pilotReadiness(url, env, context.userId, context.clubId);
     if (reason !== "ready") return { enabled: false, unavailable: true, reason };
     try {
@@ -121,10 +133,12 @@ export const gervisGlossary = createServerFn({ method: "POST" })
     const { url, env } = voiceEnvironment();
     const setting = (key: string) => String(env[key] ?? process.env[key] ?? "");
     const request = getRequest();
+    const {assignmentFor,adaptiveAccess} = await import("./adaptive/policy.server");
+    const hybrid=assignmentFor(context.clubId,env);
     if (
       setting("GERVIS_LEARNING_ENABLED") !== "true" ||
       request.headers.get("Origin") !== url.origin ||
-      pilotReadiness(url, env, context.userId, context.clubId) !== "ready"
+      (!hybrid && pilotReadiness(url, env, context.userId, context.clubId) !== "ready")
     )
       throw Error("GERVIS_GLOSSARY_DISABLED");
     const checked = await context.supabase.rpc("snoop_access_context");
@@ -132,9 +146,10 @@ export const gervisGlossary = createServerFn({ method: "POST" })
     if (
       checked.error ||
       access.clubId !== context.clubId ||
-      !deepgramPilotAllowed(access, context.userId, pilotFlags())
+      (!hybrid && !deepgramPilotAllowed(access, context.userId, pilotFlags()))
     )
       throw Error("GERVIS_GLOSSARY_UNAUTHORIZED");
+    if(hybrid)adaptiveAccess(env,url,access,context.clubId,context.userId);
     const jwt = request.headers.get("Authorization")?.replace(/^Bearer /, "") ?? "";
     const { bindVoiceProject, configuredProject } = await import("./voice/project.server");
     const { createGervisSupabaseLearningStore } =
