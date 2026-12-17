@@ -239,6 +239,32 @@ function score(query: string, candidate: string) {
   return 0;
 }
 
+// A generic drink can be requested in a different language from the catalogue.
+// Only suggest whole words, never translate a brand, invent an alias or infer a size.
+const drinkFamilies = [
+  new Set(["acqua", "agua", "water"]),
+  new Set(["birra", "cerveza", "beer"]),
+  new Set(["succo", "zumo", "juice"]),
+  new Set(["caffe", "cafe", "coffee"]),
+];
+
+// A second, deliberately non-actionable pass for misheard vowels across words.
+// Keep the full sequence of consonants, word count, initials and word lengths.
+// Codes, sizes and short strings must be resolved by the stricter path above.
+function uncertainVowels(query: string, candidate: string) {
+  if (
+    query.length !== candidate.length ||
+    query.length < 9 ||
+    query.length > 64 ||
+    !/^[a-z]{3,}(?: [a-z]{3,}){1,3}$/.test(query) ||
+    query.replace(/[aeiou]/g, "_") !== candidate.replace(/[aeiou]/g, "_")
+  ) return false;
+  const terms = candidate.split(" ");
+  return query.split(" ").every((word, i) =>
+    terms[i][0] === word[0] && catalogDistance(word, terms[i], 1) <= 1
+  );
+}
+
 /** These labels are hints only. Resolve them against authorized live rows. */
 export function catalogAliasTargets(input: string, aliases: readonly CatalogAlias[]) {
   const phrase = fold(input);
@@ -287,17 +313,26 @@ export function matchCatalog<T extends { name: string }>(
       0.99,
     );
   }
-  const eligible = products
-    .map((item) => ({ item, score: score(desired, packageName(spoken(item.name))) }))
+  const family = drinkFamilies.find((set) => set.has(desired));
+  const ranked = products.map((item) => {
+    const name = packageName(spoken(item.name));
+    const direct = score(desired, name);
+    const suggestion = family && name.split(" ").some((term) => family.has(term));
+    return { item, name, score: direct || (suggestion ? 0.7 : 0) };
+  });
+  const eligible = ranked
     .filter((x) => x.score > 0)
     .sort((a, b) => b.score - a.score);
-  if (!eligible.length) return missing;
+  if (!eligible.length) {
+    const close = ranked.filter((x) => uncertainVowels(desired, x.name));
+    return choose(close.map((x) => x.item), 0.65, false);
+  }
   const best = eligible[0].score;
   // Only a unique literal label, or a scoped approved alias, can settle
   // alternatives without asking. E.g. "aguas" may refer to a specific size.
   return choose(
     eligible.map((x) => x.item),
     best,
-    best > 0.82 || desired.length >= 3,
+    best > 0.82 || (best === 0.82 && desired.length >= 3),
   );
 }
