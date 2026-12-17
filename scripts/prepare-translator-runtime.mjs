@@ -48,3 +48,6 @@ try {
 } finally {
   rmSync(temp, { recursive: true, force: true });
 }
+
+// Adaptive speech is optional for deployments using only the original engine.
+if (process.env.SNOOP_PREPARE_ADAPTIVE === "1") await import("./prepare-adaptive-audio.mjs");

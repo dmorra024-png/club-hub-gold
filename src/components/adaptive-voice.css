@@ -1,0 +1,40 @@
+.snoop-adaptive .snoop-question {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 12px 0 8px;
+}
+.snoop-adaptive .snoop-question input {
+  flex: 1;
+  min-width: 0;
+  border: 1px solid #6ccfff52;
+  border-radius: 12px;
+  padding: 10px;
+  font-size: 16px;
+  background: #03091788;
+  color: #fafcff;
+}
+.snoop-adaptive .snoop-question input::placeholder {
+  color: #b4c6de;
+}
+.snoop-adaptive .snoop-question button {
+  color: var(--voice-light);
+}
+.snoop-adaptive > a {
+  display: inline-block;
+  color: var(--voice-gold);
+  padding: 8px 8px 0 0;
+  text-decoration: underline;
+}
+.snoop-adaptive .gervis-operation {
+  color: var(--voice-gold);
+}
+.snoop-adaptive .gervis-last-heard {
+  color: #ebf9ff;
+}
+.snoop-adaptive[data-compact="true"] {
+  max-height: 110px;
+}
+.snoop-adaptive .snoop-voice-core svg {
+  filter: drop-shadow(0 0 4px #a0effa59);
+}

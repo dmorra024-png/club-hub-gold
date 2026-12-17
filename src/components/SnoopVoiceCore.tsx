@@ -1,6 +1,4 @@
 import { useEffect, useRef, type RefObject } from "react";
-import type { PcmPlayback } from "@/lib/voice/pcm-playback";
-import type { CaptureHealth } from "@/lib/voice/audio-health";
 
 export type VoicePhase =
   "idle" | "listening" | "working" | "speaking" | "paused" | "error" | "review";
@@ -11,7 +9,7 @@ export function SnoopVoiceCore({
   audio,
   phase,
 }: {
-  audio: RefObject<{ speaker: PcmPlayback; captureHealth: CaptureHealth } | null>;
+  audio: RefObject<{ speaker: { level: number }; captureHealth: { level: number } } | null>;
   phase: VoicePhase;
 }) {
   const meter = useRef<SVGSVGElement>(null);
