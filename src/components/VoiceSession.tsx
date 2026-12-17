@@ -83,7 +83,7 @@ export function VoiceSessionProvider({
     return () => {
       live = false;
     };
-  }, [scope, retry,auth.user?.id,auth.access.role,auth.access.status]);
+  }, [scope, retry, auth.user?.id, auth.access.role, auth.access.status]);
   useEffect(() => {
     const toggle = () => {
       if (selectionRef.current === "checking") queued.current = true;

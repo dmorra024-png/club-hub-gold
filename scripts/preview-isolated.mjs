@@ -2,7 +2,7 @@
 // The only database is an in-memory PostgreSQL instance populated with synthetic records.
 import { createServer } from "node:http";
 import { spawn } from "node:child_process";
-import { readFileSync, readdirSync } from "node:fs";
+import { readFileSync, readdirSync, createReadStream, statSync } from "node:fs";
 import { resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { uid } from "../tests/helpers/separation-db.mjs";
@@ -319,6 +319,26 @@ const server = createServer(async (req, res) => {
     res.end(JSON.stringify(payload));
   };
   try {
+    // The verified optional weights are copied after Nitro has indexed its assets.
+    // Only the seven build-verified files are routable, never an arbitrary path.
+    if (url.pathname.startsWith("/local-speech/")) {
+      if (!audioOrigin || process.env.SNOOP_PREVIEW_ADAPTIVE !== "local" || req.method !== "GET" ||
+          !/^\/local-speech\/(?:(?:config|generation_config|preprocessor_config|tokenizer|tokenizer_config)\.json|onnx\/(?:encoder_model|decoder_model_merged)_quantized\.onnx)$/.test(url.pathname))
+        return reply({}, 404);
+      const file = output + "/public" + url.pathname;
+      const bytes = statSync(file).size;
+      res.writeHead(200, {
+        "content-type": file.endsWith(".json") ? "application/json" : "application/octet-stream",
+        "x-content-type-options": "nosniff",
+        "content-length": bytes,
+        "cache-control": "private,no-store",
+        "cross-origin-resource-policy": "same-origin",
+      });
+      const stream = createReadStream(file);
+      stream.on("error", () => res.destroy());
+      res.on("close", () => stream.destroy());
+      return stream.pipe(res);
+    }
     if (url.pathname === "/socio-demo" && req.method === "GET") {
       const html = readFileSync(resolve(output, "../socio-demo.html"));
       res.writeHead(200, {

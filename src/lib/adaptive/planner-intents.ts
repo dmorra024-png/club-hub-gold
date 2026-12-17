@@ -27,7 +27,7 @@ const destinations: Record<VoiceDestination, RegExp> = {
   reports: /^(?:rapporti|informes|reports(?: screen)?|statistiche|estadisticas|statistics)$/,
   activity: /^(?:attivita|actividad|activity)(?: del club)?$/,
   profile: /^(?:mi |mio |my )?(?:profilo|perfil|profile)$/,
-  settings: /^(?:impostazioni|ajustes|(?:club )?settings)$/,
+  settings: /^(?:impostazioni(?: del club)?|ajustes(?: del club)?|(?:club )?settings)$/,
   personalizations:
     /^(?:personalizzazioni|personalizaciones|branding|personalization|page for branding)$/,
   general_settings: /^(?:impostazioni generali|ajustes generales|general settings)$/,
@@ -44,8 +44,8 @@ const destinations: Record<VoiceDestination, RegExp> = {
 };
 export function navigate(text: string): VoiceDestination | undefined {
   const s = text
-    .replace(/^(?:per favore|por favor|please),? /, "")
-    .replace(/,? (?:per favore|por favor|please|for me)$/, "");
+    .replace(/^(?:per favore|por favor|please|a proposito|oye|by the way),? /, "")
+    .replace(/,? (?:per favore|por favor|please|for me|grazie|gracias|thanks|thank you)$/, "");
   if (/\b(?:non|no|don't|never|not|nunca)\b/.test(s)) return;
   if (
     /^(?:registrami|iscrivimi|apri(?:mi)?|registra|inscribe|register|create) (?:un |a )?(?:nuovo socio|new member|nuevo socio)$/.test(
@@ -59,15 +59,29 @@ export function navigate(text: string): VoiceDestination | undefined {
   }
   const subject = s
     .replace(
-      /^(?:puoi |potresti |puedes |podrias |me |can you |could you |i need to |i want to |vorrei |quiero |queria )/,
+      /^(?:puoi |potresti |posso |voglio |me puedes |puedes |podrias |necesito |me |can you |could you |can i |may i |could i |would you mind |let's |i need to |i want to |vorrei |quiero |queria )/,
       "",
     )
     .replace(
-      /^(?:mi porti|mi serve|mi fai vedere|fammi vedere|fammi un salto|apri(?:mi|re)?|mostra(?:mi|re)?|vedere|vai|torna|crea|registra|abre(?:me)?|abrir|ponme|ensena(?:me|s)?|muestra(?:me)?|ver|llevame|pull up|take me to|go to|show(?: me)?|open|start|add|create) /,
+      /^(?:mi (?:accompagni|porti|mostri)|portami|accompagnami|controllare|consultare|mi serve|mi fai vedere|fammi vedere|fammi un salto|apri(?:mi|re)?|mostra(?:mi|re|rmi)?|vedere|vai|torna|crea|registra|abre(?:me)?|abrir|ponme|ensena(?:me|s)?|muestra(?:me)?|ver|consultar|vamos|llevas|llevame|pull up|bring up|tak(?:e|ing) me to|get to|where (?:do|can) i (?:see|find)|go to|show(?: me)?|open|start|add|create) /,
       "",
     )
     .replace(/^(?:solo |just |only )?/, "")
-    .replace(/^(?:(?:l'|(?:un|una|al|alla|il|la|le|i|a|an|los|las|el|the) )){1,2}/, "");
+    .replace(
+      /^(?:(?:l'|(?:un|una|al|alla|alle|nella|nello|nelle|il|la|le|i|a|an|los|las|el|the|our) )){1,2}/,
+      "",
+    )
+    .replace(
+      /^(?:pagina|schermata|sezione|pantalla|seccion|listino|list|page|screen) (?:degli|dei|della|delle|del|di|de|of) (?:(?:the|los|las|el|la) )?/,
+      "",
+    )
+    .replace(/ (?:screen|page|section)$/, "");
+  // Only an explicit section request can turn a financial noun into navigation.
+  if (
+    /^(?:incassi|ingresos|takings)$/.test(subject) &&
+    /\b(?:pagina|schermata|pantalla|screen|page)\b/.test(s)
+  )
+    return "cash";
   // A bare destination is allowed for frequent controls. Do not treat
   // "member" or "product" alone as permission to edit a selected record.
   return (Object.keys(destinations) as VoiceDestination[]).find((k) =>

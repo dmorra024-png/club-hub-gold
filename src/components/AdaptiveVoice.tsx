@@ -117,6 +117,7 @@ function ScopedVoice(props: Props) {
     [reply, setReply] = useState(""),
     [notice, setNotice] = useState("");
   const [links, setLinks] = useState<string[]>([]);
+  const [showSetup, setShowSetup] = useState(true);
   const [phase, setPhase] = useState<VoicePhase>("idle");
   const latest = useRef(props);
   latest.current = props;
@@ -167,6 +168,7 @@ function ScopedVoice(props: Props) {
     cancelSpeech();
     meter.current.captureHealth.level = 0;
     latest.current.onPhase("idle");
+    setShowSetup(true);
     setReady(false);
     setExpanded(true);
     setPhase("paused");
@@ -232,6 +234,7 @@ function ScopedVoice(props: Props) {
     const { signal } = controller;
     capture.current?.setMode("busy");
     latest.current.onPhase("processing");
+    if (typeof input === "string" && !capture.current) setShowSetup(false);
     setPhase("working");
     setNotice("");
     setLinks([]);
@@ -241,6 +244,7 @@ function ScopedVoice(props: Props) {
       controller.abort();
       current.current = null;
       listen();
+      setShowSetup(true);
       setNotice(msg("fail"));
     }, 45000);
     try {
@@ -286,6 +290,7 @@ function ScopedVoice(props: Props) {
         setNotice(msg("typeInstead"));
       } else {
         listen();
+        setShowSetup(true);
         setNotice(navigator.onLine ? msg("fail") : t("offline"));
       }
     } finally {
@@ -418,6 +423,17 @@ function ScopedVoice(props: Props) {
           <p role="status">{caption}</p>
         </div>
         <div className="gervis-actions">
+          {!ready && (
+            <button
+              type="button"
+              disabled={phase === "working"}
+              onClick={() => setShowSetup(!showSetup)}
+              aria-label={t(showSetup ? "compact" : "details")}
+              aria-expanded={showSetup}
+            >
+              {showSetup ? <ChevronDown size={18} /> : <Mic size={18} />}
+            </button>
+          )}
           {ready && (
             <button
               type="button"
@@ -500,7 +516,7 @@ function ScopedVoice(props: Props) {
               <Send size={17} />
             </button>
           </form>
-          {!ready && (
+          {!ready && showSetup && (
             <div className="snoop-voice-start">
               {localOnly.current && !cached ? (
                 <>
@@ -543,7 +559,7 @@ function ScopedVoice(props: Props) {
               )}
             </div>
           )}
-          {props.children}
+          {(ready || showSetup) && props.children}
         </>
       )}
     </section>

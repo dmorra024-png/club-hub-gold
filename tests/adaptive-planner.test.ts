@@ -308,3 +308,22 @@ test("Positional patch reaches the existing mounted-form adapter and loses to ma
     unregister();
   }
 });
+
+test("SNOOP understands polite indirect requests for a section without losing report filters", () => {
+  for (const [words, section] of [
+    ["Potresti mostrarmi la schermata delle spese?", "expenses"],
+    ["Me puedes abrir la sección de los socios", "members"],
+    ["Could I get to our inventory page please?", "stock"],
+  ]) {
+    const plan = next(words);
+    assert.deepEqual(plan.calls, [{ name: "snoop_open", args: { section } }], words);
+  }
+  for (const words of [
+    "No me llevas a la caja",
+    "Don't show me the home page",
+    "Mostrami gli incassi di ieri",
+    "Go to the members page and delete one",
+  ]) {
+    assert.ok(!next(words).calls.some((c) => c.name === "snoop_open"), words);
+  }
+});

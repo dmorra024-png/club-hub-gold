@@ -33,7 +33,9 @@ function preference(key: string): VoiceLanguage {
   let lang = navigator.language.slice(0, 2);
   try {
     lang = localStorage.getItem(key) ?? lang;
-  } catch { /* Private browsing may disable device preferences. */ }
+  } catch {
+    /* Private browsing may disable device preferences. */
+  }
   return lang === "it" || lang === "en" ? lang : "es";
 }
 export function AdaptiveSession({ userId, access, scope, glossary, local, onPhase }: Props) {
