@@ -473,7 +473,7 @@ export async function infer(plan: Plan, charge: Charge, signal?: AbortSignal): P
   const maximum = cost(maxInput * price.write + tokens * price.output);
   const raw = await reserved(
     charge,
-    { kind, maximum, restricted: plan.model === "expert" },
+    { kind, maximum, restricted: plan.model !== "fast" },
     signal,
     t,
     async () => {

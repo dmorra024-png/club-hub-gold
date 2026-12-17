@@ -3,6 +3,7 @@ import { createContext, useContext, useState, useRef, useEffect, type ReactNode 
 import { useLocation } from "@tanstack/react-router";
 import type { useAuth } from "@/hooks/useAuth";
 import type { DictationPhase } from "@/hooks/useWhisperDictation";
+import { AdaptiveSession } from "./AdaptiveSession";
 import { VoiceAgent } from "./VoiceAgent";
 import { DeepgramPilotVoice } from "./DeepgramPilotVoice";
 import { deepgramPilotStatus } from "@/lib/deepgram-pilot.functions";
@@ -19,8 +20,9 @@ export function VoiceSessionProvider({
 }) {
   const [phase, setPhase] = useState<DictationPhase>("idle");
   const [selection, setSelection] = useState<
-    "checking" | "legacy" | "deepgram" | "gervis" | "error"
+    "checking" | "legacy" | "deepgram" | "gervis" | "adaptive" | "error"
   >("checking");
+  const [local, setLocal] = useState(false);
   const [cause, setCause] = useState("");
   const [glossary, setGlossary] = useState(false);
   const [notice, setNotice] = useState(false);
@@ -61,10 +63,15 @@ export function VoiceSessionProvider({
             new URLSearchParams(location.search).get("gervis") === "audio"
           )
             setNotice(true);
-          setGlossary(r.enabled && r.engine === "gervis" && r.glossary === true);
+          setGlossary(
+            r.enabled && (r.engine === "gervis" || r.engine === "adaptive") && r.glossary === true,
+          );
+          setLocal(r.engine === "adaptive" && r.mode === "local");
           const engine: unknown = r.engine;
           setSelection(
-            r.enabled === true && !r.unavailable && (engine === "gervis" || engine === "deepgram")
+            r.enabled === true &&
+              !r.unavailable &&
+              (engine === "gervis" || engine === "deepgram" || engine === "adaptive")
               ? engine
               : "error",
           );
@@ -76,7 +83,7 @@ export function VoiceSessionProvider({
     return () => {
       live = false;
     };
-  }, [scope, retry]);
+  }, [scope, retry,auth.user?.id,auth.access.role,auth.access.status]);
   useEffect(() => {
     const toggle = () => {
       if (selectionRef.current === "checking") queued.current = true;
@@ -107,6 +114,17 @@ export function VoiceSessionProvider({
   return (
     <VoiceState.Provider value={allowed ? phase : "idle"}>
       {children}
+      {allowed && selection === "adaptive" && ownerScope.current === scope && (
+        <AdaptiveSession
+          key={scope}
+          scope={scope}
+          access={auth.access}
+          userId={auth.user!.id}
+          onPhase={setPhase}
+          glossary={glossary}
+          local={local}
+        />
+      )}
       {allowed && (selection === "deepgram" || selection === "gervis") ? (
         <DeepgramPilotVoice
           requireGervis={selection === "gervis"}

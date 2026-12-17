@@ -1,4 +1,5 @@
 import "./lib/error-capture";
+import { withAssignments } from "./lib/adaptive/policy.server";
 
 import { consumeLastCapturedError } from "./lib/error-capture";
 import { renderErrorPage } from "./lib/error-page";
@@ -51,7 +52,7 @@ export default {
       if (socketResponse) return socketResponse;
       const handler = await getServerEntry();
       const response = await withSnoopWorkersAi(snoopRequestRuntime(request, env), () =>
-        handler.fetch(request, env, ctx),
+        withAssignments(snoopRequestRuntime(request, env), () => handler.fetch(request, env, ctx)),
       );
       return await normalizeCatastrophicSsrResponse(response);
     } catch (error) {

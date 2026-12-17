@@ -219,7 +219,9 @@ const serverReads = {
   }),
   getMemberOrderHistory: async () => ({ rows: [], hasMore: false }),
   demoStatus: async () => ({ available: false }),
-  deepgramPilotStatus: async () => ({ enabled: false, unavailable:true, reason:audioOrigin ? "audio_check" : "isolated" }),
+  deepgramPilotStatus: async () => process.env.SNOOP_PREVIEW_ADAPTIVE === "local"
+    ? { enabled: true, unavailable: false, engine: "adaptive", mode: "local", glossary: false, reason: "ready" }
+    : ({ enabled: false, unavailable:true, reason:audioOrigin ? "audio_check" : "isolated" }),
 };
 async function read(req, url, reply) {
   const table = url.pathname.split("/").at(-1);
